@@ -1,0 +1,6 @@
+# сгенерированный проект и сборки
+Monitor.xcodeproj/
+.build/
+MonitorKit/.build/
+MonitorKit/.swiftpm/
+*.xcuserstate

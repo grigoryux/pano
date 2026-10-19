@@ -1,0 +1,94 @@
+# Проект программы Monitor для XcodeGen.
+#
+#   mac/scripts/build.sh      — генерирует mac/Monitor.xcodeproj и собирает (итог — строка TRUE_EXIT)
+#
+# Сгенерированный .xcodeproj в git не попадает: источник правды — этот файл. Вся логика живёт в локальном
+# пакете MonitorKit (там же тесты и снимки); цель Monitor — тонкая оболочка: сцены, Info.plist, подключение портов.
+#
+# Две сборки рядом, не мешая друг другу:
+#   Debug   → MonitorDev.app, agency.uxcode.monitor.dev, «Monitor (dev)»
+#   Release → Monitor.app,    agency.uxcode.monitor,     «Monitor»
+# В /Applications Release ставится как «Monitor.app» (scripts/install.sh).
+# ⚠️ Идентификатор пакета входит в требование подписи, а значит и в выданное право «Универсальный доступ»:
+# переименовать после первой выдачи прав можно только ценой повторной выдачи. Показываемое имя меняется
+# только через MONITOR_DISPLAY_NAME ниже.
+
+name: Monitor
+
+options:
+  bundleIdPrefix: agency.uxcode.monitor
+  deploymentTarget:
+    macOS: "26.0"
+  xcodeVersion: "26.0"
+  developmentLanguage: ru
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Подпись личностью «Apple Development» команды 8GL6222HG3, hardened runtime, без песочницы:
+    # Accessibility в песочнице не поддерживается. Личность стабильна между пересборками — от неё зависит,
+    # переживёт ли выданное право пересборку (build.sh сверяет требование подписи с signing/).
+    # ⚠️ Пустая личность дала бы зелёную сборку без подписи — build.sh проверяет подпись сам.
+    DEVELOPMENT_TEAM: 8GL6222HG3
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: "Apple Development"
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+    # Требование подписи (designated requirement) задаём сами: по команде, а не по CN сертификата. Право
+    # «Универсальный доступ» macOS хранит вместе с требованием; CN сертификата содержит его UID и меняется при
+    # продлении (текущий действует до 03.07.2027) — тогда выданное право сбросилось бы, а переключатель остался
+    # бы включённым. Файлы лежат в signing/, build.sh сверяет с ними готовую подпись.
+    OTHER_CODE_SIGN_FLAGS: '--requirements "$(SRCROOT)/signing/requirement-$(CONFIGURATION).txt"'
+
+packages:
+  MonitorKit:
+    path: MonitorKit
+
+targets:
+  Monitor:
+    type: application
+    platform: macOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: App
+    dependencies:
+      - package: MonitorKit
+        product: MonitorFeatures
+      - package: MonitorKit
+        product: MonitorMac
+      - package: MonitorKit
+        product: MonitorCore
+      - package: MonitorKit
+        product: MonitorDisplays
+      - package: MonitorKit
+        product: MonitorWindows
+      - package: MonitorKit
+        product: MonitorDesign
+    settings:
+      base:
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_MODULE_NAME: Monitor
+        COMBINE_HIDPI_IMAGES: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+        # Без отладочной «подкладки» Xcode (MonitorDev.debug.dylib и __preview.dylib): её части подписываются теми
+        # же флагами, а наше требование называет идентификатор программы — подкладка не проходила бы проверку.
+        # Превью не нужны: вид проверяем снимками (monitor-snap).
+        ENABLE_DEBUG_DYLIB: NO
+        ENABLE_PREVIEWS: NO
+      configs:
+        Debug:
+          PRODUCT_NAME: MonitorDev
+          PRODUCT_BUNDLE_IDENTIFIER: agency.uxcode.monitor.dev
+          MONITOR_DISPLAY_NAME: "Monitor (dev)"
+        Release:
+          PRODUCT_NAME: Monitor
+          PRODUCT_BUNDLE_IDENTIFIER: agency.uxcode.monitor
+          MONITOR_DISPLAY_NAME: "Monitor"
+    scheme: {}

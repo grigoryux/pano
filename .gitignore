@@ -1,0 +1,33 @@
+# сборка и сгенерированное (ещё см. mac/.gitignore)
+.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.app
+*.dmg
+*.dSYM
+
+# рабочие заметки, задания и отчёты исполнителей, снимки вида (как .context в Conductor)
+.context/
+
+# ключи и подпись — не коммитить никогда
+.env
+.env.*
+*.p8
+*.p12
+*.pem
+*.key
+*.mobileprovision
+*.provisionprofile
+apple-asc*
+.claude/settings.local.json
+
+# настройки Conductor только для этого Mac
+.conductor/settings.local.toml
+
+# прочее
+.DS_Store
+*.log
+__pycache__/
+.idea/
+.vscode/

@@ -1,0 +1,1 @@
+designated => anchor apple generic and identifier "agency.uxcode.monitor.dev" and certificate leaf[subject.OU] = "8GL6222HG3"
