@@ -49,22 +49,4 @@ public enum SelfChecks {
         print(failures == 0 ? "самопроверка: всё в порядке" : "самопроверка: провалов \(failures)")
         return failures == 0 ? 0 : 1
     }
-
-    /// `--smoke-displays`: только чтение — какие экраны видит программа, их ключи и набор. M1.
-    public static func displays() -> Int32 {
-        print("--smoke-displays: ещё не реализовано (этап M1)")
-        return skipped
-    }
-
-    /// `--smoke-windows`: только чтение — сколько окон видит Accessibility против оконного сервера. M2.
-    public static func windows() -> Int32 {
-        print("--smoke-windows: ещё не реализовано (этап M2)")
-        return skipped
-    }
-
-    /// `--dry-run-plan`: что программа сделала бы с сохранённой раскладкой; любая запись запрещена. M3.
-    public static func dryRunPlan() -> Int32 {
-        print("--dry-run-plan: ещё не реализовано (этап M3)")
-        return skipped
-    }
 }
