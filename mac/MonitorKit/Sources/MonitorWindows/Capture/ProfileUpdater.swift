@@ -9,13 +9,16 @@ import MonitorCore
 //   • Дальше место записи меняется только у окна, которое мы САМИ видели сдвинувшимся между двумя опросами при
 //     открытых условиях снимка. Окно, которое просто стоит не там (его сгребла система, пока снимки были закрыты),
 //     запись не портит.
-//   • Окно, которого нет в опросе (другой стол, свёрнуто, приложение закрыто), из профиля НЕ удаляется: пропавшее
-//     окно ≠ закрытое окно. Давно не виденные записи вытесняются по сроку (`retention`), а не по одному опросу.
-//   • Новое окно (появилось между опросами и не похоже ни на одну запись) записывается там, где появилось.
+//   • Окно, которого нет в опросе (другой стол, свёрнуто, приложение занято), из профиля НЕ удаляется: пропавшее
+//     окно ≠ закрытое окно. Привязка «окно ↔ запись» и память «это окно мы уже видели» живут, пока жив процесс
+//     (не дольше суток без встречи): вернувшееся окно не «новое» и не получает второй записи на случайном месте.
+//     Давно не виденные записи без окна вытесняются по сроку (`retention`), а не по одному опросу.
+//   • Новое окно (никогда не виденное, появилось между опросами и не похоже ни на одну запись) записывается там,
+//     где появилось.
 //
 // Связь «живое окно ↔ запись» держится в памяти по `WindowHandle` и восстанавливается сопоставлением (тот же
 // `WindowMatcher`, что и при возвращении). Когда условия снимка закрываются, `invalidateBaseline()` сбрасывает
-// память о прежних местах: следующий опрос лишь запоминает их, не записывая.
+// память о прежних МЕСТАХ: следующий опрос лишь запоминает их, не записывая.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ProfileUpdater: Sendable, Equatable {
@@ -27,6 +30,8 @@ struct ProfileUpdater: Sendable, Equatable {
         var volatileAfterTitleChanges = 2
         /// Как часто обновлять «видели в последний раз» у стоящих на месте окон.
         var lastSeenRefresh: TimeInterval = 24 * 3600
+        /// Сколько помним привязку и «уже виденное» окно, которого нет в опросах (процесс при этом жив).
+        var bindingMemory: TimeInterval = 24 * 3600
         var tolerance: FrameTolerance = .standard
     }
 
@@ -44,8 +49,15 @@ struct ProfileUpdater: Sendable, Equatable {
         var slot: SlotID?
     }
 
+    private struct Binding: Sendable, Equatable {
+        var recordID: UUID
+        var lastSeen: Date
+    }
+
     var policy: Policy
-    private var bindings: [WindowHandle: UUID] = [:]
+    private var bindings: [WindowHandle: Binding] = [:]
+    /// Окна, которые мы хоть раз видели при открытых условиях (процесс жив).
+    private var knownHandles: [WindowHandle: Date] = [:]
     private var baseline: [WindowHandle: Observation] = [:]
     private var baselineValid = false
     private var titleChanges: [WindowHandle: Int] = [:]
@@ -64,10 +76,13 @@ struct ProfileUpdater: Sendable, Equatable {
 
     // MARK: Дельты
 
+    /// - Parameter alivePIDs: процессы, которые сейчас запущены; привязки окон завершённых процессов забываются.
+    ///   `nil` — не известно, ничего не забываем по этому признаку.
     mutating func update(
         records current: [WindowRecord],
         scan: [LiveWindow],
         areas: [SlotID: DisplayArea],
+        alivePIDs: Set<Int32>? = nil,
         at date: Date
     ) -> (records: [WindowRecord], summary: Summary) {
         var summary = Summary()
@@ -87,9 +102,10 @@ struct ProfileUpdater: Sendable, Equatable {
         var indexByID: [UUID: Int] = [:]
         for (index, record) in records.enumerated() { indexByID[record.id] = index }
         let liveHandles = Set(observations.keys)
-        bindings = bindings.filter { liveHandles.contains($0.key) && indexByID[$0.value] != nil }
-        titleChanges = titleChanges.filter { liveHandles.contains($0.key) }
+        forgetStaleHandles(liveHandles: liveHandles, existingRecords: Set(indexByID.keys), alivePIDs: alivePIDs, at: date)
         let hadBaseline = baselineValid
+        let previouslyKnown = knownHandles  // «никогда не виденное» проверяется ДО того, как этот опрос запишет свои окна
+        for handle in liveHandles { knownHandles[handle] = date }
 
         // Первый доверенный снимок: профиль пуст — записываем всё, что видим.
         if records.isEmpty {
@@ -97,7 +113,7 @@ struct ProfileUpdater: Sendable, Equatable {
                 guard let slot = observations[window.handle]?.slot, let bounds = slotBounds[slot] else { continue }
                 let record = Self.makeRecord(window, slot: slot, bounds: bounds, volatile: false, date: date)
                 records.append(record)
-                bindings[window.handle] = record.id
+                bindings[window.handle] = Binding(recordID: record.id, lastSeen: date)
                 summary.added += 1
             }
             baseline = observations
@@ -108,10 +124,11 @@ struct ProfileUpdater: Sendable, Equatable {
         // 1) Окна, уже привязанные к записям: обновляем опознавательные признаки, место — только если окно двигалось.
         var unbound: [LiveWindow] = []
         for window in tracked {
-            guard let id = bindings[window.handle], let index = indexByID[id] else {
+            guard let binding = bindings[window.handle], let index = indexByID[binding.recordID] else {
                 unbound.append(window)
                 continue
             }
+            bindings[window.handle]?.lastSeen = date
             refreshMetadata(&records[index], from: window, date: date)
             guard hadBaseline,
                   let before = baseline[window.handle],
@@ -125,10 +142,11 @@ struct ProfileUpdater: Sendable, Equatable {
             summary.moved += 1
         }
 
-        // 2) Остальные окна: сопоставляем со свободными записями. Привязка места не меняет — окно, стоящее не там,
-        //    остаётся кандидатом на возвращение, а не новым «хорошим» местом.
+        // 2) Остальные окна: сопоставляем со свободными записями (теми, что не привязаны ни к одному живому процессу).
+        //    Привязка места не меняет — окно, стоящее не там, остаётся кандидатом на возвращение, а не новым
+        //    «хорошим» местом.
         var leftover: [LiveWindow] = unbound
-        let taken = Set(bindings.values)
+        let taken = Set(bindings.values.map(\.recordID))
         let freeIndexes = records.indices.filter { !taken.contains(records[$0].id) }
         if !unbound.isEmpty, !freeIndexes.isEmpty {
             let freeRecords = freeIndexes.map { records[$0] }
@@ -136,24 +154,23 @@ struct ProfileUpdater: Sendable, Equatable {
             for pair in result.pairs {
                 let window = unbound[pair.live]
                 let index = freeIndexes[pair.record]
-                bindings[window.handle] = records[index].id
+                bindings[window.handle] = Binding(recordID: records[index].id, lastSeen: date)
                 refreshMetadata(&records[index], from: window, date: date)
                 summary.bound += 1
             }
             leftover = result.unmatchedLive.map { unbound[$0] }
         }
 
-        // 3) Новые окна: записываем, только если видели, как они появились или сдвинулись (при действующей памяти
-        //    о прежних местах). Окна, найденные при первом опросе после сброса, ничего не записывают: они могли
-        //    быть сгребены системой.
+        // 3) Новые окна: записываем, только если окно НИКОГДА не видели или видели, как оно сдвинулось (при
+        //    действующей памяти о прежних местах). Окна, найденные при первом опросе после сброса, ничего не
+        //    записывают: они могли быть сгребены системой. Окно, вернувшееся с другого стола, не «новое».
         for window in leftover {
             guard hadBaseline,
                   let now = observations[window.handle],
                   let slot = now.slot, let bounds = slotBounds[slot]
             else { continue }
-            let before = baseline[window.handle]
-            let appeared = before == nil
-            let moved = before.map { Self.didMove($0, now, policy.tolerance) } ?? false
+            let appeared = previouslyKnown[window.handle] == nil
+            let moved = baseline[window.handle].map { Self.didMove($0, now, policy.tolerance) } ?? false
             guard appeared || moved else { continue }
             let record = Self.makeRecord(
                 window, slot: slot, bounds: bounds,
@@ -161,7 +178,7 @@ struct ProfileUpdater: Sendable, Equatable {
                 date: date
             )
             records.append(record)
-            bindings[window.handle] = record.id
+            bindings[window.handle] = Binding(recordID: record.id, lastSeen: date)
             summary.added += 1
         }
 
@@ -169,7 +186,7 @@ struct ProfileUpdater: Sendable, Equatable {
         for index in records.indices where records[index].lastSeen.timeIntervalSince1970 <= 0 {
             records[index].lastSeen = date  // дата неизвестна (старый файл): отсчёт идёт с этого опроса
         }
-        let attached = Set(bindings.values)
+        let attached = Set(bindings.values.map(\.recordID))
         let horizon = date.addingTimeInterval(-policy.retention)
         let before = records.count
         records.removeAll { !attached.contains($0.id) && $0.lastSeen < horizon }
@@ -189,6 +206,21 @@ struct ProfileUpdater: Sendable, Equatable {
         return (records, summary)
     }
 
+    /// Забывает привязки и «виденные» окна завершённых процессов, давно не встречавшиеся и привязанные к исчезнувшим
+    /// записям. Окно, которого просто нет в этом опросе (другой стол, приложение занято), НЕ забывается.
+    private mutating func forgetStaleHandles(liveHandles: Set<WindowHandle>, existingRecords: Set<UUID>, alivePIDs: Set<Int32>?, at date: Date) {
+        let horizon = date.addingTimeInterval(-policy.bindingMemory)
+        bindings = bindings.filter { handle, binding in
+            existingRecords.contains(binding.recordID)
+                && (alivePIDs?.contains(handle.pid) ?? true)
+                && (liveHandles.contains(handle) || binding.lastSeen >= horizon)
+        }
+        knownHandles = knownHandles.filter { handle, seen in
+            (alivePIDs?.contains(handle.pid) ?? true) && (liveHandles.contains(handle) || seen >= horizon)
+        }
+        titleChanges = titleChanges.filter { liveHandles.contains($0.key) }
+    }
+
     // MARK: Полный снимок (закрепление)
 
     /// Записи обо всех обычных окнах, которые видны сейчас. Отметку «заголовок летучий» берёт у привязанных записей.
@@ -203,7 +235,7 @@ struct ProfileUpdater: Sendable, Equatable {
         var result: [WindowRecord] = []
         for window in scan where window.isTracked {
             guard let slot = SlotLookup.slot(containingCenterOf: window.frame, in: slotBounds), let bounds = slotBounds[slot] else { continue }
-            let volatile = (bindings[window.handle].flatMap { known[$0]?.titleVolatile } ?? false)
+            let volatile = (bindings[window.handle].flatMap { known[$0.recordID]?.titleVolatile } ?? false)
                 || (titleChanges[window.handle] ?? 0) >= policy.volatileAfterTitleChanges
             result.append(Self.makeRecord(window, slot: slot, bounds: bounds, volatile: volatile, date: date))
         }

@@ -144,6 +144,20 @@ struct ScanComposerTests {
         #expect(scan.deadlineHit && scan.appsScanned == 3)
     }
 
+    @Test("Окна приложения, которое не ответило или не успело, не выдаются за окна другого стола")
+    func windowsOfUnreadAppsAreNotOtherSpace() {
+        let scan = ScanComposer.compose(
+            targets: [notes, finder],
+            reads: [(notes, AppReading(status: .unresponsive)), (finder, AppReading(status: .ok, windows: []))],
+            timedOut: [],
+            server: [server(1, pid: 20, 1, onScreen: false), server(2, pid: 10, 2, onScreen: false)]
+        )
+        let byNumber = Dictionary(uniqueKeysWithValues: scan.cgOnly.map { ($0.number, $0.classification) })
+        #expect(byNumber[1] == .notExposed, "приложение не ответило — где его окно, неизвестно")
+        #expect(byNumber[2] == .otherSpace, "ответившее приложение окон не показало — окно на другом столе")
+        #expect(scan.runningPIDs == [10, 20])
+    }
+
     @Test("Данные по образцу замера владельца: 29 окон сервера, 9 окон на столе видит Accessibility, 20 разложены по причинам")
     func ownersMeasuredCase() {
         // 9 окон, видимых Accessibility, у трёх приложений.

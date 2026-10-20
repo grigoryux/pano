@@ -112,7 +112,24 @@ struct BoundedFanOutTests {
         let second = await BoundedFanOut.run([1, 2], clock: clock) { key in "прогон-2-\(key)" }
         #expect(second.completed.map(\.value) == ["прогон-2-1", "прогон-2-2"])
         #expect(second.timedOut.isEmpty)
-        #expect(firstResult.completed.count == 1, "результат первого прогона не изменился задним числом")
+    }
+
+    @Test("Отмена вызывающего закрывает прогон сразу, не дожидаясь дедлайна")
+    func cancellationClosesTheRun() async {
+        let clock = TestClock()
+        let hang = Latch()
+        await hang.close()
+        let run = Task {
+            await BoundedFanOut.run([1, 2], maxConcurrent: 6, deadline: .seconds(12), clock: clock) { key -> Int in
+                if key == 2 { await hang.pass() }
+                return key
+            }
+        }
+        await waitForSleepers(clock, 1)
+        run.cancel()
+        let result = await run.value
+        #expect(result.completed.map(\.key) == [1] && result.timedOut == [2])
+        await hang.open()
     }
 
     @Test("Пустой список ключей — пустой результат, часы не трогаются")

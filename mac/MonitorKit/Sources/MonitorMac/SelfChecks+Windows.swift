@@ -18,10 +18,15 @@ extension SelfChecks {
             return skipped
         }
 
-        let outcome = blocking { () async -> (trusted: Bool, scan: WindowScan?) in
+        // Сторожевой срок: шаг гейта держит общий замок, и повисшая проверка остановила бы всех. Опрос сам укладывается
+        // в 12 с, запас — на пробу права.
+        guard let outcome = blocking(timeout: 45, { () async -> (trusted: Bool, scan: WindowScan?) in
             let ports = LiveWindowPorts()
             guard await ports.permission.isTrusted() else { return (false, nil) }
             return (true, await ports.source.scan())
+        }) else {
+            print("опрос окон не уложился в 45 с — проверить нельзя")
+            return skipped
         }
         guard outcome.trusted, let scan = outcome.scan else {
             print("право Accessibility: нет (проба — чтение окон Finder не удалась)")
@@ -51,17 +56,17 @@ extension SelfChecks {
         return 0
     }
 
-    /// Выполняет асинхронную работу и ждёт её на текущем потоке. Поток-ожидатель не из пула задач Swift, поэтому
-    /// блокировка его ничему не мешает.
-    private static func blocking<Result: Sendable>(_ work: @escaping @Sendable () async -> Result) -> Result {
+    /// Выполняет асинхронную работу и ждёт её на текущем потоке не дольше `timeout` секунд; `nil` — не дождались.
+    /// Поток-ожидатель не из пула задач Swift, поэтому блокировка его ничему не мешает.
+    private static func blocking<Result: Sendable>(timeout: TimeInterval, _ work: @escaping @Sendable () async -> Result) -> Result? {
         let box = ResultBox<Result>()
         let done = DispatchSemaphore(value: 0)
         Task.detached {
             box.value = await work()
             done.signal()
         }
-        done.wait()
-        return box.value!
+        guard done.wait(timeout: .now() + timeout) == .success else { return nil }
+        return box.value
     }
 }
 

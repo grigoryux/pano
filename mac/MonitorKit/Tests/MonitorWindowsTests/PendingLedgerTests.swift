@@ -75,6 +75,36 @@ struct PendingLedgerTests {
         #expect(ledger.retryAt == .seconds(15))
     }
 
+    @Test("Новое событие не приближает уже назначенный повтор: запуск приложения (+1,5 с), затем смена стола раньше срока не вызывает")
+    func laterEventDoesNotPullRetryEarlier() {
+        var ledger = makeLedger(notRunning, notVisible)
+        _ = ledger.trigger(.appLaunched(bundleID: "com.example.b"), at: .seconds(10))
+        #expect(ledger.retryAt == .milliseconds(11_500))
+        _ = ledger.trigger(.activeSpaceChanged, at: .milliseconds(10_100))
+        #expect(ledger.retryAt == .milliseconds(11_500), "окна запущенного приложения могут появиться позже смены стола")
+    }
+
+    @Test("Записи не отвечающих приложений повторяются по таймеру через 15 с, но не больше трёх раз; другие причины таймер не заводят")
+    func unresponsiveRetriesByTimer() {
+        let frozen = PendingRecord(recordID: UUID(), bundleID: "com.example.frozen", reason: .appUnresponsive)
+        var ledger = makeLedger(frozen)
+        let first = ledger.scheduleUnresponsiveRetry(at: .seconds(100))
+        #expect(first && ledger.retryAt == .seconds(115))
+        _ = ledger.takeDue(at: .seconds(115))
+        let second = ledger.scheduleUnresponsiveRetry(at: .seconds(116))
+        #expect(second && ledger.retryAt == .seconds(131))
+        _ = ledger.takeDue(at: .seconds(131))
+        let third = ledger.scheduleUnresponsiveRetry(at: .seconds(132))
+        #expect(third)
+        _ = ledger.takeDue(at: .seconds(147))
+        let fourth = ledger.scheduleUnresponsiveRetry(at: .seconds(148))
+        #expect(!fourth, "четвёртого повтора по таймеру нет")
+
+        var other = makeLedger(notVisible)
+        let none = other.scheduleUnresponsiveRetry(at: .seconds(1))
+        #expect(!none)
+    }
+
     @Test("Засыпание отменяет назначенный повтор")
     func sleepCancels() {
         var ledger = makeLedger(notVisible)

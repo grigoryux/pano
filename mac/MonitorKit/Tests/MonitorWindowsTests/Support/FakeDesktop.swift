@@ -42,6 +42,7 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     private struct State {
         var windows: [UInt64: LiveWindow] = [:]
         var running: Set<String> = []
+        var deadPIDs: Set<Int32> = []
         var cgOnly: [CGOnlyWindow] = []
         var unresponsive: Set<String> = []
         var refusing: Set<UInt64> = []
@@ -98,9 +99,23 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         state.withLock { $0.windows[token] = nil }
     }
 
+    /// Процесс завершился: его окон в описи больше нет, и в списке запущенных процессов его тоже нет.
+    func killProcess(_ pid: Int32) {
+        state.withLock { state in
+            state.deadPIDs.insert(pid)
+            for (token, window) in state.windows where window.handle.pid == pid { state.windows[token] = nil }
+        }
+    }
+
     func setRunning(_ bundleID: String, _ running: Bool) {
         state.withLock { state in
             if running { state.running.insert(bundleID) } else { state.running.remove(bundleID) }
+        }
+    }
+
+    func setUnresponsive(_ bundleID: String, _ unresponsive: Bool) {
+        state.withLock { state in
+            if unresponsive { state.unresponsive.insert(bundleID) } else { state.unresponsive.remove(bundleID) }
         }
     }
 
@@ -143,9 +158,10 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         await scanLatch.pass()
         return state.withLock { state in
             WindowScan(
-                windows: state.windows.values.sorted { $0.handle.token < $1.handle.token },
+                windows: state.windows.values.filter { !state.unresponsive.contains($0.bundleID) }.sorted { $0.handle.token < $1.handle.token },
                 cgOnly: state.cgOnly,
                 runningBundleIDs: state.running,
+                runningPIDs: Set(state.windows.values.map(\.handle.pid)),
                 unresponsiveBundleIDs: state.unresponsive,
                 appsScanned: state.running.count,
                 windowServerCount: state.windows.count + state.cgOnly.count

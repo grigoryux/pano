@@ -175,7 +175,7 @@ struct CoordinatorRestoreTests {
         #expect(h.desktop.moveCalls.filter { $0.handle.token == 2 }.count == 2)
     }
 
-    @Test("Новая фаза экранов прерывает идущий проход: оставшиеся окна не двигаются")
+    @Test("Новая фаза экранов прерывает идущий проход: оставшиеся окна не двигаются, итог прерванного перемещения не учитывается")
     func newPhaseAbortsInFlightPass() async throws {
         let h = try Harness(mode: .active)
         await h.desktop.moveLatch.close()
@@ -188,9 +188,125 @@ struct CoordinatorRestoreTests {
         let restore = h.events(of: "window.restore")
         #expect(restore.count == 1)
         #expect(restore.first?.fields["aborted"] == .bool(true))
-        #expect(restore.first?.fields["moved"] == .int(1))
+        #expect(restore.first?.fields["moved"] == .int(0), "итог перемещения, застигнутого сменой фазы, недостоверен и не засчитывается")
         let status = await h.coordinator.status()
         #expect(status.epoch == nil, "набор снова не подтверждён")
+    }
+
+    @Test("Проход, запрошенный во время другого, не теряется: после первого запускается отложенный")
+    func passRequestedDuringAnotherIsDeferredNotLost() async throws {
+        let h = try Harness(mode: .shadow)
+        await h.desktop.scanLatch.close()
+        // Пришёл неполный набор; проход встал в опросе окон (после сна опрос идёт долго).
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(1, complete: false)))
+        await h.desktop.scanLatch.waitForArrival()
+        // Подтвердился полный набор; его проход находит, что первый ещё идёт, и откладывается.
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(2)))
+        await h.coordinator.drain()
+        #expect(h.events(of: "window.restore_busy").count == 1)
+        await h.desktop.scanLatch.open()
+        await h.coordinator.waitForIdle()
+        await h.coordinator.drain()
+        let shadows = h.events(of: "window.shadow")
+        #expect(shadows.count == 1, "отложенный проход выполнился ровно один раз")
+        #expect(shadows.first?.fields["epoch"] == .int(2) && shadows.first?.fields["would_move"] == .int(3))
+    }
+
+    @Test("Сухой прогон по кнопке не стирает «владелец сдвинул»: следующий проход эпохи по-прежнему не трогает его окно")
+    func manualDryRunKeepsOwnerOverrides() async throws {
+        let h = try Harness(mode: .active)
+        await h.verify()
+        h.desktop.setFrame(2, Fixture.frame(on: Fixture.laptop, x: 400, y: 300, width: 900, height: 700))
+        h.desktop.setDragIdle(0.5)
+        await h.advance(.seconds(3))
+        #expect(h.events(of: "window.owner_override").count == 1)
+        _ = await h.coordinator.restoreNow(dryRun: true)
+        await h.verify(1)  // тот же набор подтверждён снова — автоматический проход той же эпохи
+        #expect(h.desktop.moveCalls.filter { $0.handle.token == 2 }.count == 1)
+    }
+
+    @Test("Итог перемещения, застигнутого сменой фазы экранов, не попадает в выученные размеры")
+    func interruptedMoveDoesNotTeachMinimumSize() async throws {
+        let h = try smallRecordsHarness()
+        await h.desktop.moveLatch.close()
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(1)))
+        await h.desktop.moveLatch.waitForArrival()
+        await h.coordinator.handle(phase: .unstable(since: Harness.startDate))
+        await h.desktop.moveLatch.open()  // перемещение дошло до конца и «упёрлось» в минимум, но фаза уже другая
+        await h.coordinator.waitForIdle()
+        #expect(h.savedDocument().minimumSizes.isEmpty)
+    }
+
+    @Test("Окно, вернувшееся на прежнее место, вернула система: владельцем оно не считается даже при перетаскивании другого окна")
+    func windowBackAtItsOriginalPlaceIsNotAnOwnerMove() async throws {
+        let h = try Harness(mode: .active)
+        await h.verify()
+        h.desktop.setFrame(1, dumped[0].frame)  // macOS вернула окно в свалку
+        h.desktop.setDragIdle(0.5)  // а владелец в это время тащит какое-то другое окно
+        await h.advance(.seconds(3))
+        #expect(h.events(of: "window.owner_override").isEmpty)
+        #expect(h.desktop.moveCalls.filter { $0.handle.token == 1 }.count == 2, "окно возвращено повторно")
+    }
+
+    @Test("Отмена не действует после смены набора экранов: журнал записан в координатах другого набора")
+    func undoDoesNotSurviveDisplayChanges() async throws {
+        let h = try Harness(mode: .active)
+        await h.verify()
+        await h.coordinator.handle(phase: .unstable(since: Harness.startDate))
+        let whileUnstable = await h.coordinator.undoLastRestore()
+        #expect(whileUnstable.outcome == .displaysNotVerified)
+        await h.verify(2)
+        let afterNewEpoch = await h.coordinator.undoLastRestore()
+        #expect(afterNewEpoch.outcome == .nothingToUndo)
+        #expect(h.desktop.moveCalls.count == 3, "ни одно окно не тронуто отменой")
+
+        let degraded = try Harness(mode: .active)
+        await degraded.verify()
+        await degraded.coordinator.handle(phase: .degraded(reason: "x"))
+        let report = await degraded.coordinator.undoLastRestore()
+        #expect(report.outcome == .displaysNotVerified)
+    }
+
+    @Test("Отмена не повторяется сама: после отмены тот же набор подтверждён снова — отменённые окна не возвращаются")
+    func undoneWindowsAreNotRestoredAgain() async throws {
+        let h = try Harness(mode: .active)
+        await h.verify()
+        let report = await h.coordinator.undoLastRestore()
+        #expect(report.restored == 3)
+        await h.verify(1)  // тот же набор подтверждён снова: автоматический проход той же эпохи
+        #expect(h.desktop.moveCalls.count == 3 + 3, "три применения и три отмены, повторного применения нет")
+        for window in dumped { #expect(h.desktop.frame(window.handle.token) == window.frame) }
+    }
+
+    @Test("Зависшее перемещение не держит проход вечно: по потолку исход «не отвечает», проход заканчивается")
+    func hungMoveHitsTheDeadline() async throws {
+        let record = Fixture.record(Scenario.app, title: "Один", slot: Fixture.left, frame: Fixture.frame(on: Fixture.left, x: 100, y: 100, width: 800, height: 600))
+        let window = Fixture.live(1, Scenario.app, title: "Один", frame: CGRect(x: 40, y: 60, width: 800, height: 600), pid: 501)
+        let h = try Harness(mode: .shadow, document: Scenario.document(lastGood: [record]), windows: [window])
+        await h.verify()
+        await h.desktop.moveLatch.close()
+        let restore = Task { await h.coordinator.restoreNow(dryRun: false) }
+        await h.desktop.moveLatch.waitForArrival()
+        await h.clock.advance(by: .seconds(10))  // потолок на одно перемещение
+        let report = await restore.value
+        #expect(report.outcome == .applied && report.unresponsive == 1 && report.moved == 0)
+        await h.coordinator.waitForIdle()
+        await h.desktop.moveLatch.open()  // зависшая работа в конце концов завершается — её результат уже не нужен
+    }
+
+    @Test("Приложение не отвечало, потом ожило: отложенная запись возвращается сама через 15 с, без всяких событий")
+    func unresponsiveAppIsRetriedByTimer() async throws {
+        let h = try Harness(mode: .active)
+        h.desktop.setUnresponsive(Scenario.app, true)
+        await h.verify()
+        #expect(h.desktop.moveCalls.isEmpty)
+        #expect(await h.coordinator.status().pendingCount == 3)
+        h.desktop.setUnresponsive(Scenario.app, false)
+        await h.advance(.seconds(14))
+        #expect(h.desktop.moveCalls.isEmpty, "рано")
+        await h.advance(.seconds(1))
+        #expect(h.desktop.moveCalls.count == 3)
+        #expect(await h.coordinator.status().pendingCount == 0)
     }
 
     @Test("Отказ приложения и «не отвечает» не ломают проход; остальные окна двигаются")
@@ -203,23 +319,48 @@ struct CoordinatorRestoreTests {
         #expect(h.desktop.moveCalls.count == 3)
     }
 
+    /// Записи просят окна меньше минимума приложения (300×200), а сами окна сейчас больше (800×600 и больше).
+    private func smallRecordsHarness(minimum: CGSize? = CGSize(width: 500, height: 400)) throws -> Harness {
+        let small = Scenario.arranged().map { window -> WindowRecord in
+            let slot = SlotLookup.slot(containingCenterOf: window.frame, in: Fixture.slotBounds())!
+            let frame = CGRect(x: window.frame.minX, y: window.frame.minY, width: 300, height: 200)
+            return Fixture.record(Scenario.app, title: window.title, ordinal: window.ordinal, slot: slot, frame: frame)
+        }
+        let h = try Harness(mode: .active, document: Scenario.document(lastGood: small))
+        if let minimum { h.desktop.setMinimumSize(Scenario.app, minimum) }
+        return h
+    }
+
     @Test("Приложение держит минимальный размер: результат «ограничено», минимум запоминается, сохраняется и учитывается в плане")
     func learnsMinimumSize() async throws {
-        let h = try Harness(mode: .active)
-        h.desktop.setMinimumSize(Scenario.app, CGSize(width: 1100, height: 900))
+        let h = try smallRecordsHarness()
         await h.verify()
         let restore = try #require(h.events(of: "window.restore").first)
         #expect(restore.fields["clamped"] == .int(3) && restore.fields["moved"] == .int(0))
         let learned = try #require(h.savedDocument().minimumSizes[Scenario.app])
-        #expect(learned == CGSize(width: 1100, height: 900))
-        // Окна снова свалены: новый план уже просит не меньше выученного минимума.
+        #expect(learned == CGSize(width: 500, height: 400))
+        // Окна снова свалены (большие): новый план уже просит не меньше выученного минимума.
         for window in dumped { h.desktop.setFrame(window.handle.token, window.frame) }
         let plan = try #require(await h.coordinator.restoreNow(dryRun: true).plan)
         #expect(plan.moves.count == 3)
         for move in plan.moves {
-            #expect(move.to.width >= 1100 - 0.001 && move.to.height >= 900 - 0.001)
+            #expect(move.to.width >= 500 - 0.001 && move.to.height >= 400 - 0.001)
             #expect(move.wasClamped)
         }
+    }
+
+    @Test("Шаг строк в терминале или запоздалая подгонка размера (итог на несколько пунктов больше запроса) минимумом не считаются")
+    func quantizationIsNotLearnedAsMinimum() async throws {
+        // Запись просит высоту 1200, терминал округляет её вверх до 1214.
+        let record = Fixture.record("com.example.terminal", title: "Терминал", slot: Fixture.left,
+                                    frame: Fixture.frame(on: Fixture.left, x: 100, y: 0, width: 900, height: 1200))
+        let window = Fixture.live(5, "com.example.terminal", title: "Терминал", frame: CGRect(x: 40, y: 60, width: 900, height: 1300), pid: 600)
+        let h = try Harness(mode: .active, document: Scenario.document(lastGood: [record]), windows: [window])
+        h.desktop.setMinimumSize("com.example.terminal", CGSize(width: 0, height: 1214))
+        await h.verify()
+        let restore = try #require(h.events(of: "window.restore").first)
+        #expect(restore.fields["clamped"] == .int(1))
+        #expect(h.savedDocument().minimumSizes["com.example.terminal"] == nil, "14 пт сверху запроса — не минимум приложения")
     }
 
     @Test("Отмена возвращает окна на прежние места, не трогая сдвинутые владельцем")
@@ -234,9 +375,7 @@ struct CoordinatorRestoreTests {
         #expect(h.desktop.frame(2) == Fixture.frame(on: Fixture.laptop, x: 700, y: 400, width: 900, height: 700), "окно владельца осталось")
         let again = await h.coordinator.undoLastRestore()
         #expect(again.outcome == .nothingToUndo)
-        // Отменённое само не повторяется до следующей эпохи.
-        await h.advance(.seconds(3))
-        #expect(h.desktop.moveCalls.count == 3 + 2)
+        #expect(h.desktop.moveCalls.count == 3 + 2, "три применения и две отмены (окно владельца пропущено)")
         let events = h.events(of: "window.undo")
         #expect(events.first?.fields["restored"] == .int(2))
     }

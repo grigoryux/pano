@@ -7,8 +7,9 @@ import Foundation
 //
 //   • окно сервера связывается с окном Accessibility по ПРОЦЕССУ и ТОЧНЫМ границам (±0,5 пт на плавающую точку);
 //   • непарные окна сервера классифицируются: приложение скрыто → `hidden`; окно на экране, а Accessibility его не
-//     отдаёт → `notExposed`; вне экрана → `minimized` (если у приложения есть свёрнутые окна Accessibility без пары)
-//     или `otherSpace`; окно процесса, которого мы не опрашиваем, → `nonStandard`.
+//     отдаёт, и все окна приложения, которое не ответило или не успело, → `notExposed` (нельзя сказать, «где» они: на
+//     другом столе или просто не прочитаны); вне экрана → `minimized` (если у приложения есть свёрнутые окна
+//     Accessibility без пары) или `otherSpace`; окно процесса, которого мы не опрашиваем, → `nonStandard`.
 //   • порядковый номер считается среди ОБЫЧНЫХ окон приложения в порядке Accessibility; у необычных он −1.
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -156,6 +157,7 @@ public enum ScanComposer {
         }
 
         let targetByPID = Dictionary(targets.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+        let unreadPIDs = Set(targets.filter { unresponsive.contains($0.bundleID) }.map(\.pid))
         var cgOnly: [CGOnlyWindow] = []
         for record in known where !paired.contains(record.number) {
             let target = targetByPID[record.pid]
@@ -164,7 +166,7 @@ public enum ScanComposer {
                 classification = .nonStandard
             } else if target?.isHidden == true {
                 classification = .hidden
-            } else if record.isOnScreen {
+            } else if record.isOnScreen || unreadPIDs.contains(record.pid) {
                 classification = .notExposed
             } else if unpairedMinimized[record.pid, default: 0] > 0 {
                 unpairedMinimized[record.pid, default: 0] -= 1
@@ -179,6 +181,7 @@ public enum ScanComposer {
             windows: windows,
             cgOnly: cgOnly,
             runningBundleIDs: Set(targets.map(\.bundleID)),
+            runningPIDs: Set(targets.map(\.pid)),
             unresponsiveBundleIDs: unresponsive,
             appsScanned: targets.count,
             windowServerCount: known.count,

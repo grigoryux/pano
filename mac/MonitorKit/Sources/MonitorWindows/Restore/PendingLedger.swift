@@ -39,12 +39,16 @@ struct PendingLedger: Sendable, Equatable {
         var wakeDelay: Duration = .seconds(3)
         /// Серия событий не откладывает повтор дольше этого срока от первого события серии.
         var maximumDebounce: Duration = .seconds(5)
+        /// Не отвечающее приложение обычно оживает само: повтор по таймеру, а не только по событию.
+        var unresponsiveDelay: Duration = .seconds(15)
+        var maximumUnresponsiveRetries = 3
     }
 
     var policy: Policy
     private(set) var entries: [UUID: PendingRecord] = [:]
     private(set) var retryAt: Duration?
     private var seriesStartedAt: Duration?
+    private var unresponsiveRetries = 0
 
     init(policy: Policy = Policy()) {
         self.policy = policy
@@ -79,6 +83,7 @@ struct PendingLedger: Sendable, Equatable {
 
     mutating func clear() {
         entries = [:]
+        unresponsiveRetries = 0
         cancelRetry()
     }
 
@@ -103,7 +108,21 @@ struct PendingLedger: Sendable, Equatable {
         }
         let started = seriesStartedAt ?? now
         seriesStartedAt = started
-        retryAt = min(now + delay, started + policy.maximumDebounce)
+        // Серия сдвигает повтор за собой, но НЕ приближает уже назначенный: окна, ради которых он назначен
+        // (запуск приложения), могут появиться позже, чем успеет смена стола.
+        let candidate = min(now + delay, started + policy.maximumDebounce)
+        retryAt = max(retryAt ?? candidate, candidate)
+        return true
+    }
+
+    /// Если среди отложенных есть записи не отвечающих приложений — назначает повтор по таймеру (не больше трёх раз
+    /// на набор экранов). Уже назначенный повтор не трогает.
+    @discardableResult
+    mutating func scheduleUnresponsiveRetry(at now: Duration) -> Bool {
+        guard entries.values.contains(where: { $0.reason == .appUnresponsive }),
+              unresponsiveRetries < policy.maximumUnresponsiveRetries else { return false }
+        unresponsiveRetries += 1
+        retryAt = retryAt ?? (now + policy.unresponsiveDelay)
         return true
     }
 

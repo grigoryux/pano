@@ -26,6 +26,8 @@ public struct WindowSettings: Sendable, Equatable {
     public var systemSettleWindow: Duration = .seconds(10)
     public var permissionRecheckWhenTrusted: Duration = .seconds(60)
     public var permissionRecheckWhenUntrusted: Duration = .seconds(10)
+    /// Сколько ждём ответа одного перемещения: зависший порт не должен держать проход (и закрытые условия снимка) вечно.
+    public var moveDeadline: Duration = .seconds(10)
     /// Период дешёвой сводки оконного сервера.
     public var tickInterval: Duration = .seconds(2)
     /// Через сколько правка «последнего хорошего» сдвигает прежнее поколение.
@@ -158,9 +160,13 @@ public struct SaveReport: Sendable, Equatable {
 public struct UndoReport: Sendable, Equatable {
     public enum Outcome: String, Sendable, Equatable {
         case undone
+        /// Журнала нет, или он записан при другом наборе экранов (по его координатам возвращать нельзя).
         case nothingToUndo
         case noPermission
         case busy
+        case displaysNotVerified
+        /// Пришла новая фаза экранов, отмена прервана.
+        case aborted
     }
 
     public var outcome: Outcome

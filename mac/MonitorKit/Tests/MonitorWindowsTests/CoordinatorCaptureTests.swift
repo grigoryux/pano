@@ -67,6 +67,41 @@ struct CoordinatorCaptureTests {
         #expect(h.savedDocument().profiles.isEmpty)
     }
 
+    @Test("Окна сдвинулись за время опроса: опрос выбрасывается, профиль не меняется")
+    func scanIsDiscardedWhenWindowsMovedDuringIt() async throws {
+        let h = try freshHarness()
+        await h.verify()
+        await h.desktop.scanLatch.close()
+        await ticks(h, 14)
+        let pending = Task { await h.tickAfter() }  // 30 с: опрос начался и встал у шлагбаума
+        await h.desktop.scanLatch.waitForArrival()
+        // Пока опрос идёт, окно сдвинули (или система сгребла окна): сводка оконного сервера уже другая.
+        h.desktop.setFrame(1, Fixture.frame(on: Fixture.laptop, x: 40, y: 60, width: 800, height: 600))
+        await h.desktop.scanLatch.open()
+        await pending.value
+        let discarded = h.events(of: "window.capture_discarded")
+        #expect(discarded.count == 1 && discarded.first?.fields["why"] == .string("layout_changed"))
+        #expect(h.savedDocument().profiles.isEmpty)
+    }
+
+    @Test("Обращения к Accessibility идут по одному: сохранение окон ждёт, пока кончится идущий опрос для снимка")
+    func scansAreSerialized() async throws {
+        let h = try freshHarness()
+        await h.verify()
+        await h.desktop.scanLatch.close()
+        await ticks(h, 14)
+        let tick = Task { await h.tickAfter() }  // опрос для снимка встал у шлагбаума
+        await h.desktop.scanLatch.waitForArrival()
+        let save = Task { await h.coordinator.saveNow(pinned: true) }
+        for _ in 0..<100 { await Task.yield() }
+        #expect(h.desktop.scanCount == 1, "второй опрос не начинается, пока идёт первый")
+        await h.desktop.scanLatch.open()
+        await tick.value
+        let report = await save.value
+        #expect(report.outcome == .saved && report.records == 3)
+        #expect(h.desktop.scanCount == 2)
+    }
+
     @Test("Неполный набор экранов не снимается, как бы долго он ни стоял")
     func incompleteSetIsNeverCaptured() async throws {
         let h = try freshHarness()

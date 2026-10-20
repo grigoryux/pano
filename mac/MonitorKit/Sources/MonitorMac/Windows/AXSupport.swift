@@ -1,16 +1,18 @@
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import Synchronization
 
-// Мелочи чтения Accessibility. Открытые вызовы только: `_AXUIElementGetWindow` и прочее закрытое не используется,
+// Мелочи чтения Accessibility. Открытые вызовы только: закрытое (получение номера окна из элемента) не используется,
 // окна опознаются сравнением элементов (`CFEqual`), заголовки берутся из Accessibility, а не из оконного сервера.
 
 enum AX {
     /// Сколько ждём ответа приложения на одно обращение.
     static let messagingTimeout: Float = 0.8
 
-    /// Таймаут на системном элементе действует на весь процесс, но, по описанию в SDK, НЕ переходит на другие
-    /// элементы («только на объект, для которого задан»), поэтому `setTimeout` ставится и на каждый созданный элемент.
+    /// Таймаут на системном элементе — умолчание для всего процесса. Таймаут на отдельном элементе действует только на
+    /// ЭТОТ объект (не на другие объекты, равные ему по `CFEqual`), поэтому `setTimeout` ставится ещё и на каждый
+    /// элемент, который читается или двигается.
     static let processConfigured: Void = {
         _ = AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), messagingTimeout)
     }()
@@ -45,9 +47,19 @@ enum AX {
         return unsafeDowncast(value, to: CFString.self) as String
     }
 
+    /// Булево значение: приложения отдают его как `CFBoolean`, а иные — числом 0/1.
     static func bool(_ value: CFTypeRef?) -> Bool? {
-        guard let value, CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
-        return CFBooleanGetValue(unsafeDowncast(value, to: CFBoolean.self))
+        guard let value else { return nil }
+        let type = CFGetTypeID(value)
+        if type == CFBooleanGetTypeID() {
+            return CFBooleanGetValue(unsafeDowncast(value, to: CFBoolean.self))
+        }
+        if type == CFNumberGetTypeID() {
+            var number: Int32 = 0
+            guard CFNumberGetValue(unsafeDowncast(value, to: CFNumber.self), .sInt32Type, &number) else { return nil }
+            return number != 0
+        }
+        return nil
     }
 
     /// Адрес документа окна: Accessibility отдаёт его строкой или ссылкой.
@@ -76,5 +88,18 @@ enum AX {
     static func sizeValue(_ size: CGSize) -> AXValue? {
         var copy = size
         return AXValueCreate(.cgSize, &copy)
+    }
+}
+
+/// Номера окон (`WindowHandle.token`). Один счётчик на весь процесс: если актор приложения будет создан заново (процесс
+/// на время выпал из списка опрашиваемых), он не раздаст чужим окнам номера, уже известные слою окон.
+enum AXTokens {
+    private static let counter = Mutex<UInt64>(0)
+
+    static func next() -> UInt64 {
+        counter.withLock { value in
+            value += 1
+            return value
+        }
     }
 }

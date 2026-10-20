@@ -123,6 +123,9 @@ public struct WindowScan: Sendable, Equatable {
     public var cgOnly: [CGOnlyWindow]
     /// Приложения, которые сейчас запущены (по bundle id): без этого не отличить «окна нет» от «приложение не запущено».
     public var runningBundleIDs: Set<String>
+    /// Процессы этих приложений: по ним видно, что окно пропало из описи потому, что процесс завершился, а не потому,
+    /// что оно на другом столе или приложение не ответило.
+    public var runningPIDs: Set<Int32>
     /// Приложения, которые не ответили в срок или признаны не отвечающими.
     public var unresponsiveBundleIDs: Set<String>
     public var appsScanned: Int
@@ -135,6 +138,7 @@ public struct WindowScan: Sendable, Equatable {
         windows: [LiveWindow] = [],
         cgOnly: [CGOnlyWindow] = [],
         runningBundleIDs: Set<String> = [],
+        runningPIDs: Set<Int32> = [],
         unresponsiveBundleIDs: Set<String> = [],
         appsScanned: Int = 0,
         windowServerCount: Int = 0,
@@ -143,6 +147,7 @@ public struct WindowScan: Sendable, Equatable {
         self.windows = windows
         self.cgOnly = cgOnly
         self.runningBundleIDs = runningBundleIDs
+        self.runningPIDs = runningPIDs
         self.unresponsiveBundleIDs = unresponsiveBundleIDs
         self.appsScanned = appsScanned
         self.windowServerCount = windowServerCount

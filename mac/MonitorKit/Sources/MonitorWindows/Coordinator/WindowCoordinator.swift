@@ -10,9 +10,12 @@ import MonitorCore
 //   • `.verified(эпоха)` — через небольшую паузу строится план восстановления; в режиме тени он только пишется в
 //     журнал (`window.shadow {would_move, pending, skipped}`), в активном применяется;
 //   • снимки профиля — только когда открыт `CaptureGate`: дешёвая сводка раз в 2 с, опрос Accessibility после
-//     5 с покоя и без перетаскивания;
+//     5 с покоя и без перетаскивания; если за время опроса окна сдвинулись — опрос выбрасывается;
 //   • отложенные записи повторяются по смене стола (+400 мс), запуску приложения (+1,5 с), пробуждению;
-//   • всё, что записано в окна, идёт в журнал отмены последнего восстановления.
+//   • всё, что записано в окна, идёт в журнал отмены последнего восстановления (он живёт в пределах набора экранов).
+//
+// Порядок работы: один проход (восстановление или отмена) за раз; запрос, пришедший во время прохода, не теряется, а
+// откладывается и запускается сразу после него. Обращения к Accessibility (опрос, перемещение) не пересекаются.
 //
 // ⛔ Двигать окна можно только через порт `WindowMover`. В режиме тени и при сухом прогоне он не вызывается вовсе.
 // ⛔ В журнал и статус не попадают имена приложений и заголовки окон — только числа и короткие метки.
@@ -26,8 +29,30 @@ public actor WindowCoordinator {
         case manual
     }
 
+    /// Запрос прохода, пришедший, пока шёл другой.
+    private struct PassRequest {
+        var origin: Origin
+        var only: Set<UUID>?
+
+        func merged(with other: PassRequest) -> PassRequest {
+            let origin: Origin
+            if self.origin == .verified || other.origin == .verified {
+                origin = .verified
+            } else if self.origin == .pending || other.origin == .pending {
+                origin = .pending
+            } else {
+                origin = .verification
+            }
+            let only: Set<UUID>?
+            if let mine = self.only, let theirs = other.only { only = mine.union(theirs) } else { only = nil }
+            return PassRequest(origin: origin, only: only)
+        }
+    }
+
     private struct Landed {
         var handle: WindowHandle
+        /// Где окно было до нашего перемещения: если оно вернулось сюда, его вернула система, а не владелец.
+        var original: CGRect
         var frame: CGRect
         var at: Duration
     }
@@ -91,8 +116,11 @@ public actor WindowCoordinator {
     private var permissionTrusted = false
     private var permissionCheckedAt: Duration?
     private var passRunning = false
+    private var deferredPass: PassRequest?
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var scanRunning = false
+    private var accessBusy = false
+    private var accessWaiters: [CheckedContinuation<Void, Never>] = []
     private var restoreTimer: Wakeup?
     private var retryTimer: Wakeup?
     private var verifyTimer: Wakeup?
@@ -105,7 +133,7 @@ public actor WindowCoordinator {
 
     /// - Parameters:
     ///   - mode: `.shadow` по умолчанию — ничего не двигаем, только пишем в журнал, что сделали бы.
-    ///   - clock: любые часы с `Duration` (в программе `ContinuousClock`, в тестах `ManualClock`).
+    ///   - clock: любые часы с `Duration` (в программе `ContinuousClock`, в тестах ручные).
     ///   - startDate: настенное время начала работы; нужно для отметок в профиле и журнале (в тестах задаётся).
     public init(
         source: any WindowSource,
@@ -221,11 +249,13 @@ public actor WindowCoordinator {
         case .unstable:
             epoch = nil
             ledger.clear()
+            forgetUndoJournal()
             gate.displaysUnstable()
             log("window.freeze", ["reason": "unstable"])
         case .degraded:
             epoch = nil
             ledger.clear()
+            forgetUndoJournal()
             gate.displaysDegraded()
             log("window.freeze", ["reason": "degraded"])
         case .verified(let verified):
@@ -234,6 +264,7 @@ public actor WindowCoordinator {
                 epochStateNumber = verified.number
                 ledger.clear()  // отложенные записи прежнего набора экранов новому не нужны
             }
+            if undoEpoch != verified.number { forgetUndoJournal() }
             epoch = verified
             gate.displaysVerified(epoch: verified.number, complete: verified.isComplete, at: time.now())
             log("window.epoch", ["epoch": .int(verified.number), "complete": .bool(verified.isComplete), "slots": .int(verified.slots.count)])
@@ -299,8 +330,8 @@ public actor WindowCoordinator {
         cadence.observe(digest: snapshot.digest, at: now)
 
         if gate.isOpen(at: now) {
-            if cadence.shouldScan(at: now, secondsSinceLastDrag: drag.secondsSinceLastDrag()) {
-                await captureNow()
+            if !passRunning, cadence.shouldScan(at: now, secondsSinceLastDrag: drag.secondsSinceLastDrag()) {
+                await captureNow(expectedDigest: snapshot.digest)
             }
         } else {
             // Пока условия закрыты, прежние места окон недействительны: следующий опрос лишь запомнит их заново.
@@ -312,20 +343,28 @@ public actor WindowCoordinator {
 
     // MARK: Снимки профиля
 
-    private func captureNow() async {
+    /// Опрос окон для снимка. Выбрасывается, если за время опроса сменилась фаза экранов, закрылись условия или
+    /// сдвинулись окна (сводка оконного сервера после опроса не совпала с сводкой до него): такой опрос мог поймать
+    /// окна посреди сгребания.
+    private func captureNow(expectedDigest: UInt64) async {
         guard let epoch, !scanRunning else { return }
         scanRunning = true
         defer { scanRunning = false }
         let gen = generation
-        let scan = await source.scan()
+        let scan = await exclusiveScan()
         guard gen == generation else {
             log("window.capture_discarded", ["why": "phase_changed"])
             return
         }
         let areas = await areaProvider.areas(for: epoch)
+        let after = await source.cgSnapshot()
         guard gen == generation, gate.isOpen(at: time.now()) else {
             cadence.invalidate()
             log("window.capture_discarded", ["why": "gate_closed"])
+            return
+        }
+        guard after.digest == expectedDigest else {
+            log("window.capture_discarded", ["why": "layout_changed"])
             return
         }
         applyCapture(scan: scan, areas: areas, epoch: epoch)
@@ -334,7 +373,7 @@ public actor WindowCoordinator {
     private func applyCapture(scan: WindowScan, areas: [SlotID: DisplayArea], epoch: DisplayEpoch) {
         let date = wallDate()
         let current = document.profile(for: epoch.fingerprint)?.lastGood ?? []
-        let result = updater.update(records: current, scan: scan.windows, areas: areas, at: date)
+        let result = updater.update(records: current, scan: scan.windows, areas: areas, alivePIDs: scan.runningPIDs.isEmpty ? nil : scan.runningPIDs, at: date)
         if result.records != current {
             let roll = settings.generationRollInterval
             document.withProfile(for: epoch.fingerprint) { $0.updateLastGood(result.records, at: date, rollInterval: roll) }
@@ -360,7 +399,7 @@ public actor WindowCoordinator {
             if !status.isOpen { return SaveReport(outcome: .captureClosed(status.blocks)) }
         }
         let gen = generation
-        let scan = await source.scan()
+        let scan = await exclusiveScan()
         guard gen == generation else { return SaveReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return SaveReport(outcome: .aborted) }
@@ -407,7 +446,7 @@ public actor WindowCoordinator {
         return true
     }
 
-    // MARK: Восстановление
+    // MARK: Фоновые задачи
 
     private func scheduleAutoRestore() {
         guard epoch != nil else { return }
@@ -452,8 +491,23 @@ public actor WindowCoordinator {
         )
     }
 
+    /// Запрос, пришедший во время другого прохода, не пропадает: он запускается сразу после него (если за это время
+    /// не сменилась фаза экранов — тогда `cancelBackgroundWork` его отменяет).
+    private func startDeferredPass() {
+        guard let next = deferredPass else { return }
+        deferredPass = nil
+        let gen = generation
+        restoreTimer = Wakeup(
+            task: Task {
+                guard gen == generation else { return }
+                _ = await performRestore(origin: next.origin, dryRun: next.origin == .verification ? false : mode == .shadow, only: next.only)
+            },
+            at: time.now()
+        )
+    }
+
     /// Дожидается фоновых задач, чей срок уже наступил (в том числе порождённых по ходу дела); задачи, спящие до
-    /// будущего срока, не ждёт. Нужен тестам: после `ManualClock.advance` они сразу получают результат.
+    /// будущего срока, не ждёт. Нужен тестам: после продвижения часов они сразу получают результат.
     func drain() async {
         var awaited = Set<Task<Void, Never>>()
         while true {
@@ -472,6 +526,7 @@ public actor WindowCoordinator {
         let waiters = idleWaiters
         idleWaiters = []
         for waiter in waiters { waiter.resume() }
+        startDeferredPass()
     }
 
     /// Возвращается, когда никакой проход (восстановление или отмена) не идёт. Для тестов.
@@ -487,7 +542,57 @@ public actor WindowCoordinator {
         restoreTimer = nil
         retryTimer = nil
         verifyTimer = nil
+        deferredPass = nil
     }
+
+    // MARK: Доступ к Accessibility
+
+    /// Обращения к Accessibility идут по одному: опрос для снимка, опрос для восстановления и перемещения не пересекаются.
+    /// Иначе второй опрос видел бы приложения, которые читает первый, «занятыми» и принимал бы их за зависшие.
+    private func acquireAccess() async {
+        if !accessBusy {
+            accessBusy = true
+            return
+        }
+        await withCheckedContinuation { accessWaiters.append($0) }
+    }
+
+    private func releaseAccess() {
+        if accessWaiters.isEmpty {
+            accessBusy = false
+        } else {
+            accessWaiters.removeFirst().resume()  // владение переходит следующему в очереди
+        }
+    }
+
+    private func exclusiveScan() async -> WindowScan {
+        await acquireAccess()
+        defer { releaseAccess() }
+        return await source.scan()
+    }
+
+    /// Перемещение с потолком по времени: зависший порт не должен держать проход (и условия снимка) вечно. Отмена
+    /// прохода передаётся перемещателю — он перестаёт писать.
+    private func moveWithDeadline(_ request: MoveRequest) async -> MoveResult {
+        let race = FirstResult<MoveResult>()
+        let mover = self.mover
+        let moveTask = Task.detached { race.offer(await mover.move(request)) }
+        let sleepUntil = time.sleepUntil
+        let deadline = time.now() + settings.moveDeadline
+        let timer = Task.detached {
+            do { try await sleepUntil(deadline) } catch { return }
+            race.offer(MoveResult(outcome: .appUnresponsive))
+        }
+        let result = await withTaskCancellationHandler {
+            await race.value()
+        } onCancel: {
+            moveTask.cancel()
+        }
+        timer.cancel()
+        return result
+    }
+
+    // MARK: Восстановление
 
     /// «Применить окна» по кнопке владельца. `dryRun: true` — только план («сдвинула бы N окон»). Явное действие
     /// не зависит от режима тени и от счётчиков прежних попыток.
@@ -498,6 +603,10 @@ public actor WindowCoordinator {
     private func performRestore(origin: Origin, dryRun: Bool, only: Set<UUID>? = nil) async -> RestoreReport {
         guard let epoch else { return RestoreReport(outcome: .displaysNotVerified) }
         guard !passRunning else {
+            if origin != .manual {
+                let request = PassRequest(origin: origin, only: only)
+                deferredPass = deferredPass.map { $0.merged(with: request) } ?? request
+            }
             log("window.restore_busy", ["origin": .string(origin.rawValue)])
             return RestoreReport(outcome: .busy)
         }
@@ -513,22 +622,26 @@ public actor WindowCoordinator {
             log("window.restore_skipped", ["reason": "no_permission", "origin": .string(origin.rawValue)])
             return RestoreReport(outcome: .noPermission)
         }
+        await acquireAccess()
+        defer { releaseAccess() }
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let scan = await source.scan()
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
 
-        if origin == .manual {
-            epochState = EpochState()  // явное действие: счётчики и «владелец сдвинул» забываются
+        // Явное действие игнорирует счётчики и «владелец сдвинул»; применённое явное — ещё и стирает их.
+        let isManual = origin == .manual
+        if isManual {
+            if !dryRun { epochState = EpochState() }
         } else {
             detectOwnerOverrides(in: scan)
         }
         let options = PlanOptions(
             minimumSizes: document.minimumSizes,
-            attempts: epochState.attempts,
+            attempts: isManual ? [:] : epochState.attempts,
             maximumAttempts: settings.maximumAppliesPerEpoch,
-            overridden: epochState.overridden,
+            overridden: isManual ? [] : epochState.overridden,
             onlyRecords: only
         )
         let plan = RestorePlanner.plan(records: profile.activeRecords, scan: scan, areas: areas, options: options)
@@ -541,6 +654,7 @@ public actor WindowCoordinator {
                 "pending": .int(plan.pending.count), "skipped": .int(plan.skipped.count), "untouched": .int(plan.untouchedWindows),
             ])
             lastRestore = summary(origin: origin, dryRun: true, report: report, plan: plan, aborted: false)
+            armUnresponsiveRetry()
             publishStatus()
             return report
         }
@@ -556,7 +670,13 @@ public actor WindowCoordinator {
                 aborted = true
                 break
             }
-            let result = await mover.move(MoveRequest(handle: move.handle, target: move.to))
+            let result = await moveWithDeadline(MoveRequest(handle: move.handle, target: move.to))
+            if gen != generation {
+                // Фаза экранов сменилась прямо во время перемещения: итог (особенно обратное чтение) недостоверен и
+                // относится уже не к этой эпохе. Не учитываем его ни в счётчиках, ни в выученных размерах.
+                aborted = true
+                break
+            }
             epochState.attempts[move.recordID, default: 0] += 1
             switch result.outcome {
             case .moved: report.moved += 1
@@ -567,10 +687,8 @@ public actor WindowCoordinator {
             if result.outcome == .moved || result.outcome == .clamped {
                 let landedFrame = result.finalFrame ?? move.to
                 journal.append(UndoEntry(recordID: move.recordID, handle: move.handle, original: move.from, landed: landedFrame))
-                epochState.landed[move.recordID] = Landed(handle: move.handle, frame: landedFrame, at: time.now())
-                if result.outcome == .clamped {
-                    learnMinimumSize(bundleID: move.bundleID, requested: move.to.size, final: landedFrame.size)
-                }
+                epochState.landed[move.recordID] = Landed(handle: move.handle, original: move.from, frame: landedFrame, at: time.now())
+                learnMinimumSize(bundleID: move.bundleID, requested: move.to.size, final: landedFrame.size, before: move.from.size, clamped: result.outcome == .clamped)
             }
         }
         gate.restoreFinished(at: time.now())
@@ -584,13 +702,22 @@ public actor WindowCoordinator {
             "aborted": .bool(aborted),
         ])
         lastRestore = summary(origin: origin, dryRun: false, report: report, plan: plan, aborted: aborted)
-        if !aborted, plan.wouldMove > 0 { scheduleVerification() }
+        if !aborted {
+            if plan.wouldMove > 0 { scheduleVerification() }
+            armUnresponsiveRetry()
+        }
         publishStatus()
         return report
     }
 
+    /// Записи не отвечающих приложений повторяются по таймеру (приложение после пробуждения оживает само).
+    private func armUnresponsiveRetry() {
+        if ledger.scheduleUnresponsiveRetry(at: time.now()) { scheduleRetry() }
+    }
+
     /// Окно, ушедшее с места, куда мы его поставили: если за это время мышью тащили окно или прошло больше
     /// `systemSettleWindow`, это владелец — запись больше не трогаем в эту эпоху. Иначе ушло само: поставим снова.
+    /// Окно, вернувшееся туда, где стояло ДО нас, — работа системы (владелец его не «возвращает» в свалку).
     private func detectOwnerOverrides(in scan: WindowScan) {
         guard !epochState.landed.isEmpty else { return }
         let now = time.now()
@@ -599,6 +726,7 @@ public actor WindowCoordinator {
         for (recordID, landed) in epochState.landed where !epochState.overridden.contains(recordID) {
             guard let window = byHandle[landed.handle] else { continue }
             if FrameTolerance.standard.isWithin(window.frame, of: landed.frame) { continue }
+            if FrameTolerance.standard.isWithin(window.frame, of: landed.original) { continue }
             let sinceLanding = (now - landed.at).inSeconds
             if dragIdle < sinceLanding || sinceLanding > settings.systemSettleWindow.inSeconds {
                 epochState.overridden.insert(recordID)
@@ -607,19 +735,22 @@ public actor WindowCoordinator {
         }
     }
 
-    /// Приложение не дало уменьшить окно до запрошенного размера — запоминаем его минимум.
-    private func learnMinimumSize(bundleID: String, requested: CGSize, final: CGSize) {
+    /// Минимальный размер окна приложения. Учится осторожно: запоминается итог, только когда приложение «упёрлось» —
+    /// итог заметно больше запроса (больше 16 пт и 5 %), а окно при этом не выросло. Шаг строк в терминале или запоздалая
+    /// подгонка размера (итог на несколько пунктов больше запроса) минимумом НЕ считаются. Из нескольких наблюдений
+    /// берётся меньшее: ошибочно завысить минимум хуже, чем занизить.
+    private func learnMinimumSize(bundleID: String, requested: CGSize, final: CGSize, before: CGSize, clamped: Bool) {
+        guard clamped else { return }
         var minimum = document.minimumSizes[bundleID] ?? .zero
-        var changed = false
-        if final.width > requested.width + FrameTolerance.standard.sizeSlack(for: requested.width) {
-            minimum.width = max(minimum.width, final.width)
-            changed = true
+        let original = minimum
+        func update(_ requested: CGFloat, _ final: CGFloat, _ before: CGFloat, _ learned: inout CGFloat) {
+            let slack = FrameTolerance.standard.sizeSlack(for: final)
+            guard final - requested >= max(16, 0.05 * requested), final <= before + slack else { return }
+            learned = learned > 0 ? min(learned, final) : final
         }
-        if final.height > requested.height + FrameTolerance.standard.sizeSlack(for: requested.height) {
-            minimum.height = max(minimum.height, final.height)
-            changed = true
-        }
-        guard changed, minimum != document.minimumSizes[bundleID] else { return }
+        update(requested.width, final.width, before.width, &minimum.width)
+        update(requested.height, final.height, before.height, &minimum.height)
+        guard minimum != original else { return }
         document.minimumSizes[bundleID] = minimum
         persist()
     }
@@ -641,6 +772,12 @@ public actor WindowCoordinator {
         undoEpoch = epoch
     }
 
+    /// Места «до» записаны в координатах конкретного набора экранов: при смене набора возвращать окна по ним нельзя.
+    private func forgetUndoJournal() {
+        undoJournal = []
+        undoEpoch = nil
+    }
+
     private func summary(origin: Origin, dryRun: Bool, report: RestoreReport, plan: RestorePlan, aborted: Bool) -> RestoreSummary {
         RestoreSummary(
             at: wallDate(), origin: origin.rawValue, dryRun: dryRun, wouldMove: plan.wouldMove,
@@ -652,31 +789,40 @@ public actor WindowCoordinator {
     // MARK: Отмена
 
     /// «Отменить»: возвращает окна, сдвинутые последним восстановлением, на прежние места. Окно, которое с тех пор
-    /// двигали (или которого уже нет), не трогается.
+    /// двигали (или которого уже нет), не трогается. Журнал действует только в том наборе экранов, где он записан.
     public func undoLastRestore() async -> UndoReport {
-        guard !undoJournal.isEmpty else { return UndoReport(outcome: .nothingToUndo) }
+        guard let epoch else { return UndoReport(outcome: .displaysNotVerified) }
+        guard !undoJournal.isEmpty, undoEpoch == epoch.number else { return UndoReport(outcome: .nothingToUndo) }
         guard !passRunning else { return UndoReport(outcome: .busy) }
-        guard await ensureTrusted() else { return UndoReport(outcome: .noPermission) }
         passRunning = true
         defer { endPass() }
 
+        guard await ensureTrusted() else { return UndoReport(outcome: .noPermission) }
+        let gen = generation
+        await acquireAccess()
+        defer { releaseAccess() }
+        guard gen == generation else { return UndoReport(outcome: .aborted) }
         verifyTimer?.task.cancel()
         verifyTimer = nil
-        let gen = generation
         let scan = await source.scan()
+        guard gen == generation else { return UndoReport(outcome: .aborted) }
+
         var report = UndoReport(outcome: .undone)
-        guard gen == generation else { return report }
         gate.restoreStarted()
         updater.invalidateBaseline()
         cadence.invalidate()
         let byHandle = Dictionary(scan.windows.map { ($0.handle, $0) }, uniquingKeysWith: { first, _ in first })
+        var aborted = false
         for entry in undoJournal.reversed() {
-            if gen != generation { break }
+            if gen != generation {
+                aborted = true
+                break
+            }
             guard let window = byHandle[entry.handle], FrameTolerance.standard.isWithin(window.frame, of: entry.landed) else {
                 report.skipped += 1
                 continue
             }
-            let result = await mover.move(MoveRequest(handle: entry.handle, target: entry.original))
+            let result = await moveWithDeadline(MoveRequest(handle: entry.handle, target: entry.original))
             if result.outcome == .moved || result.outcome == .clamped {
                 report.restored += 1
             } else {
@@ -686,9 +832,12 @@ public actor WindowCoordinator {
             epochState.landed[entry.recordID] = nil
         }
         gate.restoreFinished(at: time.now())
-        undoJournal = []
-        undoEpoch = nil
-        log("window.undo", ["restored": .int(report.restored), "skipped": .int(report.skipped), "failed": .int(report.failed)])
+        if aborted {
+            report.outcome = .aborted
+        } else {
+            forgetUndoJournal()
+        }
+        log("window.undo", ["restored": .int(report.restored), "skipped": .int(report.skipped), "failed": .int(report.failed), "aborted": .bool(aborted)])
         publishStatus()
         return report
     }
@@ -722,7 +871,15 @@ public actor WindowCoordinator {
         do {
             try store.save(document)
         } catch {
-            log("window.store_error", ["error": .string(String(describing: error))])
+            // Описание ошибки кодирования несёт путь по ключам документа, а там лежат идентификаторы приложений: пишем
+            // только вид ошибки и код системы.
+            let detail: String
+            if let failure = error as? StoreFile.Failure, case .io(let code) = failure {
+                detail = "io(\(code))"
+            } else {
+                detail = String(describing: type(of: error))
+            }
+            log("window.store_error", ["error": .string(detail)])
         }
     }
 

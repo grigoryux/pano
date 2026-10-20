@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import MonitorWindows
@@ -37,10 +38,20 @@ enum CGInventory {
         return result
     }
 
-    /// Дешёвая сводка для ритма снимков.
+    /// Дешёвая сводка для ритма снимков: только то, что может попасть в профили, — окна слоя 0 приложений с Dock (не
+    /// считая самой программы) размером не меньше 120×80 пт. Мерцание служебных окон (оверлеи, окна фоновых программ)
+    /// сюда не входит: иначе оно бесконечно сбрасывало бы пятисекундное затишье, и опрос не наступал бы никогда.
     static func snapshot() -> CGWindowSnapshot {
-        CGWindowSnapshot(
-            entries: onScreenWindows().filter(\.isKnown).map { CGWindowEntry(number: $0.number, pid: $0.pid, bounds: $0.bounds) }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let regular = Set(
+            NSWorkspace.shared.runningApplications
+                .filter { $0.activationPolicy == .regular && $0.processIdentifier != ownPID }
+                .map(\.processIdentifier)
         )
+        let minimum = LiveWindow.minimumTrackedSize
+        let entries = onScreenWindows()
+            .filter { $0.layer == 0 && regular.contains($0.pid) && $0.bounds.width >= minimum.width && $0.bounds.height >= minimum.height }
+            .map { CGWindowEntry(number: $0.number, pid: $0.pid, bounds: $0.bounds) }
+        return CGWindowSnapshot(entries: entries)
     }
 }

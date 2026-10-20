@@ -56,20 +56,34 @@ public struct WindowProfile: Codable, Sendable, Equatable {
         pinnedAt = nil
     }
 
-    /// Новое «последнее хорошее». Если поколение старше `rollInterval`, прежнее содержимое уходит в
-    /// `previousLastGood` (одно поколение, предыдущее затирается).
+    /// Новое «последнее хорошее». Поколение сдвигается (прежнее содержимое уходит в `previousLastGood`, одно, старое
+    /// затирается), только если сменились МЕСТА окон или состав записей и поколению больше `rollInterval`. Заголовки и
+    /// порядок меняются почти при каждом опросе — если бы поколение сдвигалось из-за них, вернуться к состоянию до
+    /// порчи было бы уже нельзя.
     public mutating func updateLastGood(_ records: [WindowRecord], at date: Date, rollInterval: TimeInterval = 30 * 60) {
         guard records != lastGood else { return }
         let sameGeneration = generationStartedAt.map { date.timeIntervalSince($0) < rollInterval } ?? false
-        if !sameGeneration {
+        let layoutChanged = Self.layoutDiffers(lastGood, records)
+        if layoutChanged, !sameGeneration {
             if !lastGood.isEmpty {
                 previousLastGood = lastGood
                 previousLastGoodAt = lastGoodAt
             }
             generationStartedAt = date
+        } else if generationStartedAt == nil {
+            generationStartedAt = date
         }
         lastGood = records
-        lastGoodAt = date
+        if layoutChanged || lastGoodAt == nil { lastGoodAt = date }
+    }
+
+    /// Состав записей или место хотя бы одного окна изменились.
+    static func layoutDiffers(_ old: [WindowRecord], _ new: [WindowRecord]) -> Bool {
+        guard old.count == new.count else { return true }
+        var places: [UUID: Placement] = [:]
+        for record in old { places[record.id] = record.placement }
+        for record in new where places[record.id] != record.placement { return true }
+        return false
     }
 
     /// Возврат на прежнее поколение «последнего хорошего»; текущее становится прежним. `false` — прежнего нет.

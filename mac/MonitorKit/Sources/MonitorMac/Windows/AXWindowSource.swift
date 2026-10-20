@@ -93,6 +93,9 @@ public final class AXWindowSource: WindowSource {
     public func scan() async -> WindowScan {
         let targets = Self.targets()
         registry.prune(alive: Set(targets.map(\.pid)))
+        // Опись оконного сервера — ДО опроса приложений: опрос может идти секунды, и окна, сдвинутые за это время, иначе
+        // не сошлись бы с Accessibility по точным границам (ложное «на экране без доступа»).
+        let server = CGInventory.allWindows()
         let registry = registry
         let fan = await BoundedFanOut.run(targets, maxConcurrent: maxConcurrent, deadline: deadline, clock: ContinuousClock()) { target in
             await registry.read(target)
@@ -101,7 +104,7 @@ public final class AXWindowSource: WindowSource {
             targets: targets,
             reads: fan.completed.map { (target: $0.key, reading: $0.value) },
             timedOut: fan.timedOut,
-            server: CGInventory.allWindows()
+            server: server
         )
     }
 }

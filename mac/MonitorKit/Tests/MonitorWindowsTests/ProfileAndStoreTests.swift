@@ -66,6 +66,23 @@ struct WindowProfileTests {
         #expect(profile.lastGood == fourth)
     }
 
+    @Test("Смена заголовков и порядка без смены мест поколение не сдвигает; смена места — сдвигает")
+    func metadataChangesDoNotRollTheGeneration() {
+        var profile = WindowProfile(fingerprint: "set-A")
+        let records = sampleRecords(2)
+        profile.updateLastGood(records, at: t0)
+        var renamed = records
+        renamed[0].title = "другой заголовок"
+        renamed[1].ordinal = 7
+        profile.updateLastGood(renamed, at: t0.addingTimeInterval(2 * 3_600))
+        #expect(profile.previousLastGood == nil, "метаданные поколение не сдвигают")
+        #expect(profile.lastGood == renamed)
+        var moved = renamed
+        moved[0].placement.rel.origin.x += 100
+        profile.updateLastGood(moved, at: t0.addingTimeInterval(4 * 3_600))
+        #expect(profile.previousLastGood == renamed, "сдвиг места — новое поколение")
+    }
+
     @Test("Запись того же содержимого ничего не меняет")
     func sameContentIsNoOp() {
         var profile = WindowProfile(fingerprint: "set-A")

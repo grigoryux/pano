@@ -130,16 +130,21 @@ public enum RestorePlanner {
         areas: [SlotID: DisplayArea],
         options: PlanOptions = PlanOptions()
     ) -> RestorePlan {
-        let subset = options.onlyRecords.map { only in records.filter { only.contains($0.id) } } ?? records
+        // Сопоставление всегда идёт по ПОЛНОМУ набору записей: иначе при повторе отложенных живое окно уже
+        // возвращённой записи могло бы достаться отложенной (то же приложение, тот же размер) и уехать с места.
+        // `onlyRecords` лишь ограничивает, о каких записях строится план.
         let live = scan.windows.filter(\.isTracked)
         let matcher = WindowMatcher(areas: areas)
-        let result = matcher.match(records: subset, live: live)
+        let result = matcher.match(records: records, live: live)
+        func isPlanned(_ index: Int) -> Bool {
+            options.onlyRecords.map { $0.contains(records[index].id) } ?? true
+        }
 
         var plan = RestorePlan()
         plan.untouchedWindows = result.unmatchedLive.count
 
-        for pair in result.pairs {
-            let record = subset[pair.record]
+        for pair in result.pairs where isPlanned(pair.record) {
+            let record = records[pair.record]
             let window = live[pair.live]
             if options.overridden.contains(record.id) {
                 plan.skipped.append(PlanSkip(recordID: record.id, bundleID: record.bundleID, reason: .ownerOverridden))
@@ -185,8 +190,8 @@ public enum RestorePlanner {
             )
         }
 
-        for index in result.unmatchedRecords {
-            let record = subset[index]
+        for index in result.unmatchedRecords where isPlanned(index) {
+            let record = records[index]
             plan.pending.append(PendingRecord(recordID: record.id, bundleID: record.bundleID, reason: pendingReason(for: record, scan: scan, areas: areas)))
         }
         return plan

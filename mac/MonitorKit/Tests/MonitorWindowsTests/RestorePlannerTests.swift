@@ -263,6 +263,24 @@ struct RestorePlannerTests {
         }
     }
 
+    @Test("Повтор отложенных: живое окно уже возвращённой записи не уходит к отложенной записи того же приложения")
+    func pendingRetryDoesNotStealTheWindowOfAnotherRecord() {
+        // Два окна одного приложения и одного размера на средней панели. Первая запись стоит на месте, вторая отложена
+        // (её окно на другом столе). Окно первой записи похоже на вторую по размеру, порядку и экрану.
+        let finder = "com.apple.finder"
+        let frameOne = Fixture.frame(on: Fixture.middle, x: 100, y: 100, width: 800, height: 600)
+        let frameTwo = Fixture.frame(on: Fixture.middle, x: 1000, y: 100, width: 800, height: 600)
+        let first = Fixture.record(finder, title: "Один", ordinal: 0, slot: Fixture.middle, frame: frameOne)
+        let second = Fixture.record(finder, title: "Два", ordinal: 1, slot: Fixture.middle, frame: frameTwo)
+        let window = Fixture.live(1, finder, title: "Один", frame: frameOne, ordinal: 0)
+        let plan = RestorePlanner.plan(
+            records: [first, second], scan: scan([window], running: [finder]), areas: areas, options: PlanOptions(onlyRecords: [second.id])
+        )
+        #expect(plan.moves.isEmpty, "окно первой записи второй не отдаётся")
+        #expect(plan.pending.map(\.recordID) == [second.id])
+        #expect(plan.skipped.isEmpty, "первая запись не входила в этот план")
+    }
+
     @Test("План детерминирован: тот же вход — тот же результат")
     func planIsDeterministic() {
         let pairs = (0..<5).map { index -> (WindowRecord, LiveWindow) in

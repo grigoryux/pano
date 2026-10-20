@@ -135,6 +135,47 @@ struct ProfileUpdaterTests {
         #expect(third.records.count == 4, "сдвинули на наших глазах — записываем")
     }
 
+    @Test("Окно, пропавшее из опроса (другой стол) и вернувшееся на другом месте, не получает второй записи и не портит прежнюю")
+    func windowReturningFromAnotherSpaceKeepsItsRecord() {
+        var updater = ProfileUpdater()
+        let first = updater.update(records: [], scan: threeWindows(), areas: areas, at: at(0))
+        let original = first.records.first { $0.title == "Один" }!
+        // Первое окно ушло на другой стол: в опросе его нет, остальные стоят.
+        let without = threeWindows().filter { $0.handle.token != 1 }
+        let second = updater.update(records: first.records, scan: without, areas: areas, at: at(10))
+        #expect(second.records.count == 3)
+        // Оно вернулось сгребённым на ноутбук: другой размер, другой экран, другой заголовок и порядок — сопоставление
+        // с записью не прошло бы. Но окно уже знакомо и привязано: новой записи нет, прежняя не тронута.
+        var back = threeWindows()[0]
+        back.title = "Совсем другой заголовок"
+        back.ordinal = 5
+        back.frame = Fixture.frame(on: Fixture.laptop, x: 50, y: 50, width: 400, height: 300)
+        let third = updater.update(records: second.records, scan: without + [back], areas: areas, at: at(20))
+        #expect(third.records.count == 3, "дубликата с местом на ноутбуке нет")
+        #expect(third.records.first { $0.id == original.id }?.placement == original.placement)
+        #expect(third.summary.added == 0 && third.summary.moved == 0)
+        // Дальше оно стоит на том же месте — запись по-прежнему не трогается.
+        let fourth = updater.update(records: third.records, scan: without + [back], areas: areas, at: at(30))
+        #expect(fourth.records.first { $0.id == original.id }?.placement == original.placement)
+    }
+
+    @Test("Окна завершившегося процесса забываются: запись освобождается и новое окно перезапущенного приложения её занимает")
+    func deadProcessReleasesItsRecords() {
+        var updater = ProfileUpdater()
+        let first = updater.update(records: [], scan: threeWindows(), areas: areas, alivePIDs: [100], at: at(0))
+        // Приложение перезапущено: другой процесс, другое окно того же вида.
+        let reborn = Fixture.live(50, app, title: "Один", frame: Fixture.frame(on: Fixture.laptop, x: 40, y: 40, width: 800, height: 600), pid: 200, ordinal: 0)
+        let second = updater.update(records: first.records, scan: [reborn], areas: areas, alivePIDs: [200], at: at(10))
+        #expect(second.records.count == 3, "новой записи нет")
+        #expect(second.summary.bound == 1 && second.summary.added == 0)
+
+        // Если бы про завершение процесса не знали, запись числилась бы занятой пропавшим окном и новое окно стало бы дубликатом.
+        var forgetful = ProfileUpdater()
+        let base = forgetful.update(records: [], scan: threeWindows(), areas: areas, at: at(0))
+        let duplicate = forgetful.update(records: base.records, scan: [reborn], areas: areas, at: at(10))
+        #expect(duplicate.records.count == 4, "без знания о процессах привязка держится сутки, и новое окно стало бы четвёртой записью")
+    }
+
     @Test("Заголовок, сменившийся дважды у одного окна, становится летучим; одна смена — нет")
     func titleBecomesVolatile() {
         var updater = ProfileUpdater()

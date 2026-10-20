@@ -16,18 +16,25 @@ public enum LiveWindowDryRun {
         case newerSchema
     }
 
-    public static func run(store: WindowsStore, epoch: DisplayEpoch) async -> Outcome {
+    /// - Parameter areas: откуда брать видимые области экранов. По умолчанию — границы экранов без `NSScreen` и без
+    ///   главного потока: командная строка, которая ждёт результат, заблокировав главный поток, иначе повисла бы
+    ///   навсегда. Оболочка программы может передать `ScreenAreaProvider()`.
+    public static func run(
+        store: WindowsStore,
+        epoch: DisplayEpoch,
+        areas: any DisplayAreaProvider = BoundsDisplayAreas()
+    ) async -> Outcome {
         let loaded = store.load()
         if case .newerSchema = loaded { return .newerSchema }
         let document = loaded.document
         guard let profile = document.profile(for: epoch.fingerprint), profile.activeLayer != nil else { return .noProfile }
         guard await AXPermissionProbe().isTrusted() else { return .noPermission }
         let scan = await AXWindowSource(registry: AXRegistry()).scan()
-        let areas = await ScreenAreaProvider().areas(for: epoch)
+        let displayAreas = await areas.areas(for: epoch)
         let plan = RestorePlanner.plan(
             records: profile.activeRecords,
             scan: scan,
-            areas: areas,
+            areas: displayAreas,
             options: PlanOptions(minimumSizes: document.minimumSizes)
         )
         return .plan(plan)
