@@ -1,4 +1,7 @@
 import AppKit
+import MonitorCore
+import MonitorDisplays
+import MonitorMac
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -16,7 +19,8 @@ struct MonitorApp: App {
     var body: some Scene {
         // Системное меню (не окно-поповер): открывается без активации программы и не забирает фокус.
         MenuBarExtra {
-            Text("Каркас (этап M0)")
+            Text("Запись событий экранов включена")
+            Text("Журнал: ~/Library/Logs/Monitor/events.jsonl")
             Divider()
             Button("Выйти") { NSApplication.shared.terminate(nil) }
                 .keyboardShortcut("q")
@@ -29,6 +33,30 @@ struct MonitorApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var displayEvents: DisplayEventSource?
+
     /// Программа живёт в строке меню: закрытие последнего окна её не завершает.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Ступень L0: только запись. Что происходит с экранами при пробуждении и переподключении, ложится в журнал;
+        // ничего не применяется и не меняется.
+        let paths = MonitorPaths.live()
+        let log = JSONLEventLog(url: paths.eventsFile)
+        let info = Bundle.main.infoDictionary
+        log.record(LogEvent("app.start", [
+            "bundle": .string(Bundle.main.bundleIdentifier ?? "?"),
+            "version": .string(info?["CFBundleShortVersionString"] as? String ?? "?"),
+            "build": .string(info?["CFBundleVersion"] as? String ?? "?"),
+            "macos": .string(ProcessInfo.processInfo.operatingSystemVersionString),
+        ]))
+        let core = DisplayRecorderCore(probe: LiveDisplayProbe(), sink: log, clock: ContinuousClock())
+        let source = DisplayEventSource(core: core)
+        source.start()
+        displayEvents = source
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        displayEvents?.stop()
+    }
 }
