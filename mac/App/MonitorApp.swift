@@ -1,8 +1,5 @@
 import AppKit
-import MonitorCore
-import MonitorDisplays
 import MonitorFeatures
-import MonitorMac
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -44,40 +41,17 @@ struct MonitorApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var displayEvents: DisplayEventSource?
-
     /// Программа живёт в строке меню: закрытие последнего окна её не завершает.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Слой экранов работает с первого запуска: запись событий (ступень L0) и координатор в режиме тени. Автоприменение
-        // выключено, пока владелец не включит его; ничего не меняется без его решения.
-        let paths = MonitorPaths.live()
-        let log = JSONLEventLog(url: paths.eventsFile)
-        let info = Bundle.main.infoDictionary
-        log.record(LogEvent("app.start", [
-            "bundle": .string(Bundle.main.bundleIdentifier ?? "?"),
-            "version": .string(info?["CFBundleShortVersionString"] as? String ?? "?"),
-            "build": .string(info?["CFBundleVersion"] as? String ?? "?"),
-            "macos": .string(ProcessInfo.processInfo.operatingSystemVersionString),
-        ]))
-        let probe = LiveDisplayProbe()
-        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock(), annotator: WindowCountAnnotator.annotate)
-        let coordinator = DisplayCoordinator(
-            probe: probe, modes: CGModeCatalog(), applier: DisplayLayoutApplier(api: CGDisplayConfigAPI()),
-            store: LayoutStore(url: paths.layoutsFile, sink: log), sink: log, clock: ContinuousClock())
-        let source = DisplayEventSource(
-            receivers: [recorder, coordinator],
-            onStart: {
-                await recorder.start()
-                await coordinator.start()
-            })
-        source.start()
-        displayEvents = source
+        // Слежение за экранами и окнами работает с первого запуска: запись событий (ступень L0) и координаторы в режиме
+        // тени. Автовосстановление выключено, пока владелец не включит его; ничего не меняется без его решения.
+        LiveFactory.runtime().start()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        displayEvents?.stop()
+        LiveFactory.runtime().stop()
     }
 
     /// Повторный запуск уже работающей программы (двойной щелчок по ней в Finder, `open`, Spotlight): значок в строке

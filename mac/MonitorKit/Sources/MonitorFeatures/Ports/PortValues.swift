@@ -287,6 +287,10 @@ public struct PartialReason: Sendable, Equatable, Hashable {
         case ambiguousTwins
         case displayMissing
         case couldNotMove
+        /// Приложение запущено, но подходящего окна не нашлось (закрыто, на другом столе, непохоже на запись): ждём его появления.
+        case windowNotFound
+        /// Приложение не ответило на запрос к окнам.
+        case appNotResponding
 
         /// Причина словами, не зависящая от числа окон: «2 окна: приложение не запущено».
         public var phrase: String {
@@ -297,6 +301,8 @@ public struct PartialReason: Sendable, Equatable, Hashable {
             case .ambiguousTwins: "есть двойник, возможна подмена"
             case .displayMissing: "нет нужного экрана"
             case .couldNotMove: "не удалось сдвинуть"
+            case .windowNotFound: "окно не найдено, ждём его"
+            case .appNotResponding: "приложение не отвечает"
             }
         }
     }
@@ -371,12 +377,16 @@ public struct WindowRestoreReport: Sendable, Equatable {
     public var planned: Int
     public var moved: Int
     public var reasons: [PartialReason]
+    /// Прогон не состоялся, и вот почему словами («нет права», «экраны ещё не подтверждены», «окна для набора не записаны»).
+    /// Тогда `planned` и `moved` — нули, а окно говорит причину, а не «окна уже на местах».
+    public var refusal: String?
 
-    public init(dryRun: Bool, planned: Int, moved: Int, reasons: [PartialReason] = []) {
+    public init(dryRun: Bool, planned: Int, moved: Int, reasons: [PartialReason] = [], refusal: String? = nil) {
         self.dryRun = dryRun
         self.planned = planned
         self.moved = moved
         self.reasons = reasons
+        self.refusal = refusal
     }
 }
 

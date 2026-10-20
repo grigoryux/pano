@@ -1,6 +1,7 @@
 import Foundation
 import MonitorCore
 import MonitorDisplays
+import MonitorWindows
 
 // Самопроверки слоя экранов. Живут отдельным файлом, чтобы работа над экранами и над окнами не пересекалась.
 extension SelfChecks {
@@ -56,8 +57,30 @@ extension SelfChecks {
                 if !plan.parkedExtras.isEmpty { print("  переставить лишние экраны: \(plan.parkedExtras.count)") }
                 print("запись: \(plan.option == .permanently ? "постоянная" : "только на сеанс"); автоприменение: \(document.autoApply ? "включено" : "выключено (режим тени)")")
             }
+            await printWindowsDryRun(snapshot: snapshot, document: document)
             print("применено: 0")
             return 0
+        }
+    }
+
+    /// Сухой прогон окон для набора экранов, который стоит сейчас: читает живые окна и строит план. ТОЛЬКО ЧТЕНИЕ: перемещателя
+    /// здесь нет вовсе (`LiveWindowDryRun`).
+    private static func printWindowsDryRun(snapshot: DisplaySnapshot, document: LayoutDocument) async {
+        var slots: [SlotID: DisplayGeometry] = [:]
+        for resolution in IdentityResolver.resolve(snapshot: snapshot, assignments: document.assignments, overrides: document.overrides) {
+            guard let slot = resolution.slot, let display = snapshot.active.first(where: { $0.runtimeID == resolution.runtimeID }) else { continue }
+            slots[slot] = DisplayGeometry(runtimeID: display.runtimeID, bounds: display.bounds)
+        }
+        let epoch = DisplayEpoch(number: 0, fingerprint: DisplaySetFingerprint.make(for: snapshot.displays), isComplete: true, slots: slots)
+        switch await LiveWindowDryRun.run(store: WindowsStore(url: MonitorPaths.live().windowsFile), epoch: epoch) {
+        case .plan(let plan):
+            print("окна: сдвинула бы \(plan.wouldMove) (отложено \(plan.pending.count), пропущено \(plan.skipped.count); чужих и незнакомых окон не трогаю: \(plan.untouchedWindows)); записи в окна нет")
+        case .noProfile:
+            print("окна: для этого набора экранов окна не записаны")
+        case .noPermission:
+            print("окна: у процесса нет права «Универсальный доступ» — читать окна нельзя")
+        case .newerSchema:
+            print("окна: файл окон записан более новой версией программы")
         }
     }
 

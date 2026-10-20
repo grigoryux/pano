@@ -1,0 +1,122 @@
+import AppKit
+import MonitorBridge
+import MonitorCore
+import MonitorDisplays
+import MonitorFeatures
+import MonitorMac
+import MonitorWindows
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Сборка настоящей программы: все службы создаются один раз, здесь же связываются между собой.
+//
+//   экраны:  колбэки системы и сон → запись событий и координатор экранов → (фазы) → координатор окон;
+//   окна:    события рабочего стола (стол, запуск программы, сон) → координатор окон;
+//   окно программы: модель на переводчиках (`MonitorBridge`) поверх координаторов; один переключатель
+//            «Автовосстановление» ведёт и экраны, и окна.
+//
+// Автовосстановление выключено, пока владелец не включит его (режим тени): координаторы считают и пишут в журнал, что
+// сделали бы, но ничего не меняют. «Применить сейчас» срабатывает и при выключенном.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@MainActor
+final class LiveRuntime {
+    let paths: MonitorPaths
+    let log: JSONLEventLog
+    let model: AppModel
+
+    private let recorder: DisplayRecorderCore<ContinuousClock>
+    private let displayCoordinator: DisplayCoordinator<ContinuousClock>
+    private let displayAdapter: DisplayControlAdapter<ContinuousClock>
+    private let windowCoordinator: WindowCoordinator
+    private let windowTriggers: WorkspaceTriggers
+    private let windowAdapter: WindowControlAdapter
+    private let displayEvents: DisplayEventSource
+    private var windowLoop: Task<Void, Never>?
+    private var started = false
+
+    init(installed: InstalledCopy?) {
+        let paths = MonitorPaths.live()
+        let log = JSONLEventLog(url: paths.eventsFile)
+        let info = Bundle.main.infoDictionary
+        log.record(LogEvent("app.start", [
+            "bundle": .string(Bundle.main.bundleIdentifier ?? "?"),
+            "version": .string(info?["CFBundleShortVersionString"] as? String ?? "?"),
+            "build": .string(info?["CFBundleVersion"] as? String ?? "?"),
+            "macos": .string(ProcessInfo.processInfo.operatingSystemVersionString),
+        ]))
+
+        // Экраны.
+        let probe = LiveDisplayProbe()
+        let store = LayoutStore(url: paths.layoutsFile, sink: log)
+        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock(), annotator: WindowCountAnnotator.annotate)
+        let displayCoordinator = DisplayCoordinator(
+            probe: probe, modes: CGModeCatalog(), applier: DisplayLayoutApplier(api: CGDisplayConfigAPI()),
+            store: store, sink: log, clock: ContinuousClock())
+
+        // Окна: режим тени, пока владелец не включит автовосстановление.
+        let windowLayer = LiveWindowLayer.make(paths: paths, events: log)
+        let windowAdapter = WindowControlAdapter(backend: windowLayer.coordinator)
+        let displayAdapter = DisplayControlAdapter(
+            coordinator: displayCoordinator, store: store, probe: probe, sink: log,
+            autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
+
+        let permission = PermissionAdapter(
+            checker: AXPermissionProbe(), memoryFile: paths.dataRoot.appending(path: "permission.json"),
+            request: { AXPermissionRequest.show() })
+
+        self.paths = paths
+        self.log = log
+        self.recorder = recorder
+        self.displayCoordinator = displayCoordinator
+        self.displayAdapter = displayAdapter
+        self.windowCoordinator = windowLayer.coordinator
+        self.windowTriggers = windowLayer.triggers
+        self.windowAdapter = windowAdapter
+        self.displayEvents = DisplayEventSource(
+            receivers: [recorder, displayCoordinator],
+            onStart: {
+                await recorder.start()
+                await displayCoordinator.start()
+            })
+        self.model = AppModel(
+            displays: displayAdapter,
+            windows: windowAdapter,
+            permissions: permission,
+            loginItem: LiveLoginItem(),
+            journal: FileEventJournal(url: paths.eventsFile),
+            settings: JSONSettingsStore(url: paths.settingsFile),
+            installedCheck: { installed?.update() }
+        )
+    }
+
+    /// Запускает слежение: колбэки экранов, запись событий, координаторы. Повторный вызов ничего не делает. Окна и
+    /// экраны при этом не меняются: автовосстановление выключено, пока владелец не включит его.
+    func start() {
+        guard !started else { return }
+        started = true
+        displayAdapter.start()
+        windowAdapter.start()
+        displayEvents.start()
+        // Фазы экранов («неустойчиво», «подтверждено», «не удалось») — слою окон: он сам решает, когда снимать и возвращать окна.
+        let phases = displayCoordinator.phases
+        let triggers = windowTriggers.stream
+        let windows = windowCoordinator
+        windowLoop = Task { await windows.run(phases: phases, triggers: triggers) }
+    }
+
+    func stop() {
+        guard started else { return }
+        started = false
+        displayEvents.stop()
+        windowLoop?.cancel()
+        windowLoop = nil
+        displayAdapter.stop()
+        windowAdapter.stop()
+        let recorder = self.recorder
+        let coordinator = self.displayCoordinator
+        Task {
+            await recorder.stop()
+            await coordinator.stop()
+        }
+    }
+}

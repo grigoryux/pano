@@ -1,0 +1,174 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+import MonitorDisplays
+import MonitorFeatures
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Перевод внутренних значений слоя экранов в значения для окна (`MonitorFeatures/Ports/PortValues.swift`). Чистые
+// функции: ни системы, ни часов — всё проверяется на заданных наборах экранов.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+enum DisplayMapping {
+    static let builtInLabel = "Встроенный дисплей"
+
+    // MARK: Состояние
+
+    /// Состояние слоя для окна. `previous` нужен, чтобы «ждём с такого-то момента» не прыгало при повторных сообщениях слоя.
+    static func status(_ status: DisplayLayerStatus, previous: DisplayStatus?, now: Date, lastApplyChanged: Int) -> DisplayStatus {
+        switch status {
+        case .idle, .alreadyCorrect, .suspended:
+            return .idle
+        case .shadow:
+            // Автовосстановление выключено: «сдвинула бы» живёт в журнале, а окно говорит об этом общим «выключено».
+            return .idle
+        case .assembling(let have, let want, let since):
+            // «Ждём экраны 4 из 4» бессмысленно: все на месте, слой ждёт лишь тишины. Для окна это «экраны меняются».
+            if have >= want {
+                if case .settling(let started)? = previous { return .settling(since: started) }
+                return .settling(since: since)
+            }
+            return .assembling(have: have, want: want, since: since)
+        case .settling:
+            if case .settling(let since)? = previous { return .settling(since: since) }
+            return .settling(since: now)
+        case .applying:
+            // Запись одной транзакцией: «сколько из скольких» не бывает, показываем число экранов, которые сдвигаются.
+            return .applying(done: 0, total: max(1, lastApplyChanged))
+        case .applied:
+            return .applied(at: now)
+        case .noProfile:
+            return .noProfile
+        case .partial(let have, let want):
+            // Недостающий экран не пришёл за срок, но слой слушает дальше: для окна это всё то же ожидание.
+            if case .assembling(_, _, let since)? = previous { return .assembling(have: have, want: want, since: since) }
+            return .assembling(have: have, want: want, since: now)
+        case .failed(let failure):
+            return .degraded(reason: DisplayTexts.reason(failure))
+        }
+    }
+
+    /// Снимок слоя для окна: статус плюс то, что нужно кнопкам (есть ли раскладка набора, полон ли набор).
+    static func layerState(status: DisplayStatus, snapshot: DisplaySnapshot?, document: LayoutDocument) -> DisplayLayerState {
+        guard let snapshot else { return DisplayLayerState(status: status, hasProfile: false, setIsComplete: true) }
+        let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
+        return DisplayLayerState(status: status, hasProfile: candidates.complete != nil, setIsComplete: candidates.partial == nil)
+    }
+
+    // MARK: Холст
+
+    /// Экраны на холсте: подключённые, выключенные (закрытая крышка) и «призраки» — экраны профиля, которых сейчас нет.
+    /// Окна на холст добавляет слой окон.
+    static func canvas(snapshot: DisplaySnapshot, document: LayoutDocument, waitingSince: Date?) -> MonitorsCanvasModel {
+        let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
+        // Для призраков берём профиль, которого ждём (он больше подходящего), иначе подходящий.
+        let profile = candidates.partial?.profile ?? candidates.complete
+
+        let active = snapshot.active
+        let inactive = snapshot.displays.filter { !$0.isActive }
+        var resolved: [UInt32: SlotID] = [:]
+        for resolution in IdentityResolver.resolve(displays: active, assignments: document.assignments, overrides: document.overrides) {
+            if let slot = resolution.slot { resolved[resolution.runtimeID] = slot }
+        }
+        for display in inactive {
+            let single = IdentityResolver.resolve(displays: [display], assignments: document.assignments, overrides: document.overrides)
+            if let slot = single.first?.slot { resolved[display.runtimeID] = slot }
+        }
+        // Экранам без места (незнакомый монитор, телевизор) предлагаем места, не занимая чужие.
+        let unresolved = snapshot.displays.filter { resolved[$0.runtimeID] == nil }
+        let proposals = SlotNamer.proposals(for: unresolved, taken: Set(document.assignments.map(\.slot)).union(resolved.values))
+
+        var monitors: [CanvasMonitor] = []
+        for display in snapshot.displays {
+            guard let slot = resolved[display.runtimeID] ?? proposals[display.runtimeID] else { continue }
+            if display.isActive {
+                monitors.append(CanvasMonitor(
+                    slot: slot, name: label(for: display), bounds: display.bounds, presence: .active, isBuiltIn: display.evidence.isBuiltin))
+            } else if let layout = profile?.layouts.first(where: { $0.slot == slot }) {
+                // Выключенный экран система рисует где попало; ставим его туда, где он стоит в сохранённой раскладке.
+                monitors.append(CanvasMonitor(
+                    slot: slot, name: label(for: display), bounds: frame(of: layout), presence: .inactive, isBuiltIn: display.evidence.isBuiltin))
+            }
+        }
+        if let profile {
+            let present = Set(DisplaySetFingerprint.tokens(for: snapshot.displays))
+            let shown = Set(monitors.map(\.slot))
+            // Выключенный экран (закрытая крышка) уже нарисован как выключенный: второго, пунктирного, не нужно.
+            for layout in profile.layouts where !present.contains(layout.token) && !shown.contains(layout.slot) {
+                // Экран из профиля, которого сейчас нет: пунктиром на сохранённом месте; «ждём» — только пока набор собирается.
+                monitors.append(CanvasMonitor(
+                    slot: layout.slot, name: label(for: layout), bounds: frame(of: layout), presence: .ghost(waitingSince: waitingSince),
+                    isBuiltIn: layout.slot == "ноутбук"))
+            }
+        }
+        monitors.sort { ($0.bounds.minX, $0.bounds.minY, $0.slot) < ($1.bounds.minX, $1.bounds.minY, $1.slot) }
+        return MonitorsCanvasModel(monitors: monitors, ghosts: [])
+    }
+
+    // MARK: Разница
+
+    /// «Показать, что изменится»: что сдвинет и переключит «Применить сейчас». `nil` — сравнивать не с чем.
+    static func diff(snapshot: DisplaySnapshot, document: LayoutDocument) -> LayoutDiff? {
+        let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
+        guard let profile = candidates.complete ?? candidates.partial?.profile else { return nil }
+        let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
+        let bindings = ProfileMatcher.bind(snapshot: snapshot, profile: profile)
+        var changes: [LayoutDiff.Change] = []
+        for entry in diff.entries {
+            guard let binding = bindings.first(where: { $0.layout.slot == entry.slot }), let display = binding.display else { continue }
+            let name = label(for: binding.layout)
+            if let delta = entry.originDelta {
+                let from = display.bounds.origin
+                changes.append(.init(
+                    slot: entry.slot, name: name,
+                    kind: .move(from: from, to: CGPoint(x: from.x + delta.dx, y: from.y + delta.dy))))
+            }
+            if let change = entry.modeChange {
+                changes.append(.init(
+                    slot: entry.slot, name: name,
+                    kind: .resize(
+                        from: CGSize(width: change.from.width, height: change.from.height),
+                        to: CGSize(width: change.to.width, height: change.to.height))))
+            }
+        }
+        for slot in diff.missing {
+            guard let layout = profile.layouts.first(where: { $0.slot == slot }) else { continue }
+            changes.append(.init(slot: slot, name: label(for: layout), kind: .missing))
+        }
+        return LayoutDiff(changes: changes)
+    }
+
+    // MARK: Профили
+
+    static func summaries(snapshot: DisplaySnapshot?, document: LayoutDocument) -> [DisplayProfileSummary] {
+        let present = Set(snapshot.map { DisplaySetFingerprint.tokens(for: $0.displays) } ?? [])
+        let rows = document.profiles.map { profile in
+            DisplayProfileSummary(
+                id: profile.fingerprint,
+                screens: profile.layouts.map { .init(slot: $0.slot, name: label(for: $0)) },
+                savedAt: profile.savedAt,
+                isCurrent: Set(profile.requiredTokens).isSubset(of: present))
+        }
+        // Подходящий набору сейчас — первым, остальные от свежих к старым.
+        return rows.sorted { left, right in
+            if left.isCurrent != right.isCurrent { return left.isCurrent }
+            return (left.savedAt ?? .distantPast) > (right.savedAt ?? .distantPast)
+        }
+    }
+
+    // MARK: Подписи
+
+    static func label(for display: ObservedDisplay) -> String {
+        if display.evidence.isBuiltin { return builtInLabel }
+        return display.evidence.name.isEmpty ? "Экран" : display.evidence.name
+    }
+
+    static func label(for layout: SlotLayout) -> String {
+        if !layout.key.name.isEmpty { return layout.key.name }
+        return layout.slot == "ноутбук" ? builtInLabel : layout.slot.rawValue
+    }
+
+    private static func frame(of layout: SlotLayout) -> CGRect {
+        CGRect(origin: layout.origin, size: CGSize(width: layout.mode.width, height: layout.mode.height))
+    }
+}

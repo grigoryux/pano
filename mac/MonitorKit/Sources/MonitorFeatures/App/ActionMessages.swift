@@ -114,6 +114,7 @@ enum ActionMessages {
 
     /// Итог «Применить окна»: настоящий или сухой прогон.
     static func applyWindows(_ report: WindowRestoreReport) -> (text: String, tone: StatusTone) {
+        if let refusal = report.refusal { return (StatusPresenter.capitalized(refusal), .attention) }
         if report.dryRun {
             return report.planned == 0
                 ? ("Окна уже на местах — сдвигать нечего", .neutral)

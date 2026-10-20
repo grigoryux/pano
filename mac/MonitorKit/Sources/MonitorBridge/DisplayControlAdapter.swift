@@ -1,0 +1,245 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+import MonitorDisplays
+import MonitorFeatures
+import Synchronization
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Слой экранов для окна программы. Окно разговаривает с портом `DisplayControlling`; здесь он исполняется поверх
+// `DisplayCoordinator` (когда и что применять), `LayoutStore` (сохранённые раскладки) и пробы экранов (что стоит сейчас).
+//
+// Адаптер сам решений не принимает: сохранить, применить, показать разницу — всё делают нижние слои, он лишь переводит
+// их значения в простые значения порта и держит поток состояний для окна (первым — текущее, дальше — каждое изменение).
+//
+// ⛔ Запись раскладки в систему идёт только через координатор. Адаптер экраны не двигает.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable where C.Duration == Duration {
+    private struct Book {
+        /// Состояние слоя до наложения состояния файла (для «ждём с такого-то момента»).
+        var base: DisplayStatus
+        var started = false
+        var pump: Task<Void, Never>?
+        /// Владелец уже сохранил раскладку после повреждения файла: «файл повреждён» больше не показываем.
+        var corruptAcknowledged = false
+    }
+
+    private let coordinator: DisplayCoordinator<C>
+    private let store: LayoutStore
+    private let probe: any DisplayProbe
+    private let sink: any EventSink
+    private let wall: @Sendable () -> Date
+    private let autoApplyChanged: @Sendable (Bool) async -> Void
+    private let broadcast: StateBroadcast<DisplayLayerState>
+    private let book: Mutex<Book>
+
+    /// - Parameters:
+    ///   - autoApplyChanged: вызывается при каждом переключении «автовосстановления»: один переключатель ведёт и экраны, и окна.
+    public init(
+        coordinator: DisplayCoordinator<C>,
+        store: LayoutStore,
+        probe: any DisplayProbe,
+        sink: any EventSink = NullEventSink(),
+        wall: @escaping @Sendable () -> Date = { Date() },
+        autoApplyChanged: @escaping @Sendable (Bool) async -> Void = { _ in }
+    ) {
+        self.coordinator = coordinator
+        self.store = store
+        self.probe = probe
+        self.sink = sink
+        self.wall = wall
+        self.autoApplyChanged = autoApplyChanged
+        // Пока слой ничего не сказал, честно: «экраны ещё разбираются».
+        let initial = DisplayStatus.settling(since: wall())
+        broadcast = StateBroadcast(DisplayLayerState(status: initial, hasProfile: false, setIsComplete: true))
+        book = Mutex(Book(base: initial))
+    }
+
+    // MARK: Запуск
+
+    /// Начинает слушать состояния координатора. Повторный вызов ничего не делает.
+    public func start() {
+        let first = book.withLock { book -> Bool in
+            if book.started { return false }
+            book.started = true
+            return true
+        }
+        guard first else { return }
+        let statuses = coordinator.statuses
+        let pump = Task { [weak self] in
+            for await status in statuses {
+                guard let self else { return }
+                await self.consume(status)
+            }
+        }
+        book.withLock { $0.pump = pump }
+        // Состояние файла (повреждён, чужая версия) известно сразу, не дожидаясь первого сообщения слоя.
+        Task { [weak self] in await self?.refresh() }
+    }
+
+    public func stop() {
+        book.withLock { book in
+            book.pump?.cancel()
+            book.pump = nil
+            book.started = false
+        }
+    }
+
+    // MARK: Поток состояний
+
+    public func stateUpdates() -> AsyncStream<DisplayLayerState> {
+        broadcast.stream()
+    }
+
+    private func consume(_ status: DisplayLayerStatus) async {
+        let state = await coordinator.currentState
+        await publish(status: status, state: state)
+    }
+
+    /// Перечитать состояние у слоя и отдать окну (после сохранения и удаления: сообщения слоя может не быть).
+    private func refresh() async {
+        let state = await coordinator.currentState
+        await publish(status: state.status, state: state)
+    }
+
+    private func publish(status: DisplayLayerStatus, state: StabilizerState) async {
+        let loadState = await store.loadState
+        let now = wall()
+        let value = book.withLock { book -> DisplayLayerState in
+            let mapped = DisplayMapping.status(status, previous: book.base, now: now, lastApplyChanged: state.lastApplyChanged)
+            book.base = mapped
+            var shown = mapped
+            switch loadState {
+            case .corruptMovedAside where !book.corruptAcknowledged:
+                shown = .storeCorrupt
+            case .readOnlyNewerSchema:
+                shown = .unavailable(reason: "файл раскладок записан более новой версией программы")
+            default:
+                break
+            }
+            return DisplayMapping.layerState(status: shown, snapshot: state.snapshot, document: state.document)
+        }
+        broadcast.emit(value)
+    }
+
+    // MARK: Что видно окну
+
+    public func currentMonitors() async -> MonitorsCanvasModel {
+        let snapshot = await probe.snapshot()
+        let document = await store.current()
+        let state = await coordinator.currentState
+        let waitingSince: Date?
+        switch state.status {
+        case .assembling(_, _, let since): waitingSince = since
+        case .partial: waitingSince = state.collectingSinceWall
+        default: waitingSince = nil
+        }
+        return DisplayMapping.canvas(snapshot: snapshot, document: document, waitingSince: waitingSince)
+    }
+
+    public func profiles() async -> [DisplayProfileSummary] {
+        let snapshot = await probe.snapshot()
+        let document = await store.current()
+        return DisplayMapping.summaries(snapshot: snapshot, document: document)
+    }
+
+    public func previewDiff() async -> LayoutDiff? {
+        let snapshot = await probe.snapshot()
+        let document = await store.current()
+        return DisplayMapping.diff(snapshot: snapshot, document: document)
+    }
+
+    // MARK: Действия владельца
+
+    public func saveCurrentLayout() async -> ActionResult {
+        let snapshot = await probe.snapshot()
+        // Имя из паспорта — часть ключа экрана. Пока система его не прислала, ключ был бы пустым, и раскладка потом не нашла бы своих экранов.
+        if snapshot.active.contains(where: { !$0.evidence.isBuiltin && $0.evidence.name.isEmpty }) {
+            return .refused("имя одного из экранов ещё не пришло от системы — подождите несколько секунд и повторите")
+        }
+        do {
+            let profile = try await store.saveCurrent(snapshot: snapshot)
+            book.withLock { $0.corruptAcknowledged = true }
+            await coordinator.reloadDocument()
+            await refresh()
+            return .done(count: profile.layouts.count)
+        } catch {
+            return .failed(Self.storeProblem(error))
+        }
+    }
+
+    public func applyNow() async -> ActionResult {
+        let end = await coordinator.applyNowAndWait()
+        await refresh()
+        return DisplayTexts.applyResult(end)
+    }
+
+    public func setAutoApply(_ on: Bool) async {
+        do {
+            try await coordinator.setAutoApply(on)
+        } catch {
+            sink.record(LogEvent("settings.auto_apply_failed", ["on": .bool(on), "error": .string(Self.storeProblem(error))], at: wall()))
+        }
+        await autoApplyChanged(on)
+    }
+
+    public func setTuning(_ tuning: RestoreTuning) async {
+        let levels = Self.quietLevels(base: tuning.settleSeconds)
+        let afterWake = Duration.seconds(tuning.settleAfterWakeSeconds)
+        let unknown = Duration.seconds(tuning.unknownSetSeconds)
+        let partial = Duration.seconds(tuning.partialSetSeconds)
+        await coordinator.updateConfig { config in
+            config.quietLevels = levels
+            config.quietAfterWake = afterWake
+            config.unknownSetTimeout = unknown
+            config.partialTimeout = partial
+        }
+    }
+
+    public func deleteProfile(_ id: String) async -> ActionResult {
+        let document = await store.current()
+        guard let profile = document.profiles.first(where: { $0.fingerprint == id }) else { return .nothingToDo }
+        do {
+            try await store.delete(profile: profile.id)
+            await coordinator.reloadDocument()
+            await refresh()
+            return .done()
+        } catch {
+            return .failed(Self.storeProblem(error))
+        }
+    }
+
+    // MARK: Проверка записи
+
+    /// Живая проверка: сдвинуть экраны на сеанс, подождать, вернуть. Экраны на несколько секунд меняются — вызывать только по
+    /// нажатию владельца, после подтверждения.
+    public func checkWrite(_ kind: WriteCheckKind, hold: Duration = .seconds(20)) async -> ActionResult {
+        let report = await coordinator.runWriteCheck(kind, hold: hold)
+        await refresh()
+        return DisplayTexts.writeCheckResult(report)
+    }
+
+    // MARK: Мелочи
+
+    /// Паузы перед проверкой раскладки: с каждой помехой растут (3 → 6 → 12 → 30 с при настройках по умолчанию).
+    static func quietLevels(base: Int) -> [Duration] {
+        let first = max(1, base)
+        return [
+            .seconds(first),
+            .seconds(max(6, first * 2)),
+            .seconds(max(12, first * 4)),
+            .seconds(max(30, first * 10)),
+        ]
+    }
+
+    static func storeProblem(_ error: any Error) -> String {
+        guard let error = error as? LayoutStore.StoreError else { return String(describing: error) }
+        switch error {
+        case .readOnly: return "файл раскладок записан более новой версией программы"
+        case .noDisplays: return "нет активных экранов"
+        case .unknownProfile: return "такой раскладки нет"
+        case .io: return "не удалось записать файл раскладок"
+        }
+    }
+}

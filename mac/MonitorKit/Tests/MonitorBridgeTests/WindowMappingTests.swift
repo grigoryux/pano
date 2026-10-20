@@ -1,0 +1,147 @@
+import CoreGraphics
+import Foundation
+import MonitorFeatures
+import MonitorWindows
+import Testing
+@testable import MonitorBridge
+
+@Suite("Перевод значений слоя окон для окна программы")
+struct WindowMappingTests {
+    private let at = Date(timeIntervalSince1970: 1_760_000_000)
+
+    private func summary(
+        dryRun: Bool = false, moved: Int = 0, clamped: Int = 0, refused: Int = 0, unresponsive: Int = 0, pending: Int = 0,
+        aborted: Bool = false, at: Date? = nil
+    ) -> RestoreSummary {
+        RestoreSummary(
+            at: at ?? self.at, origin: "manual", dryRun: dryRun, moved: moved, clamped: clamped, refused: refused,
+            unresponsive: unresponsive, pending: pending, aborted: aborted)
+    }
+
+    private func pending(_ reason: PendingReason) -> PendingRecord {
+        PendingRecord(recordID: UUID(), bundleID: "app.test", reason: reason)
+    }
+
+    private func skip(_ reason: PlanSkipReason) -> PlanSkip {
+        PlanSkip(recordID: UUID(), bundleID: "app.test", reason: reason)
+    }
+
+    // MARK: Состояние
+
+    @Test("Проход, где что-то произошло, запоминается; сухой, прерванный и «всё уже на месте» — нет")
+    func eventfulSummaries() {
+        #expect(WindowMapping.isEventful(summary(moved: 3)))
+        #expect(WindowMapping.isEventful(summary(clamped: 1)))
+        #expect(WindowMapping.isEventful(summary(refused: 1)))
+        #expect(WindowMapping.isEventful(summary(unresponsive: 2)))
+        #expect(!WindowMapping.isEventful(summary()), "проход-проверка нашёл всё на месте")
+        #expect(!WindowMapping.isEventful(summary(dryRun: true, moved: 3)), "сухой прогон ничего не вернул")
+        #expect(!WindowMapping.isEventful(summary(moved: 3, aborted: true)))
+    }
+
+    @Test("Состояние для окна: записей нет — «покой» без профиля; есть — с профилем и числом записей")
+    func layerStateBasics() {
+        let empty = WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: nil, canUndo: false)
+        #expect(empty.status == .idle && !empty.hasProfile && empty.counts == WindowCounts(seen: 0, known: 0, saved: 0))
+        let withProfile = WindowMapping.layerState(MonitorWindows.WindowStatus(profileRecords: 9), lastReal: nil, canUndo: false)
+        #expect(withProfile.hasProfile && withProfile.counts.saved == 9)
+    }
+
+    @Test("Вернули 7 из 9: «вернула», с причинами по числам итога; всё вернули — без причин")
+    func layerStateRestored() {
+        let partial = summary(moved: 5, clamped: 2, refused: 1, pending: 1)
+        let state = WindowMapping.layerState(MonitorWindows.WindowStatus(profileRecords: 9), lastReal: partial, canUndo: true)
+        #expect(state.status == .restored(
+            placed: 7, total: 9, reasons: [PartialReason(.couldNotMove, 1), PartialReason(.windowNotFound, 1)], at: at))
+        #expect(state.canUndo)
+        let all = WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: summary(moved: 4), canUndo: false)
+        #expect(all.status == .restored(placed: 4, total: 4, reasons: [], at: at))
+    }
+
+    @Test("Файл окон от более новой версии: слой окон «не работает» с понятной причиной")
+    func layerStateReadOnly() {
+        let state = WindowMapping.layerState(MonitorWindows.WindowStatus(storeReadOnly: true), lastReal: summary(moved: 2), canUndo: true)
+        #expect(state.status == .unavailable(reason: "файл окон записан более новой версией программы"))
+    }
+
+    // MARK: Отчёты
+
+    @Test("Сухой прогон: «сдвинула бы N» и причины по плану — приложение не запущено, другой стол, свёрнуто, на весь экран")
+    func dryRunReport() {
+        var plan = RestorePlan()
+        plan.moves = (0..<3).map { _ in
+            WindowMove(
+                recordID: UUID(), bundleID: "app.test", handle: WindowHandle(pid: 1, token: 1), from: .zero,
+                to: CGRect(x: 1, y: 1, width: 500, height: 400), basis: .points, wasClamped: false)
+        }
+        plan.pending = [pending(.appNotRunning), pending(.windowNotVisible), pending(.windowNotVisible), pending(.noMatch)]
+        plan.skipped = [skip(.minimized), skip(.fullScreen), skip(.alreadyInPlace), skip(.ownerOverridden)]
+        let report = WindowMapping.restoreReport(RestoreReport(outcome: .dryRun, plan: plan), dryRun: true)
+        #expect(report.dryRun && report.planned == 3 && report.moved == 0 && report.refusal == nil)
+        #expect(report.reasons == [
+            PartialReason(.appNotRunning, 1), PartialReason(.otherSpace, 2), PartialReason(.minimizedOrFullscreen, 2),
+            PartialReason(.windowNotFound, 1),
+        ], "«уже на месте» и «владелец сдвинул сам» — не «не вернулось»: \(report.reasons)")
+    }
+
+    @Test("Настоящий возврат: сдвинутые и прижатые — «вернула»; отказы и молчащие приложения — в причинах")
+    func appliedReport() {
+        var raw = RestoreReport(outcome: .applied, plan: RestorePlan())
+        raw.moved = 4
+        raw.clamped = 1
+        raw.refused = 2
+        raw.unresponsive = 1
+        let report = WindowMapping.restoreReport(raw, dryRun: false)
+        #expect(!report.dryRun && report.moved == 5)
+        #expect(report.reasons == [PartialReason(.couldNotMove, 2), PartialReason(.appNotResponding, 1)])
+    }
+
+    @Test("Прогон не состоялся: каждая причина — словами, а не «окна уже на местах»")
+    func refusedReports() {
+        func refusal(_ outcome: RestoreReport.Outcome) -> String? {
+            WindowMapping.restoreReport(RestoreReport(outcome: outcome), dryRun: false).refusal
+        }
+        #expect(refusal(.noProfile)?.contains("не записаны") == true)
+        #expect(refusal(.noPermission)?.contains("Универсальный доступ") == true)
+        #expect(refusal(.displaysNotVerified)?.contains("экраны") == true)
+        #expect(refusal(.aborted) != nil && refusal(.busy) != nil)
+        #expect(refusal(.applied) == nil && refusal(.dryRun) == nil)
+        let report = WindowMapping.restoreReport(RestoreReport(outcome: .noPermission), dryRun: true)
+        #expect(report.dryRun && report.planned == 0 && report.moved == 0)
+    }
+
+    @Test("Сохранить окна: записано — число окон; остальные исходы — отказ или ошибка с причиной")
+    func saveResults() {
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .saved, records: 7)) == .done(count: 7))
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .nothingToSave)).kind == .refused)
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .noPermission)).kind == .refused)
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .displaysNotVerified)).kind == .refused)
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .captureClosed([.displaysUnknown]))).kind == .refused)
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .readOnlyStore)).kind == .failed)
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .aborted)).kind == .failed)
+    }
+
+    @Test("Отменить: вернули — число окон; часть не тронута — с пояснением; журнала нет — «отменять нечего»")
+    func undoResults() {
+        var undone = UndoReport(outcome: .undone)
+        undone.restored = 3
+        #expect(WindowMapping.undoResult(undone) == .done(count: 3, message: nil))
+        undone.skipped = 1
+        undone.failed = 1
+        #expect(WindowMapping.undoResult(undone).message?.contains("2 не тронуто") == true)
+        #expect(WindowMapping.undoResult(UndoReport(outcome: .nothingToUndo)) == .nothingToDo)
+        #expect(WindowMapping.undoResult(UndoReport(outcome: .noPermission)).kind == .refused)
+        #expect(WindowMapping.undoResult(UndoReport(outcome: .busy)).kind == .refused)
+        #expect(WindowMapping.undoResult(UndoReport(outcome: .aborted)).kind == .failed)
+    }
+
+    @Test("Причины записей слоя окон переводятся в причины окна")
+    func pendingReasonKinds() {
+        #expect(WindowMapping.kind(of: .appNotRunning) == .appNotRunning)
+        #expect(WindowMapping.kind(of: .windowNotVisible) == .otherSpace)
+        #expect(WindowMapping.kind(of: .noMatch) == .windowNotFound)
+        #expect(WindowMapping.kind(of: .appUnresponsive) == .appNotResponding)
+        #expect(WindowMapping.kind(of: .displayMissing) == .displayMissing)
+        for reason in PendingReason.allCases { #expect(!WindowMapping.kind(of: reason).phrase.isEmpty) }
+    }
+}

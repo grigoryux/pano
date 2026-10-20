@@ -63,6 +63,8 @@ targets:
       - package: MonitorKit
         product: MonitorMac
       - package: MonitorKit
+        product: MonitorBridge
+      - package: MonitorKit
         product: MonitorCore
       - package: MonitorKit
         product: MonitorDisplays

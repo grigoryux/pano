@@ -1,0 +1,221 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+import MonitorDisplays
+import MonitorFeatures
+import Testing
+@testable import MonitorBridge
+
+@Suite("Перевод значений слоя экранов для окна")
+struct DisplayMappingTests {
+    private let now = Date(timeIntervalSince1970: 100)
+    private let since = Date(timeIntervalSince1970: 50)
+
+    /// Документ с раскладкой, снятой с заданного набора (через настоящее хранилище во временной папке).
+    private func document(_ displays: [ObservedDisplay] = Screens.good(), name: String = "Дом") async throws -> LayoutDocument {
+        let dir = TempDir()
+        let store = LayoutStore(url: dir.file("layouts.json"), now: { Date(timeIntervalSince1970: 1_760_000_000) })
+        try await store.saveCurrent(name: name, snapshot: Screens.snapshot(displays))
+        return await store.current()
+    }
+
+    // MARK: Состояния
+
+    @Test("«Уже верно», «тень» и сон — для окна просто покой; «применено» несёт момент; «нет раскладки» — как есть")
+    func calmStates() {
+        func map(_ status: DisplayLayerStatus) -> DisplayStatus {
+            DisplayMapping.status(status, previous: nil, now: now, lastApplyChanged: 0)
+        }
+        #expect(map(.alreadyCorrect) == .idle)
+        #expect(map(.shadow(wouldChange: 2)) == .idle)
+        #expect(map(.suspended) == .idle)
+        #expect(map(.idle) == .idle)
+        #expect(map(.applied(changed: 2)) == .applied(at: now))
+        #expect(map(.noProfile) == .noProfile)
+    }
+
+    @Test("Ожидание экранов: «3 из 4» с моментом начала; когда все на месте, это «экраны меняются», а не «ждём 4 из 4»")
+    func assemblingStates() {
+        #expect(DisplayMapping.status(.assembling(have: 3, want: 4, since: since), previous: nil, now: now, lastApplyChanged: 0)
+            == .assembling(have: 3, want: 4, since: since))
+        #expect(DisplayMapping.status(.assembling(have: 4, want: 4, since: since), previous: nil, now: now, lastApplyChanged: 0)
+            == .settling(since: since))
+    }
+
+    @Test("«Экраны меняются»: момент начала запоминается и не сдвигается от повторных сообщений слоя")
+    func settlingKeepsStart() {
+        let first = DisplayMapping.status(.settling, previous: nil, now: now, lastApplyChanged: 0)
+        #expect(first == .settling(since: now))
+        let later = DisplayMapping.status(.settling, previous: first, now: now.addingTimeInterval(5), lastApplyChanged: 0)
+        #expect(later == .settling(since: now))
+    }
+
+    @Test("Не дождались экрана, но слой слушает дальше: окну это всё то же ожидание с прежним началом")
+    func partialStaysAssembling() {
+        let waiting = DisplayMapping.status(.assembling(have: 3, want: 4, since: since), previous: nil, now: now, lastApplyChanged: 0)
+        #expect(DisplayMapping.status(.partial(have: 3, want: 4), previous: waiting, now: now, lastApplyChanged: 0)
+            == .assembling(have: 3, want: 4, since: since))
+        #expect(DisplayMapping.status(.partial(have: 3, want: 4), previous: nil, now: now, lastApplyChanged: 0)
+            == .assembling(have: 3, want: 4, since: now))
+    }
+
+    @Test("Запись раскладки: сколько экранов сдвигается; запись одной транзакцией, поэтому «0 из N»")
+    func applyingProgress() {
+        #expect(DisplayMapping.status(.applying, previous: nil, now: now, lastApplyChanged: 2) == .applying(done: 0, total: 2))
+        #expect(DisplayMapping.status(.applying, previous: nil, now: now, lastApplyChanged: 0) == .applying(done: 0, total: 1))
+    }
+
+    @Test("Отказ применения — словами: macOS вернула своё, превышен предел, система отказала, нет режима")
+    func failureReasons() {
+        func reason(_ failure: ApplyFailure) -> DisplayStatus {
+            DisplayMapping.status(.failed(failure), previous: nil, now: now, lastApplyChanged: 0)
+        }
+        #expect(reason(.overriddenByMacOS) == .degraded(reason: "macOS вернула свою раскладку"))
+        #expect(reason(.rateLimited) == .degraded(reason: "слишком много применений за короткое время — пауза"))
+        #expect(reason(.cg(step: "origin", code: 1001)) == .degraded(reason: "система отказала на записи (origin, код 1001)"))
+        let mode = ModeSpec(width: 2560, height: 1600, pixelWidth: 2560, pixelHeight: 1600, hz: 60)
+        #expect(reason(.modeUnavailable(slot: "правая", wanted: mode)) == .degraded(reason: "у экрана «правая» нет режима 2560×1600"))
+    }
+
+    @Test("Итог «Применить сейчас»: применено — число экранов; уже верно — «менять нечего»; нет профиля и неполный набор — отказ")
+    func applyResults() {
+        #expect(DisplayTexts.applyResult(.applied(changed: 2)) == .done(count: 2, message: "Раскладка применена · 2 экрана"))
+        #expect(DisplayTexts.applyResult(.alreadyCorrect) == .nothingToDo)
+        #expect(DisplayTexts.applyResult(.noProfile).kind == .refused)
+        #expect(DisplayTexts.applyResult(.partial(have: 3, want: 4)) == .refused("Набор неполный: подключено 3 из 4 экранов"))
+        #expect(DisplayTexts.applyResult(.failed(.overriddenByMacOS)) == .failed("macOS вернула свою раскладку"))
+        #expect(DisplayTexts.applyResult(.applied(changed: 5)).message == "Раскладка применена · 5 экранов")
+        #expect(DisplayTexts.applyResult(.applied(changed: 1)).message == "Раскладка применена · 1 экран")
+    }
+
+    @Test("Итог проверки записи: каждый исход — своими словами, без «не сработало»")
+    func writeCheckResults() {
+        func report(_ outcome: WriteCheckReport.Outcome, changed: Bool = false) -> WriteCheckReport {
+            WriteCheckReport(kind: .swap("левая", "средняя"), outcome: outcome, runtimeIDsChanged: changed, elapsedMs: 25_000)
+        }
+        let works = DisplayTexts.writeCheckResult(report(.works))
+        #expect(works.kind == .done && works.message?.contains("работает") == true)
+        #expect(DisplayTexts.writeCheckResult(report(.works, changed: true)).message?.contains("пересоздавалась") == true)
+        #expect(DisplayTexts.writeCheckResult(report(.overriddenBySystem)).message?.contains("не держится") == true)
+        #expect(DisplayTexts.writeCheckResult(report(.notApplied("положения не совпали"))).kind == .failed)
+        let revert = DisplayTexts.writeCheckResult(report(.revertFailed(.mismatch("положения не такие"))))
+        #expect(revert.kind == .failed && revert.message?.contains("Системных настройках") == true)
+    }
+
+    // MARK: Холст
+
+    @Test("Полный набор: четыре экрана на местах, имя правой без хвоста из пробелов, встроенный назван по-русски, призраков нет")
+    func canvasFullSet() async throws {
+        let canvas = DisplayMapping.canvas(snapshot: Screens.snapshot(Screens.good()), document: try await document(), waitingSince: nil)
+        #expect(canvas.monitors.count == 4)
+        #expect(canvas.monitors.allSatisfy { $0.presence == .active })
+        #expect(Set(canvas.monitors.map(\.slot)) == ["ноутбук", "левая", "средняя", "правая"])
+        #expect(canvas.monitor(for: "правая")?.name == "TriFold-R")
+        #expect(canvas.monitor(for: "ноутбук")?.name == "Встроенный дисплей")
+        #expect(canvas.monitor(for: "ноутбук")?.isBuiltIn == true)
+        #expect(canvas.monitor(for: "левая")?.bounds == CGRect(x: -2048, y: -1280, width: 2048, height: 1280))
+        #expect(canvas.ghosts.isEmpty && canvas.connectedCount == 4)
+    }
+
+    @Test("Правая панель не подключена: пунктирный «призрак» на сохранённом месте, с ожиданием")
+    func canvasMissingPanel() async throws {
+        let waiting = Date(timeIntervalSince1970: 7)
+        let snapshot = Screens.snapshot([Screens.builtin(), Screens.left(), Screens.middle()])
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: waiting)
+        let ghost = try #require(canvas.monitor(for: "правая"))
+        #expect(ghost.presence == .ghost(waitingSince: waiting))
+        #expect(ghost.bounds == CGRect(x: 2056, y: -1421, width: 2560, height: 1600))
+        #expect(ghost.name == "TriFold-R")
+        #expect(canvas.connectedCount == 3)
+    }
+
+    @Test("Ждать нечего: призрак без «ждём» (пунктир без отсчёта)")
+    func canvasGhostWithoutWaiting() async throws {
+        let snapshot = Screens.snapshot([Screens.builtin(), Screens.left(), Screens.middle()])
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: nil)
+        #expect(canvas.monitor(for: "правая")?.presence == .ghost(waitingSince: nil))
+    }
+
+    @Test("Крышка закрыта: встроенный экран — «выключен» на сохранённом месте; второго, пунктирного, нет")
+    func canvasClosedLid() async throws {
+        let snapshot = Screens.snapshot([Screens.builtin(active: false), Screens.left(), Screens.middle(), Screens.right()], main: 4)
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: nil)
+        let laptop = canvas.monitors.filter { $0.slot == "ноутбук" }
+        #expect(laptop.count == 1)
+        #expect(laptop.first?.presence == .inactive)
+        #expect(laptop.first?.bounds == CGRect(x: 0, y: 0, width: 2056, height: 1329))
+        #expect(canvas.connectedCount == 4, "выключенный экран всё ещё «подключён»")
+    }
+
+    @Test("Незнакомый монитор без места получает предложенное и чужих мест не занимает")
+    func canvasUnknownMonitor() async throws {
+        let snapshot = Screens.snapshot(Screens.good() + [Screens.television()])
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: nil)
+        #expect(canvas.monitors.count == 5)
+        #expect(canvas.monitor(for: "LG TV")?.name == "LG TV")
+        #expect(Set(canvas.monitors.map(\.slot)).count == 5, "места не повторяются")
+    }
+
+    @Test("Раскладок нет: экраны рисуются с предложенными местами, призраков нет")
+    func canvasWithoutProfile() {
+        let canvas = DisplayMapping.canvas(snapshot: Screens.snapshot(Screens.good()), document: LayoutDocument(), waitingSince: nil)
+        #expect(canvas.monitors.count == 4)
+        #expect(Set(canvas.monitors.map(\.slot)) == ["ноутбук", "левая", "средняя", "правая"])
+        #expect(canvas.monitors.allSatisfy { $0.presence == .active })
+    }
+
+    // MARK: Разница
+
+    @Test("Левая и средняя поменялись: две правки «сдвинуть» с точными координатами")
+    func diffSwapped() async throws {
+        let diff = try #require(DisplayMapping.diff(snapshot: Screens.snapshot(Screens.swapped()), document: try await document()))
+        #expect(diff.changes.count == 2)
+        let left = try #require(diff.changes.first { $0.slot == "левая" })
+        #expect(left.name == "TriFold-L")
+        #expect(left.kind == .move(from: CGPoint(x: 8, y: -1280), to: CGPoint(x: -2048, y: -1280)))
+        let middle = try #require(diff.changes.first { $0.slot == "средняя" })
+        #expect(middle.kind == .move(from: CGPoint(x: -2040, y: -1280), to: CGPoint(x: 0, y: -1280)))
+    }
+
+    @Test("У левой другое разрешение: правка «сменить размер»")
+    func diffResize() async throws {
+        var left = Screens.left()
+        left.mode = Screens.panelMode(1600, 1000)
+        let snapshot = Screens.snapshot([Screens.builtin(), left, Screens.middle(), Screens.right()])
+        let diff = try #require(DisplayMapping.diff(snapshot: snapshot, document: try await document()))
+        let change = try #require(diff.changes.first)
+        #expect(change.slot == "левая")
+        #expect(change.kind == .resize(from: CGSize(width: 1600, height: 1000), to: CGSize(width: 2048, height: 1280)))
+    }
+
+    @Test("Всё на местах — разница пуста; раскладки нет — «сравнивать не с чем»")
+    func diffEmptyAndNothing() async throws {
+        let snapshot = Screens.snapshot(Screens.good())
+        #expect(DisplayMapping.diff(snapshot: snapshot, document: try await document())?.isEmpty == true)
+        #expect(DisplayMapping.diff(snapshot: snapshot, document: LayoutDocument()) == nil)
+    }
+
+    @Test("Не хватает правой: «экрана сейчас нет» только для неё, остальные как есть")
+    func diffMissing() async throws {
+        let snapshot = Screens.snapshot([Screens.builtin(), Screens.left(), Screens.middle()])
+        let diff = try #require(DisplayMapping.diff(snapshot: snapshot, document: try await document()))
+        #expect(diff.changes.map(\.id) == ["правая/missing"])
+        #expect(diff.changes.first?.name == "TriFold-R")
+    }
+
+    // MARK: Профили
+
+    @Test("Список раскладок: подходящая набору — первой и «текущая»; экраны названы по паспорту, встроенный — по-русски")
+    func summaries() async throws {
+        let dir = TempDir()
+        let store = LayoutStore(url: dir.file("layouts.json"), now: { Date(timeIntervalSince1970: 1_760_000_000) })
+        try await store.saveCurrent(name: "Дом", snapshot: Screens.snapshot(Screens.good()))
+        try await store.saveCurrent(name: "Поездка", snapshot: Screens.snapshot([Screens.builtin(), Screens.left()]))
+        let document = await store.current()
+        let rows = DisplayMapping.summaries(snapshot: Screens.snapshot([Screens.builtin(), Screens.left()]), document: document)
+        #expect(rows.count == 2)
+        #expect(rows[0].isCurrent && rows[0].screens.map(\.name).sorted() == ["TriFold-L", "Встроенный дисплей"])
+        #expect(!rows[1].isCurrent && rows[1].screens.count == 4)
+        #expect(rows[0].id == DisplaySetFingerprint.make(for: [Screens.builtin(), Screens.left()]), "ключ — отпечаток набора")
+    }
+}

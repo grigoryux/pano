@@ -1,0 +1,73 @@
+import Foundation
+import MonitorDisplays
+import MonitorFeatures
+
+/// Тексты слоя экранов для окна: причины отказов и итоги действий человеческими словами (без имён функций и кодов,
+/// кроме тех, что помогают разобраться в журнале).
+enum DisplayTexts {
+    /// Причина, по которой раскладку не удалось применить (подпись состояния «Раскладку не удалось применить»).
+    static func reason(_ failure: ApplyFailure) -> String {
+        switch failure {
+        case .precondition(let message):
+            return message
+        case .planInvalid(let message):
+            return "расстановка из профиля недопустима: \(message)"
+        case .modeUnavailable(let slot, let wanted):
+            return "у экрана «\(slot)» нет режима \(wanted.width)×\(wanted.height)"
+        case .cg(let step, let code):
+            return "система отказала на записи (\(step), код \(code))"
+        case .mismatch(let message):
+            return message
+        case .overriddenByMacOS:
+            return "macOS вернула свою раскладку"
+        case .rateLimited:
+            return "слишком много применений за короткое время — пауза"
+        }
+    }
+
+    /// Итог «Применить сейчас» по тому, чем кончился цикл слоя.
+    static func applyResult(_ end: DisplayLayerStatus) -> ActionResult {
+        switch end {
+        case .applied(let changed):
+            return .done(count: changed, message: changed > 0 ? "Раскладка применена · \(screens(changed))" : "Раскладка применена")
+        case .alreadyCorrect:
+            return .nothingToDo
+        case .noProfile:
+            return .refused("Для этого набора экранов раскладка не сохранена")
+        case .partial(let have, let want):
+            return .refused("Набор неполный: подключено \(have) из \(want) экранов")
+        case .failed(let failure):
+            return .failed(reason(failure))
+        case .suspended:
+            return .failed("экраны уснули, попробуйте ещё раз")
+        case .shadow, .idle, .assembling, .settling, .applying:
+            return .failed("не дождалась ответа")
+        }
+    }
+
+    /// Итог проверки записи.
+    static func writeCheckResult(_ report: WriteCheckReport) -> ActionResult {
+        let recreated = report.runtimeIDsChanged ? " Панель при этом пересоздавалась (сменился её номер в системе)." : ""
+        switch report.outcome {
+        case .works:
+            return .done(message: "Запись раскладки работает: экраны сдвинулись, продержались и вернулись на место." + recreated)
+        case .notApplied(let why):
+            return .failed("система приняла запись, но экраны не сдвинулись: \(why)")
+        case .overriddenBySystem:
+            return .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
+        case .failed(let failure):
+            return .failed(reason(failure))
+        case .revertFailed(let failure):
+            return .failed("экраны не удалось вернуть на место (\(reason(failure))). Расставьте их в «Системных настройках → Мониторы» или выйдите из системы: запись была только на сеанс")
+        }
+    }
+
+    private static func screens(_ count: Int) -> String {
+        let n = abs(count) % 100
+        let last = n % 10
+        if n > 10 && n < 20 { return "\(count) экранов" }
+        if last == 1 { return "\(count) экран" }
+        if (2...4).contains(last) { return "\(count) экрана" }
+        return "\(count) экранов"
+    }
+}

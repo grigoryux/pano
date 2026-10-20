@@ -8,6 +8,8 @@
 //     ├─ MonitorWindows  — записи окон, условия снимка, сопоставление, планировщик восстановления (чистая логика + порты)
 //     ├─ MonitorDesign   — токены, снимки вида (ничего не знает о данных); подмножество оформления DeskOS
 //     └─ MonitorCore     — атомарное хранение, журнал событий, пути, ручные часы, общие значения (SlotID, DisplayPhase)
+//   MonitorBridge — переводчики между слоями и окном: службы экранов и окон → порты `MonitorFeatures` (значения для окна);
+//                без обращений к системе, проверяется на подставных мирах
 //   MonitorMac — настоящие реализации портов: CoreGraphics, Accessibility, права, вход при загрузке;
 //                подключается только оболочкой программы (App/), `MonitorFeatures` её не знает: всё проверяется без экрана
 //   monitor-snap — листы состояний в PNG без окон (swift run monitor-snap)
@@ -29,6 +31,7 @@ let package = Package(
         .library(name: "MonitorCore", targets: ["MonitorCore"]),
         .library(name: "MonitorDisplays", targets: ["MonitorDisplays"]),
         .library(name: "MonitorWindows", targets: ["MonitorWindows"]),
+        .library(name: "MonitorBridge", targets: ["MonitorBridge"]),
         .library(name: "MonitorMac", targets: ["MonitorMac"]),
         .library(name: "MonitorDesign", targets: ["MonitorDesign"]),
         .library(name: "MonitorFeatures", targets: ["MonitorFeatures"]),
@@ -47,6 +50,11 @@ let package = Package(
         .target(
             name: "MonitorWindows",
             dependencies: ["MonitorCore"],
+            swiftSettings: settings
+        ),
+        .target(
+            name: "MonitorBridge",
+            dependencies: ["MonitorCore", "MonitorDisplays", "MonitorWindows", "MonitorFeatures"],
             swiftSettings: settings
         ),
         .target(
@@ -86,6 +94,11 @@ let package = Package(
         .testTarget(
             name: "MonitorFeaturesTests",
             dependencies: ["MonitorCore", "MonitorDisplays", "MonitorWindows", "MonitorDesign", "MonitorFeatures"],
+            swiftSettings: settings
+        ),
+        .testTarget(
+            name: "MonitorBridgeTests",
+            dependencies: ["MonitorCore", "MonitorDisplays", "MonitorWindows", "MonitorFeatures", "MonitorBridge"],
             swiftSettings: settings
         ),
         .testTarget(

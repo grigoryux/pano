@@ -3,12 +3,11 @@ import MonitorCore
 import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Сборка настоящей программы: одна модель на всё приложение. Слои экранов и окон пока не подключены — на их месте
-// заглушки «слой не подключён» (они честно сообщают об этом, ничего не делают и живого поведения не изобретают);
-// настоящие службы подключает тот, кто собирает программу из слоёв, заменой трёх строк ниже.
+// Одна сборка на всё приложение: службы экранов и окон, модель окна и меню (`LiveRuntime`). Создаётся при первом обращении
+// (значок в строке меню должен жить и тогда, когда окно ни разу не открывали); слежение за экранами включается отдельно —
+// из `applicationDidFinishLaunching` (`runtime().start()`).
 //
-// Настоящее здесь уже сейчас: журнал (читается из `events.jsonl`), настройки окна (`settings.json`), вход при загрузке
-// (SMAppService), «Перезапустить» при подмене копии. Три «выхода к владельцу» ставятся здесь:
+// Три «выхода к владельцу» ставятся здесь:
 //   • выйти на передний план — `OwnerAction.bringForward` (единственный `activate` в программе; зовётся только из
 //     нажатий владельца и при повторном запуске программы);
 //   • выйти из программы;
@@ -17,7 +16,7 @@ import MonitorFeatures
 
 @MainActor
 enum LiveFactory {
-    private static var cached: AppModel?
+    private static var cached: LiveRuntime?
 
     /// Показываемое имя программы («Monitor», у отладочной сборки — «Monitor (dev)»): одна переменная в `project.yml`.
     static var displayName: String {
@@ -32,30 +31,22 @@ enum LiveFactory {
         return "\(short) (\(build))"
     }
 
-    /// Единственная модель программы: создаётся при первом обращении и сразу запускается (значок в строке меню
-    /// должен жить и тогда, когда окно ни разу не открывали).
-    static func model() -> AppModel {
+    /// Единственная сборка программы: создаётся при первом обращении, модель сразу запускается.
+    static func runtime() -> LiveRuntime {
         if let cached { return cached }
-        let paths = MonitorPaths.live()
-        let copy = InstalledCopy.current()
-        let model = AppModel(
-            // ↓ Сюда подключаются настоящие службы слоёв экранов и окон и проверка права (адаптеры к портам).
-            displays: NotConnectedDisplays(),
-            windows: NotConnectedWindows(),
-            permissions: NotConnectedPermissions(),
-            // ↑
-            loginItem: LiveLoginItem(),
-            journal: FileEventJournal(url: paths.eventsFile),
-            settings: JSONSettingsStore(url: paths.settingsFile),
-            installedCheck: { copy?.update() }
-        )
+        let runtime = LiveRuntime(installed: InstalledCopy.current())
+        let model = runtime.model
         model.versionText = versionText
         model.activateApp = { OwnerAction.bringForward() }
         model.quitHandler = { NSApplication.shared.terminate(nil) }
         model.relauncher = { relaunch() }
         model.start()
-        cached = model
-        return model
+        cached = runtime
+        return runtime
+    }
+
+    static func model() -> AppModel {
+        runtime().model
     }
 
     /// Помощник ждёт выхода этой копии и открывает программу с того же места; потом — обычный выход.
