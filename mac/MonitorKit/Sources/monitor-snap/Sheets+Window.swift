@@ -47,6 +47,21 @@ func windowSheets() -> [Sheet] {
             values.settings = AppSettingsValues(autoRestore: false)
         },
 
+        windowSheet(name: "window-now-shadow", title: "Окно · «Сейчас» · режим тени: экраны стоят не так", subtitle: "Автовосстановление выключено; левая и средняя поменялись местами (как после пробуждения). Призыв «Применить сейчас»") { values in
+            values.display = DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true)
+            values.settings = AppSettingsValues(autoRestore: false)
+            var monitors = MonitorFixtures.monitors()
+            monitors[0].bounds = CGRect(x: 8, y: -1280, width: 2048, height: 1280)
+            monitors[1].bounds = CGRect(x: -2040, y: -1280, width: 2048, height: 1280)
+            values.canvas = MonitorsCanvasModel(monitors: monitors, ghosts: MonitorFixtures.windowGhosts())
+        },
+
+        windowSheet(name: "window-now-incomplete", title: "Окно · «Сейчас» · набор неполный", subtitle: "Правая панель не пришла за срок ожидания: «Подключено 3 из 4», пунктир без отсчёта, «Сохранить» доступно") { values in
+            values.display = DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: false, setIsComplete: false)
+            values.settings = AppSettingsValues(autoRestore: false)
+            values.canvas = MonitorFixtures.missingRightWithWindows
+        },
+
         windowSheet(name: "window-now-permission", title: "Окно · «Сейчас» · нужен доступ к окнам", subtitle: "Универсальный доступ не выдан: кнопки окон выключены и объясняют почему") { values in
             values.permission = .notGranted
         },
