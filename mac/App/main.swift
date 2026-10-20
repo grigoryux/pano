@@ -8,6 +8,8 @@ import MonitorMac
 //   --smoke-windows    сколько окон видит Accessibility против оконного сервера
 //   --dry-run-plan     что программа сделала бы с сохранённой раскладкой; запись запрещена
 //   --record-for <с>   короткий прогон записи событий на настоящих экранах, журнал во временной папке
+//   --smoke-runtime    сквозная проверка сборки (экраны, окна, право) на настоящих экранах и окнах; запись запрещена,
+//                      данные во временной папке; идёт десятки секунд, в гейт не входит
 // Иначе — обычный запуск.
 let arguments = CommandLine.arguments
 if arguments.contains("--self-check") { exit(SelfChecks.logic()) }
@@ -17,4 +19,5 @@ if arguments.contains("--dry-run-plan") { exit(SelfChecks.dryRunPlan()) }
 if let index = arguments.firstIndex(of: "--record-for"), index + 1 < arguments.count, let seconds = Double(arguments[index + 1]) {
     exit(SelfChecks.recordDisplays(seconds: seconds))
 }
+if arguments.contains("--smoke-runtime") { exit(RuntimeSmoke.run()) }
 MonitorApp.main()

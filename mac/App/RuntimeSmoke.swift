@@ -1,0 +1,178 @@
+import AppKit
+import Foundation
+import MonitorBridge
+import MonitorCore
+import MonitorDisplays
+import MonitorFeatures
+import MonitorMac
+import MonitorWindows
+import Synchronization
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// `--smoke-runtime`: сквозная проверка сборки программы на НАСТОЯЩИХ экранах и окнах владельца — без окна, без значка и без записи.
+// Те же переводчики (`MonitorBridge`), те же координаторы и пробы, что в `LiveRuntime`, но:
+//   • применитель раскладки и перемещатель окон здесь ОТКАЗЫВАЮТ по построению — менять экраны и двигать окна эта проверка не
+//     может (CoreGraphics-записи и Accessibility-записи в этом файле нет вовсе);
+//   • данные и журнал лежат во ВРЕМЕННОЙ папке, настоящие раскладки владельца не читаются и не пишутся.
+// Шаги: набор собрался и «раскладки нет» → «Сохранить» (во временную папку) → «всё на месте», холст, список, разница пуста,
+// «Применить сейчас» говорит «менять нечего» → право → «Сохранить окна» и сухой прогон «сдвинула бы N».
+// Код 0 — всё сошлось; 1 — нет; 75 — проверять нечего (нет сессии пользователя).
+// В гейт не входит (идёт десятки секунд): запускается руками перед выдачей сборки.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+private struct RefusingApplier: LayoutApplier {
+    func commit(_ plan: ApplyPlan) async -> Result<Void, ApplyFailure> {
+        .failure(.precondition("запись раскладки запрещена в самопроверке"))
+    }
+}
+
+private struct RefusingMover: WindowMover {
+    func move(_ request: MoveRequest) async -> MoveResult {
+        MoveResult(outcome: .refused)
+    }
+}
+
+/// Последнее значение потока состояний (для ожидания «пока не станет таким-то»).
+private final class Latest<Value: Sendable>: @unchecked Sendable {
+    private let state = Mutex<Value?>(nil)
+    func set(_ value: Value) { state.withLock { $0 = value } }
+    var value: Value? { state.withLock { $0 } }
+}
+
+enum RuntimeSmoke {
+    /// Ждёт асинхронную работу, КРУТЯ главный цикл событий: имена мониторов берутся с главного потока.
+    static func run() -> Int32 {
+        let result = Latest<Int32>()
+        Task { result.set(await report()) }
+        while result.value == nil {
+            RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
+        return result.value ?? 1
+    }
+
+    private static func report() async -> Int32 {
+        var failures = 0
+        func check(_ name: String, _ passed: Bool, _ detail: String = "") {
+            print("\(passed ? "ok     " : "ПРОВАЛ ") \(name)\(detail.isEmpty ? "" : " — \(detail)")")
+            if !passed { failures += 1 }
+        }
+
+        let first = await LiveDisplayProbe().snapshot()
+        guard !first.displays.isEmpty else {
+            print("экранов не видно: нет сессии пользователя?")
+            return SelfChecks.skipped
+        }
+        print("--smoke-runtime: настоящие экраны и окна, запись запрещена; данные — во временной папке")
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "monitor-runtime-smoke-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = MonitorPaths.temporary(root: root)
+        let log = JSONLEventLog(url: paths.eventsFile)
+
+        // Те же детали, что в LiveRuntime, но с отказывающими применителем и перемещателем и временными путями.
+        let probe = LiveDisplayProbe()
+        let store = LayoutStore(url: paths.layoutsFile, sink: log)
+        let displayCoordinator = DisplayCoordinator(
+            probe: probe, modes: CGModeCatalog(), applier: RefusingApplier(), store: store, sink: log, clock: ContinuousClock())
+        let ports = LiveWindowPorts()
+        let windowCoordinator = WindowCoordinator(
+            source: ports.source, mover: RefusingMover(), permission: ports.permission, drag: ports.drag, areas: ports.areas,
+            store: WindowsStore(url: paths.windowsFile), events: log, clock: ContinuousClock(), mode: .shadow)
+        let windowAdapter = WindowControlAdapter(backend: windowCoordinator)
+        let displayAdapter = DisplayControlAdapter(
+            coordinator: displayCoordinator, store: store, probe: probe, sink: log,
+            autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
+        let permission = PermissionAdapter(
+            checker: AXPermissionProbe(), memoryFile: paths.dataRoot.appending(path: "permission.json"), request: {})
+
+        let events = await MainActor.run {
+            DisplayEventSource(receivers: [displayCoordinator], onStart: { await displayCoordinator.start() })
+        }
+        let phases = displayCoordinator.phases
+        let triggers = WorkspaceTriggers()
+        let windowLoop = Task { await windowCoordinator.run(phases: phases, triggers: triggers.stream) }
+        defer { windowLoop.cancel() }
+
+        let displayState = Latest<DisplayLayerState>()
+        let windowState = Latest<WindowLayerState>()
+        let displayWatcher = Task { for await state in displayAdapter.stateUpdates() { displayState.set(state) } }
+        let windowWatcher = Task { for await state in windowAdapter.stateUpdates() { windowState.set(state) } }
+        defer {
+            displayWatcher.cancel()
+            windowWatcher.cancel()
+        }
+
+        displayAdapter.start()
+        windowAdapter.start()
+        await MainActor.run { events.start() }
+        // Короткие паузы: проверка не должна ждать пять минут «как в жизни».
+        await displayAdapter.setTuning(RestoreTuning(settleSeconds: 1, settleAfterWakeSeconds: 2, unknownSetSeconds: 3, partialSetSeconds: 10))
+
+        func wait(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
+            let deadline = Date().addingTimeInterval(seconds)
+            while Date() < deadline {
+                if condition() { return true }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            return condition()
+        }
+
+        // 1. Набор собрался: раскладки в пустой временной папке нет.
+        let noProfile = await wait(25) { if case .noProfile? = displayState.value?.status { true } else { false } }
+        check("слой экранов: набор собран, раскладки пока нет", noProfile, "\(displayState.value.map { "\($0.status)" } ?? "нет состояния")")
+
+        // 2. Холст: экраны с именами из паспорта и местами.
+        let canvas = await displayAdapter.currentMonitors()
+        check("холст: экраны на месте", !canvas.monitors.isEmpty && canvas.connectedCount == first.active.count, "экранов \(canvas.monitors.count)")
+        for monitor in canvas.monitors {
+            print("        \(monitor.slot): «\(monitor.name)» \(Int(monitor.bounds.width))×\(Int(monitor.bounds.height)) в (\(Int(monitor.bounds.minX)), \(Int(monitor.bounds.minY)))\(monitor.isBuiltIn ? " [встроенный]" : "")")
+        }
+        check("холст: у внешних экранов есть имена из паспорта", canvas.monitors.filter { !$0.isBuiltIn }.allSatisfy { !$0.name.isEmpty })
+
+        // 3. «Сохранить текущую раскладку» (во временную папку); имя экрана могло прийти позже границ — несколько попыток.
+        var saved = await displayAdapter.saveCurrentLayout()
+        for _ in 0..<10 where saved.kind == .refused {
+            try? await Task.sleep(for: .milliseconds(500))
+            saved = await displayAdapter.saveCurrentLayout()
+        }
+        check("«Сохранить текущую раскладку»", saved.kind == .done, "\(saved.kind), экранов \(saved.count ?? 0)")
+
+        // 4. Набор снова подтверждён и стоит как сохранено.
+        let calm = await wait(25) { displayState.value?.status == .idle && displayState.value?.hasProfile == true }
+        check("слой экранов: «всё на месте», раскладка есть", calm, "\(displayState.value.map { "\($0.status)" } ?? "нет состояния")")
+        let profiles = await displayAdapter.profiles()
+        check("список раскладок: одна, подходит набору", profiles.count == 1 && profiles.first?.isCurrent == true)
+        let diff = await displayAdapter.previewDiff()
+        check("«Показать, что изменится»: разница пуста", diff?.isEmpty == true, "\(diff?.changes.count ?? -1) правок")
+        let apply = await displayAdapter.applyNow()
+        check("«Применить сейчас»: менять нечего, запись не понадобилась", apply == .nothingToDo, "\(apply)")
+
+        // 5. Право и окна.
+        let state = await permission.probe()
+        print("        право «Универсальный доступ»: \(state)")
+        if state == .granted {
+            let verified = await wait(20) { windowState.value != nil }
+            check("слой окон отвечает", verified)
+            var save = await windowAdapter.saveWindows(pinned: true)
+            for _ in 0..<10 where save.kind == .refused {
+                try? await Task.sleep(for: .milliseconds(500))
+                save = await windowAdapter.saveWindows(pinned: true)
+            }
+            check("«Сохранить окна для этого набора»", save.kind == .done, "\(save.kind), окон \(save.count ?? 0)\(save.message.map { ", \($0)" } ?? "")")
+            let dry = await windowAdapter.restoreNow(dryRun: true)
+            check("«Применить окна» (сухой прогон): сказала, что сдвинула бы", dry.refusal == nil && dry.dryRun,
+                  "сдвинула бы \(dry.planned)\(dry.refusal.map { ", отказ: \($0)" } ?? "")")
+            let after = windowState.value
+            check("слой окон: записи есть", after?.hasProfile == true, "записей \(after?.counts.saved ?? 0)")
+        } else {
+            print("        окна не проверены: у процесса нет права (для процесса из оболочки оно часто не наследуется)")
+        }
+
+        await MainActor.run { events.stop() }
+        await displayCoordinator.stop()
+        displayAdapter.stop()
+        windowAdapter.stop()
+        print(failures == 0 ? "сквозная проверка: всё в порядке" : "сквозная проверка: провалов \(failures)")
+        return failures == 0 ? 0 : 1
+    }
+}
