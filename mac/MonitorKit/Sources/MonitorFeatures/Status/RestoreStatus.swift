@@ -9,7 +9,7 @@ import Foundation
 /// Чем плох доступ к окнам.
 public enum PermissionIssue: Sendable, Equatable {
     case notGranted
-    /// Выдано прежней сборке: в настройках включено, но к этой сборке не относится.
+    /// Выдано прежней сборке: раньше право было, а сейчас не действует (выключено либо включено для прежней сборки).
     case grantedToEarlierBuild
 }
 

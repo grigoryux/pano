@@ -29,7 +29,8 @@ struct PermissionChecklistTests {
         #expect(earlier.value == "Выдано прежней сборке" && earlier.mark == .earlierBuild)
         #expect(earlier.actions == [.openSettings, .recheck] && earlier.primary == .openSettings)
         #expect(!earlier.actions.contains(.request), "залипшее право запросом не лечится: запрос не появится")
-        #expect(earlier.detail.contains("Выключите"))
+        #expect(earlier.detail.contains("выключите и включите снова"), "совет для залипшего права")
+        #expect(earlier.detail.contains("Раньше право было выдано"), "не утверждает, будто переключатель включён: это может быть и не так")
 
         let checking = row(.notGranted, checking: true)
         #expect(checking.value == "Проверяю…" && checking.mark == .checking && checking.actions.isEmpty)

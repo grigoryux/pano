@@ -114,8 +114,9 @@ public enum PermissionChecklist {
         case .grantedToEarlierBuild:
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Выдано прежней сборке", mark: .earlierBuild,
-                detail: "В настройках переключатель включён, но к этой сборке он не относится (сменилась подпись). "
-                    + "Выключите его и включите снова — или удалите строку Monitor кнопкой «−» и добавьте заново.",
+                detail: "Раньше право было выдано, а сейчас не действует: переключатель в настройках выключен либо включён для прежней "
+                    + "сборки (сменилась подпись). Включите его; если он уже включён — выключите и включите снова или удалите строку Monitor "
+                    + "кнопкой «−» и добавьте заново.",
                 actions: [.openSettings, .recheck], primary: .openSettings
             )
         }
