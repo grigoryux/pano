@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MonitorCore
 import MonitorFeatures
@@ -22,6 +23,12 @@ public protocol WindowLayerBackend: Sendable {
     func restoreNow(dryRun: Bool) async -> RestoreReport
     func undoLastRestore() async -> UndoReport
     func setMode(_ mode: WindowMode) async
+    /// «Призраки» окон для холста: записи активного слоя профиля текущего набора (по памяти, без опроса).
+    func ghosts() async -> [GhostRecord]
+    /// Перенос призрака владельцем; `false` — записи нет, набор не подтверждён или файл не записался.
+    func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) async -> Bool
+    /// Удаляет окна набора экранов по отпечатку; `false` — для набора окон не записано или файл не записался.
+    func deleteProfile(fingerprint: String) async -> Bool
 }
 
 extension WindowCoordinator: WindowLayerBackend {}
@@ -114,8 +121,10 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
 
     // MARK: Что видно окну
 
-    /// Призраки окон на холсте. Пока слой окон не отдаёт записи профиля по слотам — холст без призраков.
-    public func ghosts() async -> [WindowGhost] { [] }
+    /// Призраки окон на холсте: записи активного слоя профиля текущего набора экранов и их состояние по последнему плану.
+    public func ghosts() async -> [WindowGhost] {
+        await backend.ghosts().map(WindowMapping.ghost)
+    }
 
     public func profileInfo() async -> [WindowProfileInfo] {
         guard let windowsFile else { return [] }
@@ -143,10 +152,15 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
     }
 
     public func moveGhost(_ id: String, to placement: GhostPlacement) async -> ActionResult {
-        .failed("перенос окна на холсте пока недоступен")
+        guard let recordID = UUID(uuidString: id) else { return .failed("такого окна среди записанных нет") }
+        let moved = await backend.movePlacement(recordID: recordID, slot: placement.slot, frac: placement.fraction)
+        publish(await backend.status())
+        return moved ? .done() : .failed("не удалось сохранить новое положение окна: набор экранов не подтверждён или файл окон не записывается")
     }
 
     public func deleteWindows(setID: String) async -> ActionResult {
-        .nothingToDo
+        let removed = await backend.deleteProfile(fingerprint: setID)
+        publish(await backend.status())
+        return removed ? .done() : .nothingToDo
     }
 }

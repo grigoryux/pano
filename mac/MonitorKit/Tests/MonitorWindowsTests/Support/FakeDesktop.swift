@@ -48,6 +48,15 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         var refusing: Set<UInt64> = []
         var minimumSizes: [String: CGSize] = [:]
         var moveCalls: [MoveRequest] = []
+        /// Сколько перемещений дошло до конца (после шлагбаума), и сколько из них застали отмену своей задачи.
+        var finishedMoves = 0
+        var cancelledMoves = 0
+        /// Как настоящий перемещатель: застигнутое отменой перемещение ничего не пишет.
+        var stopsWhenCancelled = false
+        /// Вызывается в начале каждого перемещения (до шлагбаума): тест может заглянуть в координатор, пока проход идёт.
+        var onMove: (@Sendable (MoveRequest) async -> Void)?
+        /// Ждущие, пока закончится столько-то перемещений.
+        var finishWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
         var scanCount = 0
         var snapshotCount = 0
         var trusted = true
@@ -57,6 +66,8 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     private let state = Mutex(State())
     let moveLatch = Latch()
     let scanLatch = Latch()
+    /// Шлагбаум на пробу права: тест может остановить её посреди ожидания, пока меняется всё остальное.
+    let permissionLatch = Latch()
 
     init(windows: [LiveWindow] = []) {
         state.withLock { state in
@@ -72,6 +83,8 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     var moveCalls: [MoveRequest] { state.withLock { $0.moveCalls } }
     var scanCount: Int { state.withLock { $0.scanCount } }
     var snapshotCount: Int { state.withLock { $0.snapshotCount } }
+    var finishedMoves: Int { state.withLock { $0.finishedMoves } }
+    var cancelledMoves: Int { state.withLock { $0.cancelledMoves } }
 
     func frame(_ token: UInt64) -> CGRect? {
         state.withLock { $0.windows[token]?.frame }
@@ -141,6 +154,27 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         state.withLock { $0.minimumSizes[bundleID] = size }
     }
 
+    func setStopsWhenCancelled(_ stops: Bool) {
+        state.withLock { $0.stopsWhenCancelled = stops }
+    }
+
+    func setOnMove(_ hook: (@Sendable (MoveRequest) async -> Void)?) {
+        state.withLock { $0.onMove = hook }
+    }
+
+    /// Ждёт, пока не закончатся `count` перемещений (в том числе брошенные по потолку времени и дожившие до конца).
+    /// Без опроса и без часов: перемещение само будит ждущих, когда дописало результат.
+    func waitForFinishedMoves(_ count: Int) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let ready = state.withLock { state -> Bool in
+                if state.finishedMoves >= count { return true }
+                state.finishWaiters.append((count, continuation))
+                return false
+            }
+            if ready { continuation.resume() }
+        }
+    }
+
     // MARK: WindowSource
 
     func cgSnapshot() async -> CGWindowSnapshot {
@@ -172,27 +206,46 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     // MARK: WindowMover
 
     func move(_ request: MoveRequest) async -> MoveResult {
-        state.withLock { $0.moveCalls.append(request) }
-        await moveLatch.pass()
-        return state.withLock { state in
-            guard var window = state.windows[request.handle.token] else { return MoveResult(outcome: .refused) }
-            if state.unresponsive.contains(window.bundleID) { return MoveResult(outcome: .appUnresponsive) }
-            if state.refusing.contains(request.handle.token) { return MoveResult(outcome: .refused, finalFrame: window.frame) }
-            var target = request.target
-            if let minimum = state.minimumSizes[window.bundleID] {
-                target.size = CGSize(width: max(target.width, minimum.width), height: max(target.height, minimum.height))
-            }
-            window.frame = target
-            state.windows[request.handle.token] = window
-            let exact = FrameTolerance.standard.isWithin(target, of: request.target)
-            return MoveResult(outcome: exact ? .moved : .clamped, finalFrame: target)
+        let hook = state.withLock { state -> (@Sendable (MoveRequest) async -> Void)? in
+            state.moveCalls.append(request)
+            return state.onMove
         }
+        await hook?(request)
+        await moveLatch.pass()
+        let cancelled = Task.isCancelled
+        // Запись положения и счётчик — под одним замком: ждущий, проснувшись, видит уже дописанное.
+        let (result, due) = state.withLock { state -> (MoveResult, [CheckedContinuation<Void, Never>]) in
+            let result = Self.apply(request, cancelled: cancelled, to: &state)
+            state.finishedMoves += 1
+            if cancelled { state.cancelledMoves += 1 }
+            let due = state.finishWaiters.filter { $0.count <= state.finishedMoves }.map(\.continuation)
+            state.finishWaiters.removeAll { $0.count <= state.finishedMoves }
+            return (result, due)
+        }
+        for continuation in due { continuation.resume() }
+        return result
+    }
+
+    private static func apply(_ request: MoveRequest, cancelled: Bool, to state: inout State) -> MoveResult {
+        if cancelled, state.stopsWhenCancelled { return MoveResult(outcome: .refused) }
+        guard var window = state.windows[request.handle.token] else { return MoveResult(outcome: .refused) }
+        if state.unresponsive.contains(window.bundleID) { return MoveResult(outcome: .appUnresponsive) }
+        if state.refusing.contains(request.handle.token) { return MoveResult(outcome: .refused, finalFrame: window.frame) }
+        var target = request.target
+        if let minimum = state.minimumSizes[window.bundleID] {
+            target.size = CGSize(width: max(target.width, minimum.width), height: max(target.height, minimum.height))
+        }
+        window.frame = target
+        state.windows[request.handle.token] = window
+        let exact = FrameTolerance.standard.isWithin(target, of: request.target)
+        return MoveResult(outcome: exact ? .moved : .clamped, finalFrame: target)
     }
 
     // MARK: Остальные порты
 
     func isTrusted() async -> Bool {
-        state.withLock { $0.trusted }
+        await permissionLatch.pass()
+        return state.withLock { $0.trusted }
     }
 
     func secondsSinceLastDrag() -> Double {

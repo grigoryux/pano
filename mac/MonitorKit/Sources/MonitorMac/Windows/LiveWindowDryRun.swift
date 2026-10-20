@@ -16,20 +16,38 @@ public enum LiveWindowDryRun {
         case newerSchema
     }
 
-    /// - Parameter areas: откуда брать видимые области экранов. По умолчанию — границы экранов без `NSScreen` и без
-    ///   главного потока: командная строка, которая ждёт результат, заблокировав главный поток, иначе повисла бы
-    ///   навсегда. Оболочка программы может передать `ScreenAreaProvider()`.
-    public static func run(
+    /// План строится по тем же видимым областям экранов (без строки меню и Dock), что и у живого слоя (`ScreenAreaProvider`):
+    /// с целыми границами экрана окно у верхнего края считалось бы стоящим на месте, а программа на деле опустила бы его
+    /// под строку меню, и «сдвинула бы N» расходилось бы с настоящим планом.
+    ///
+    /// `ScreenAreaProvider` читает `NSScreen` на главном потоке, поэтому вызывающий ждёт результат, КРУТЯ главный цикл
+    /// событий (`DisplaysRunLoopBridge`), а не блокируя поток.
+    public static func run(store: WindowsStore, epoch: DisplayEpoch) async -> Outcome {
+        await run(
+            store: store, epoch: epoch, areas: liveAreas(),
+            source: AXWindowSource(registry: AXRegistry()), permission: AXPermissionProbe()
+        )
+    }
+
+    /// Области экранов для настоящего прогона — те же, что у живого слоя.
+    static func liveAreas() -> any DisplayAreaProvider {
+        ScreenAreaProvider()
+    }
+
+    /// То же с любыми портами: для проверок без Accessibility и без экрана.
+    static func run(
         store: WindowsStore,
         epoch: DisplayEpoch,
-        areas: any DisplayAreaProvider = BoundsDisplayAreas()
+        areas: any DisplayAreaProvider,
+        source: any WindowSource,
+        permission: any PermissionProbe
     ) async -> Outcome {
         let loaded = store.load()
         if case .newerSchema = loaded { return .newerSchema }
         let document = loaded.document
         guard let profile = document.profile(for: epoch.fingerprint), profile.activeLayer != nil else { return .noProfile }
-        guard await AXPermissionProbe().isTrusted() else { return .noPermission }
-        let scan = await AXWindowSource(registry: AXRegistry()).scan()
+        guard await permission.isTrusted() else { return .noPermission }
+        let scan = await source.scan()
         let displayAreas = await areas.areas(for: epoch)
         let plan = RestorePlanner.plan(
             records: profile.activeRecords,

@@ -23,23 +23,11 @@ actor AppAX {
         queue.asUnownedSerialExecutor()
     }
 
-    private struct Known {
-        var element: AXUIElement
-        var token: UInt64
-        var lastSeenScan: Int
-    }
-
-    /// Сколько опросов помним элемент, которого не видно (окно на другом столе вернётся с тем же `token`).
-    private static let rememberScans = 12
-    /// Сколько «не отвечает» подряд делают приложение не отвечающим.
-    private static let failuresToDeclareUnresponsive = 2
-    private static let unresponsivePause: Duration = .seconds(30)
-
     private let app: AXUIElement
-    private var known: [Known] = []
-    private var scanCounter = 0
-    private var failures = 0
-    private var unresponsiveUntil: ContinuousClock.Instant?
+    /// Решения о чтении окон этого приложения: память об окнах между опросами, «не отвечает» и паузы — чистая логика
+    /// (`AppWindowReader` в MonitorWindows, проверяется без Accessibility). Здесь только вызовы Accessibility.
+    private var reader = AppWindowReader<AXUIElement>()
+    private let origin = ContinuousClock.now
 
     init(pid: pid_t) {
         _ = AX.processConfigured
@@ -49,125 +37,18 @@ actor AppAX {
         AX.setTimeout(app)
     }
 
+    /// Монотонное время от создания актора; `ContinuousClock` идёт и пока система спит.
+    private var now: Duration {
+        origin.duration(to: ContinuousClock.now)
+    }
+
     // MARK: Чтение
 
     /// Окна приложения в порядке Accessibility. Каждое читается ОДНИМ вызовом `AXUIElementCopyMultipleAttributeValues`.
-    /// Первое «не могу ответить» при чтении списка повторяется один раз; два подряд (в одном опросе или в соседних) —
-    /// приложение не отвечает и не опрашивается ближайшие секунды. Окна, на которых приложение споткнулось, дальше не
-    /// читаются: двадцать окон по 0,8 с не должны занимать очередь на шестнадцать секунд.
+    /// Правила (повтор чтения списка, два «не отвечает» подряд — пауза, оборванное чтение — «не отвечает» с прочитанными
+    /// окнами, память об окнах по времени) — в `AppWindowReader`.
     func readWindows() -> AppReading {
-        if isPaused { return AppReading(status: .unresponsive, windows: []) }
-        scanCounter += 1
-
-        var rawList: CFTypeRef?
-        var listError = AXError.cannotComplete
-        for _ in 0..<Self.failuresToDeclareUnresponsive {
-            listError = AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &rawList)
-            guard listError == .cannotComplete else { break }
-            if noteCannotComplete() { break }  // второй раз подряд: не ждём третьего
-        }
-        switch listError {
-        case .success:
-            break
-        case .cannotComplete:
-            return AppReading(status: .unresponsive, windows: [])
-        case .apiDisabled:
-            return AppReading(status: .noPermission, windows: [])
-        default:
-            return AppReading(status: .unsupported, windows: [])
-        }
-        guard let rawList, CFGetTypeID(rawList) == CFArrayGetTypeID() else {
-            failures = 0
-            return AppReading(status: .ok, windows: [])
-        }
-        let elements = unsafeDowncast(rawList, to: CFArray.self)
-        var result: [RawWindow] = []
-        var stumbled = false
-        for index in 0..<CFArrayGetCount(elements) {
-            guard let pointer = CFArrayGetValueAtIndex(elements, index) else { continue }
-            let object = Unmanaged<CFTypeRef>.fromOpaque(pointer).takeUnretainedValue()
-            guard CFGetTypeID(object) == AXUIElementGetTypeID() else { continue }
-            let element = unsafeDowncast(object, to: AXUIElement.self)
-            AX.setTimeout(element)  // таймаут не переходит на «равные» объекты: ставим на тот, что читаем сейчас
-            let token = remember(element)
-            switch read(element, token: token) {
-            case .success(let window):
-                result.append(window)
-            case .failure(.cannotComplete):
-                stumbled = true
-                noteCannotComplete()
-            case .failure:
-                break  // окно закрылось между списком и чтением — бывает
-            }
-            if stumbled { break }
-        }
-        known.removeAll { scanCounter - $0.lastSeenScan > Self.rememberScans }
-        if stumbled {
-            return AppReading(status: result.isEmpty || isPaused ? .unresponsive : .ok, windows: result)
-        }
-        failures = 0
-        return AppReading(status: .ok, windows: result)
-    }
-
-    /// Токен элемента: прежний, если такой элемент уже встречался, иначе новый.
-    private func remember(_ element: AXUIElement) -> UInt64 {
-        if let index = known.firstIndex(where: { CFEqual($0.element, element) }) {
-            known[index].lastSeenScan = scanCounter
-            return known[index].token
-        }
-        let token = AXTokens.next()
-        known.append(Known(element: element, token: token, lastSeenScan: scanCounter))
-        return token
-    }
-
-    private enum ReadFailure: Error {
-        case cannotComplete
-        case other
-    }
-
-    private func read(_ element: AXUIElement, token: UInt64) -> Result<RawWindow, ReadFailure> {
-        let names = [
-            kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXSubroleAttribute,
-            kAXTitleAttribute, kAXMinimizedAttribute, AX.fullScreenAttribute, kAXDocumentAttribute,
-        ] as CFArray
-        var values: CFArray?
-        let error = AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
-        guard error == .success, let values else {
-            return .failure(error == .cannotComplete ? .cannotComplete : .other)
-        }
-        let items = AX.items(values, count: 8)
-        guard let origin = AX.point(items[0]), let size = AX.size(items[1]) else { return .failure(.other) }
-        return .success(
-            RawWindow(
-                token: token,
-                title: AX.string(items[4]) ?? "",
-                role: AX.string(items[2]) ?? "",
-                subrole: AX.string(items[3]) ?? "",
-                document: AX.document(items[7]),
-                frame: CGRect(origin: origin, size: size),
-                isMinimized: AX.bool(items[5]) ?? false,
-                isFullScreen: AX.bool(items[6]) ?? false
-            )
-        )
-    }
-
-    // MARK: Не отвечает
-
-    private var isPaused: Bool {
-        guard let until = unresponsiveUntil else { return false }
-        if ContinuousClock.now < until { return true }
-        unresponsiveUntil = nil
-        failures = 0
-        return false
-    }
-
-    /// Два «не могу ответить» подряд — приложение считается не отвечающим на `unresponsivePause`.
-    @discardableResult
-    private func noteCannotComplete() -> Bool {
-        failures += 1
-        guard failures >= Self.failuresToDeclareUnresponsive else { return false }
-        unresponsiveUntil = ContinuousClock.now.advanced(by: Self.unresponsivePause)
-        return true
+        reader.readWindows(through: AXWindowPort(app: app), now: { self.now }, makeToken: AXTokens.next)
     }
 
     // MARK: Запись (только через WindowMover)
@@ -188,17 +69,16 @@ actor AppAX {
     /// Если задачу отменили (сменилась фаза экранов), новых записей не будет: идущий проход дочитывается, остальные не
     /// начинаются.
     func move(token: UInt64, to target: CGRect) async -> MoveResult {
-        guard let entry = known.first(where: { $0.token == token }) else { return MoveResult(outcome: .refused) }
+        guard let element = reader.element(forToken: token) else { return MoveResult(outcome: .refused) }
         if Task.isCancelled { return MoveResult(outcome: .refused) }
-        if isPaused { return MoveResult(outcome: .appUnresponsive) }
-        let element = entry.element
+        if reader.isPaused(at: now) { return MoveResult(outcome: .appUnresponsive) }
         AX.setTimeout(element)
         // Последняя защита: окно могли свернуть или развернуть на весь экран уже после опроса. Такое не трогаем.
         switch movability(of: element) {
         case .movable:
             break
         case .unresponsive:
-            noteCannotComplete()
+            reader.noteCannotComplete(at: now)
             return MoveResult(outcome: .appUnresponsive)
         case .blocked, .gone, .unknown:
             return MoveResult(outcome: .refused)
@@ -220,18 +100,18 @@ actor AppAX {
             let errors = index == 0
                 ? [set(element, position: target.origin), set(element, size: target.size), set(element, position: target.origin)]
                 : [set(element, size: target.size), set(element, position: target.origin)]
-            if errors.contains(.cannotComplete), noteCannotComplete() {
+            if errors.contains(.cannotComplete), reader.noteCannotComplete(at: now) {
                 return MoveResult(outcome: .appUnresponsive, finalFrame: lastFrame, passes: passes)
             }
             try? await Task.sleep(for: .milliseconds(120))
             let readBack = readFrame(element)  // чтение разрешено и после отмены: итог должен быть достоверным
-            if readBack.error == .cannotComplete, noteCannotComplete() {
+            if readBack.error == .cannotComplete, reader.noteCannotComplete(at: now) {
                 return MoveResult(outcome: .appUnresponsive, finalFrame: lastFrame, passes: passes)
             }
             if let frame = readBack.frame {
                 lastFrame = frame
                 if tolerance.isWithin(frame, of: target) {
-                    failures = 0
+                    reader.noteResponded()
                     return MoveResult(outcome: .moved, finalFrame: frame, passes: passes)
                 }
             }
@@ -281,5 +161,65 @@ actor AppAX {
     private func set(_ element: AXUIElement, size: CGSize) -> AXError {
         guard let value = AX.sizeValue(size) else { return .failure }
         return AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, value)
+    }
+}
+
+/// Вызовы Accessibility для читателя окон одного приложения. Создаётся на один опрос внутри актора `AppAX`; элементы
+/// наружу не выходят.
+private struct AXWindowPort: AppWindowPort {
+    let app: AXUIElement
+
+    func listWindows() -> WindowListing<AXUIElement> {
+        var rawList: CFTypeRef?
+        switch AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &rawList) {
+        case .success:
+            guard let rawList, CFGetTypeID(rawList) == CFArrayGetTypeID() else { return .noList }
+            let array = unsafeDowncast(rawList, to: CFArray.self)
+            var elements: [AXUIElement] = []
+            for index in 0..<CFArrayGetCount(array) {
+                guard let pointer = CFArrayGetValueAtIndex(array, index) else { continue }
+                let object = Unmanaged<CFTypeRef>.fromOpaque(pointer).takeUnretainedValue()
+                guard CFGetTypeID(object) == AXUIElementGetTypeID() else { continue }
+                elements.append(unsafeDowncast(object, to: AXUIElement.self))
+            }
+            return .windows(elements)
+        case .cannotComplete:
+            return .cannotComplete
+        case .apiDisabled:
+            return .noPermission
+        default:
+            return .unsupported
+        }
+    }
+
+    func readWindow(_ element: AXUIElement, token: UInt64) -> Result<RawWindow, WindowReadFailure> {
+        AX.setTimeout(element)  // таймаут не переходит на «равные» объекты: ставим на тот, что читаем сейчас
+        let names = [
+            kAXPositionAttribute, kAXSizeAttribute, kAXRoleAttribute, kAXSubroleAttribute,
+            kAXTitleAttribute, kAXMinimizedAttribute, AX.fullScreenAttribute, kAXDocumentAttribute,
+        ] as CFArray
+        var values: CFArray?
+        let error = AXUIElementCopyMultipleAttributeValues(element, names, AXCopyMultipleAttributeOptions(rawValue: 0), &values)
+        guard error == .success, let values else {
+            return .failure(error == .cannotComplete ? .cannotComplete : .other)
+        }
+        let items = AX.items(values, count: 8)
+        guard let origin = AX.point(items[0]), let size = AX.size(items[1]) else { return .failure(.other) }
+        return .success(
+            RawWindow(
+                token: token,
+                title: AX.string(items[4]) ?? "",
+                role: AX.string(items[2]) ?? "",
+                subrole: AX.string(items[3]) ?? "",
+                document: AX.document(items[7]),
+                frame: CGRect(origin: origin, size: size),
+                isMinimized: AX.bool(items[5]) ?? false,
+                isFullScreen: AX.bool(items[6]) ?? false
+            )
+        )
+    }
+
+    func isSame(_ lhs: AXUIElement, _ rhs: AXUIElement) -> Bool {
+        CFEqual(lhs, rhs)
     }
 }

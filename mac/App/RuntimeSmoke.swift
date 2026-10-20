@@ -153,7 +153,10 @@ enum RuntimeSmoke {
         // 5. Право и окна.
         let state = await permission.probe()
         print("        право «Универсальный доступ»: \(state)")
-        if state == .granted {
+        if SelfChecks.screenIsLocked() {
+            print("        окна не проверены: экран заблокирован, Accessibility не отдаёт окна (проверить нельзя, это не вина программы)")
+            windowsSkipped = true
+        } else if state == .granted {
             let verified = await wait(20) { windowState.value != nil }
             check("слой окон отвечает", verified)
             var save = await windowAdapter.saveWindows(pinned: true)

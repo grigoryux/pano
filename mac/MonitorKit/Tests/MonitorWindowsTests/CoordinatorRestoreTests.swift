@@ -294,7 +294,30 @@ struct CoordinatorRestoreTests {
         await h.desktop.moveLatch.open()  // зависшая работа в конце концов завершается — её результат уже не нужен
     }
 
-    @Test("Приложение не отвечало, потом ожило: отложенная запись возвращается сама через 15 с, без всяких событий")
+    @Test("Перемещение, брошенное по потолку времени, отменяется: очнувшись, приложение не допишет положение после конца прохода")
+    func abandonedMoveIsCancelled() async throws {
+        let record = Fixture.record(Scenario.app, title: "Один", slot: Fixture.left, frame: Fixture.frame(on: Fixture.left, x: 100, y: 100, width: 800, height: 600))
+        let stuck = CGRect(x: 40, y: 60, width: 800, height: 600)
+        let window = Fixture.live(1, Scenario.app, title: "Один", frame: stuck, pid: 501)
+        let h = try Harness(mode: .shadow, document: Scenario.document(lastGood: [record]), windows: [window])
+        h.desktop.setStopsWhenCancelled(true)  // как настоящий перемещатель: застигнутое отменой перемещение ничего не пишет
+        await h.verify()
+        await h.desktop.moveLatch.close()
+        let restore = Task { await h.coordinator.restoreNow(dryRun: false) }
+        await h.desktop.moveLatch.waitForArrival()
+        await h.clock.advance(by: .seconds(10))  // потолок на одно перемещение
+        let report = await restore.value
+        #expect(report.unresponsive == 1 && report.moved == 0)
+        await h.coordinator.waitForIdle()
+
+        await h.desktop.moveLatch.open()  // приложение очнулось уже после конца прохода
+        await h.desktop.waitForFinishedMoves(1)
+        #expect(h.desktop.finishedMoves == 1)
+        #expect(h.desktop.cancelledMoves == 1, "брошенное перемещение узнало об отмене")
+        #expect(h.desktop.frame(1) == stuck, "положение не дописано после конца прохода")
+    }
+
+    @Test("Приложение не отвечало, потом ожило: отложенная запись возвращается сама через 35 с (после его паузы в 30 с), без всяких событий")
     func unresponsiveAppIsRetriedByTimer() async throws {
         let h = try Harness(mode: .active)
         h.desktop.setUnresponsive(Scenario.app, true)
@@ -302,7 +325,7 @@ struct CoordinatorRestoreTests {
         #expect(h.desktop.moveCalls.isEmpty)
         #expect(await h.coordinator.status().pendingCount == 3)
         h.desktop.setUnresponsive(Scenario.app, false)
-        await h.advance(.seconds(14))
+        await h.advance(.seconds(34))
         #expect(h.desktop.moveCalls.isEmpty, "рано")
         await h.advance(.seconds(1))
         #expect(h.desktop.moveCalls.count == 3)

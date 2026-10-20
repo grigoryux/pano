@@ -84,25 +84,37 @@ struct PendingLedgerTests {
         #expect(ledger.retryAt == .milliseconds(11_500), "окна запущенного приложения могут появиться позже смены стола")
     }
 
-    @Test("Записи не отвечающих приложений повторяются по таймеру через 15 с, но не больше трёх раз; другие причины таймер не заводят")
+    @Test("Записи не отвечающих приложений повторяются по таймеру через 35 с (пауза приложения 30 с), но не больше трёх раз; другие причины таймер не заводят")
     func unresponsiveRetriesByTimer() {
         let frozen = PendingRecord(recordID: UUID(), bundleID: "com.example.frozen", reason: .appUnresponsive)
         var ledger = makeLedger(frozen)
         let first = ledger.scheduleUnresponsiveRetry(at: .seconds(100))
-        #expect(first && ledger.retryAt == .seconds(115))
-        _ = ledger.takeDue(at: .seconds(115))
-        let second = ledger.scheduleUnresponsiveRetry(at: .seconds(116))
-        #expect(second && ledger.retryAt == .seconds(131))
-        _ = ledger.takeDue(at: .seconds(131))
-        let third = ledger.scheduleUnresponsiveRetry(at: .seconds(132))
+        #expect(first && ledger.retryAt == .seconds(135))
+        _ = ledger.takeDue(at: .seconds(135))
+        let second = ledger.scheduleUnresponsiveRetry(at: .seconds(136))
+        #expect(second && ledger.retryAt == .seconds(171))
+        _ = ledger.takeDue(at: .seconds(171))
+        let third = ledger.scheduleUnresponsiveRetry(at: .seconds(172))
         #expect(third)
-        _ = ledger.takeDue(at: .seconds(147))
-        let fourth = ledger.scheduleUnresponsiveRetry(at: .seconds(148))
+        _ = ledger.takeDue(at: .seconds(207))
+        let fourth = ledger.scheduleUnresponsiveRetry(at: .seconds(208))
         #expect(!fourth, "четвёртого повтора по таймеру нет")
 
         var other = makeLedger(notVisible)
         let none = other.scheduleUnresponsiveRetry(at: .seconds(1))
         #expect(!none)
+    }
+
+    @Test("Повтор для молчащего приложения назначен ПОЗЖЕ, чем кончается его пауза: первый из трёх повторов не пропадает впустую")
+    func unresponsiveRetryComesAfterTheAppPause() {
+        let delay = PendingLedger.Policy().unresponsiveDelay
+        #expect(delay > AppReading.unresponsivePause, "повтор внутри паузы получил бы тот же отказ")
+        #expect(AppReading.unresponsivePause == .seconds(30) && delay == .seconds(35))
+        // Пауза начинается внутри опроса, а повтор назначается после плана — то есть не раньше начала паузы.
+        var ledger = makeLedger(PendingRecord(recordID: UUID(), bundleID: "com.example.frozen", reason: .appUnresponsive))
+        let pauseStart = Duration.seconds(100)
+        _ = ledger.scheduleUnresponsiveRetry(at: pauseStart)
+        #expect(ledger.retryAt.map { $0 > pauseStart + AppReading.unresponsivePause } == true)
     }
 
     @Test("Засыпание отменяет назначенный повтор")

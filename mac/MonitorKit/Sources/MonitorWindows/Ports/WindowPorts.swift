@@ -24,6 +24,15 @@ public struct WindowHandle: Hashable, Sendable, Codable, CustomStringConvertible
     public var description: String { "\(pid):\(token)" }
 }
 
+extension WindowHandle {
+    /// Срок, на который источник окон обязан сохранять `WindowHandle` окна, которого сейчас не видно (оно на другом столе
+    /// или приложение занято): вернувшееся окно получает тот же хэндл. Привязку «окно ↔ запись» профиль держит ровно
+    /// столько же (`ProfileUpdater.Policy.bindingMemory`). Если источник забудет окно раньше, оно вернётся «новым», а его
+    /// запись останется привязанной к мёртвому хэндлу: профиль получит вторую запись на то же окно, а первая навсегда
+    /// повиснет отложенной.
+    public static let hiddenLifetime: Duration = .seconds(24 * 3600)
+}
+
 /// Значения роли и подроли Accessibility, по которым окно считается обычным.
 public enum WindowRole {
     public static let window = "AXWindow"

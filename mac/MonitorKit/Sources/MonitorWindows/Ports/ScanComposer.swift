@@ -71,6 +71,11 @@ public struct AppReading: Sendable, Equatable {
         self.status = status
         self.windows = windows
     }
+
+    /// Сколько после двух неответов подряд приложение не опрашивается (считается «молчащим»). Очередь отложенных
+    /// повторяет записи молчащих приложений позже этого срока (`PendingLedger.Policy.unresponsiveDelay`): повтор внутри
+    /// паузы наткнулся бы на ту же паузу и пропал впустую.
+    public static let unresponsivePause: Duration = .seconds(30)
 }
 
 /// Окно в описи оконного сервера (без заголовка).

@@ -221,6 +221,31 @@ struct RestorePlannerTests {
         #expect(limited.moves.isEmpty && limited.skipped(.attemptLimit) == 1)
     }
 
+    @Test("Пропуск по «владелец сдвинул» или «предел попыток» помнит, стоит ли окно у цели; свёрнутое и полноэкранное — нет")
+    func skipsRememberWhetherTheWindowStandsAtTarget() {
+        let pair = collapsedPair()
+        let target = pair.record.placement.target(onDisplay: Fixture.bounds[Fixture.middle]!)
+        var atTarget = pair.live
+        atTarget.frame = target
+        let away = pair.live  // сгребено на ноутбук
+
+        func skip(_ window: LiveWindow, _ options: PlanOptions) -> PlanSkip? {
+            RestorePlanner.plan(records: [pair.record], scan: scan([window]), areas: areas, options: options).skipped.first
+        }
+        let overridden = PlanOptions(overridden: [pair.record.id])
+        let limited = PlanOptions(attempts: [pair.record.id: 3])
+        #expect(skip(away, overridden)?.reason == .ownerOverridden && skip(away, overridden)?.windowAtTarget == false)
+        #expect(skip(atTarget, overridden)?.reason == .ownerOverridden && skip(atTarget, overridden)?.windowAtTarget == true, "владелец вернул окно на запись")
+        #expect(skip(away, limited)?.reason == .attemptLimit && skip(away, limited)?.windowAtTarget == false)
+        #expect(skip(atTarget, limited)?.reason == .attemptLimit && skip(atTarget, limited)?.windowAtTarget == true, "после третьей попытки окно встало")
+        var minimized = atTarget
+        minimized.isMinimized = true
+        #expect(skip(minimized, overridden)?.windowAtTarget == false, "свёрнутое окно у цели не считается")
+        // Окно у цели без особых причин — обычный «уже на месте».
+        let plain = skip(atTarget, PlanOptions())
+        #expect(plain?.reason == .alreadyInPlace && plain?.windowAtTarget == true)
+    }
+
     @Test("Повтор отложенных: в план входят только указанные записи")
     func onlySelectedRecords() {
         let one = collapsedPair(title: "Раз")

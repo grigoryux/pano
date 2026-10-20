@@ -316,4 +316,35 @@ struct PipelineTests {
         #expect(report.refusal != nil && report.moved == 0, "\(report)")
         #expect(p.desktop.moves.isEmpty)
     }
+
+    @Test("Призраки окон на холсте: после «Сохранить окна» — три призрака по местам; перенос призрака меняет запись, «Удалить окна набора» убирает профиль")
+    func ghostsMoveAndDelete() async throws {
+        let p = Pipeline()
+        try await p.prepareSavedDay()
+        await p.drive(6)
+        let ghosts = await p.windowAdapter.ghosts()
+        #expect(ghosts.count == 3 && Set(ghosts.map(\.slot)) == ["левая", "средняя", "правая"], "\(ghosts)")
+        #expect(ghosts.allSatisfy { $0.isPinned }, "окна закреплены кнопкой")
+        #expect(ghosts.allSatisfy { $0.state == .inPlace }, "окна стоят там, где записаны: \(ghosts.map(\.state))")
+
+        // Владелец перетащил призрак левой панели на правую.
+        let moved = try #require(ghosts.first { $0.slot == "левая" })
+        let target = GhostPlacement(slot: "правая", fraction: CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.3))
+        let result = await p.call { await p.windowAdapter.moveGhost(moved.id, to: target) }
+        #expect(result.kind == .done, "\(result)")
+        let after = await p.windowAdapter.ghosts()
+        let changed = try #require(after.first { $0.id == moved.id })
+        #expect(changed.slot == "правая" && changed.fraction == target.fraction, "\(changed)")
+        #expect(changed.state == .willMove, "окно стоит на прежнем месте, не на новом: \(changed.state)")
+        #expect(after.count == 3)
+
+        // «Удалить окна набора»: профиль исчезает из файла, призраков нет; повторное удаление — «нечего».
+        let setID = try #require(await p.windowAdapter.profileInfo().first?.setID)
+        let deleted = await p.call { await p.windowAdapter.deleteWindows(setID: setID) }
+        #expect(deleted.kind == .done, "\(deleted)")
+        #expect(await p.windowAdapter.profileInfo().isEmpty)
+        #expect(await p.windowAdapter.ghosts().isEmpty)
+        let again = await p.call { await p.windowAdapter.deleteWindows(setID: setID) }
+        #expect(again.kind == .nothingToDo, "\(again)")
+    }
 }

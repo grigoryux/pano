@@ -23,6 +23,8 @@ enum WindowMapping {
         let shown: MonitorFeatures.WindowStatus
         if status.storeReadOnly {
             shown = .unavailable(reason: "файл окон записан более новой версией программы")
+        } else if let progress = status.restoring {
+            shown = .restoring(done: progress.done, total: progress.total)
         } else if let last = lastReal {
             let placed = last.moved + last.clamped
             let reasons = reasons(of: last)
@@ -37,6 +39,16 @@ enum WindowMapping {
             counts: WindowCounts(seen: status.seenWindows ?? 0, known: status.knownWindows ?? 0, saved: status.profileRecords),
             hasProfile: status.profileRecords > 0,
             canUndo: status.canUndo)
+    }
+
+    /// «Призрак» окна на холсте по записи слоя окон. Номер записи непрозрачный: имени приложения и заголовка в нём нет.
+    static func ghost(_ record: GhostRecord) -> WindowGhost {
+        let state: WindowGhost.State = switch record.state {
+        case .inPlace: .inPlace
+        case .willMove: .willMove
+        case .waiting: .waiting
+        }
+        return WindowGhost(id: record.id, slot: record.slot, fraction: record.frac, state: state, isPinned: record.isPinned)
     }
 
     /// Причины, по которым окна итога не вернулись, по числам слоя окон.

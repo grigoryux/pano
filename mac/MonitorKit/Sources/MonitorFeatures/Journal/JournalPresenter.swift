@@ -125,6 +125,8 @@ public enum JournalPresenter {
         "window.collapse": ("Окна сгреблись на один экран", "macwindow", .attention),
         "window.save": ("Окна для набора закреплены", "macwindow", .good),
         "window.unpin": ("Закрепление окон снято", "macwindow", .neutral),
+        "window.placement_moved": ("Положение окна изменено владельцем на холсте", "macwindow", .neutral),
+        "window.profile_deleted": ("Окна набора экранов удалены", "trash", .neutral),
         "window.revert_generation": ("Окна: возврат к прежнему снимку", "macwindow", .attention),
         "window.undo": ("Возврат окон отменён", "macwindow", .attention),
         "window.owner_override": ("Окно сдвинуто владельцем: не трогаю", "macwindow", .neutral),
@@ -173,7 +175,7 @@ public enum JournalPresenter {
         "plan": "что сдвигаю", "partial": "частично", "why": "почему", "from_displays": "с экранов", "locked_s": "закрыто", "restored": "возвращено",
         "failed": "не удалось", "aborted": "прервано", "trusted": "доверено", "error": "ошибка", "slots": "мест",
         "step": "шаг", "code": "код", "screens": "экраны", "dy": "сдвиг", "win": "окон на экранах", "win_all": "окон всего",
-        "found": "версия файла",
+        "found": "версия файла", "current": "набор подключён сейчас",
     ]
 
     /// Единицы у чисел: число и единица стоят вместе («заняло: 25031 мс»).

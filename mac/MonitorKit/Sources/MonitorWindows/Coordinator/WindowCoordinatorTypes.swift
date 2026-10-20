@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import MonitorCore
 
 // Значения, которыми координатор окон разговаривает с остальной программой: режим, настройки, статус, отчёты.
 // В статусе и отчётах только числа и перечисления — ни имён приложений, ни заголовков окон.
@@ -81,6 +83,17 @@ public struct RestoreSummary: Sendable, Equatable {
     }
 }
 
+/// Ход возврата окон: сколько перемещений из запланированных уже сделано (успешно или нет).
+public struct RestoreProgress: Sendable, Equatable {
+    public var done: Int
+    public var total: Int
+
+    public init(done: Int, total: Int) {
+        self.done = done
+        self.total = total
+    }
+}
+
 /// Состояние слоя окон для интерфейса: только числа и перечисления.
 public struct WindowStatus: Sendable, Equatable {
     public var mode: WindowMode
@@ -100,11 +113,13 @@ public struct WindowStatus: Sendable, Equatable {
     public var knownWindows: Int?
     /// Есть что отменять: журнал отмены последнего возврата в этом наборе экранов не пуст.
     public var canUndo: Bool
+    /// Идёт возврат окон: `done` из `total` перемещений (публикуется при каждом перемещении); `nil` — возврат не идёт.
+    public var restoring: RestoreProgress?
 
     public init(
         mode: WindowMode = .shadow, permission: Bool = false, epoch: Int? = nil, capture: CaptureState = .closed([.displaysUnknown]),
         profileRecords: Int = 0, hasPinned: Bool = false, pendingCount: Int = 0, lastRestore: RestoreSummary? = nil, storeReadOnly: Bool = false,
-        seenWindows: Int? = nil, knownWindows: Int? = nil, canUndo: Bool = false
+        seenWindows: Int? = nil, knownWindows: Int? = nil, canUndo: Bool = false, restoring: RestoreProgress? = nil
     ) {
         self.mode = mode
         self.permission = permission
@@ -118,6 +133,41 @@ public struct WindowStatus: Sendable, Equatable {
         self.seenWindows = seenWindows
         self.knownWindows = knownWindows
         self.canUndo = canUndo
+        self.restoring = restoring
+    }
+}
+
+/// Что показывает «призрак» окна на холсте. Берётся из ПОСЛЕДНЕГО плана восстановления (или опроса): новых опросов окон
+/// для этого не делается.
+public enum GhostState: String, Sendable, Equatable, CaseIterable {
+    /// Окно стоит там, где записано (в том числе когда план его не трогает: владелец сдвигал, но окно у цели).
+    case inPlace
+    /// Окно стоит не там: восстановление сдвинет его сюда.
+    case willMove
+    /// Сейчас окно не вернуть: нет экрана, приложение не запущено, окно на другом столе, свёрнуто или во весь экран,
+    /// владелец сдвинул его сам или исчерпан предел попыток (и окно не у цели). Так же показывается запись, которой план
+    /// ещё не касался.
+    case waiting
+}
+
+/// Запись активного слоя профиля текущего набора экранов — «призрак» окна на холсте. Только числа и перечисления:
+/// ни имени приложения, ни заголовка окна.
+public struct GhostRecord: Sendable, Equatable, Identifiable {
+    /// Номер записи (`WindowRecord.id` строкой): им же окно просит перенести призрака (`movePlacement`).
+    public var id: String
+    public var slot: SlotID
+    /// Положение в долях экрана своего слота (ось Y вниз): x, y, ширина, высота.
+    public var frac: CGRect
+    /// Запись из закреплённого снимка (иначе из «последнего хорошего»).
+    public var isPinned: Bool
+    public var state: GhostState
+
+    public init(id: String, slot: SlotID, frac: CGRect, isPinned: Bool, state: GhostState) {
+        self.id = id
+        self.slot = slot
+        self.frac = frac
+        self.isPinned = isPinned
+        self.state = state
     }
 }
 

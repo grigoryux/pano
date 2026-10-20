@@ -12,7 +12,10 @@ import MonitorCore
 //   • снимки профиля — только когда открыт `CaptureGate`: дешёвая сводка раз в 2 с, опрос Accessibility после
 //     5 с покоя и без перетаскивания; если за время опроса окна сдвинулись — опрос выбрасывается;
 //   • отложенные записи повторяются по смене стола (+400 мс), запуску приложения (+1,5 с), пробуждению;
-//   • всё, что записано в окна, идёт в журнал отмены последнего восстановления (он живёт в пределах набора экранов).
+//   • всё, что записано в окна, идёт в журнал отмены последнего восстановления (он живёт в пределах набора экранов);
+//   • «призраки» для холста (`ghosts()`): записи активного слоя профиля и их состояние (на месте / сдвинет / ждёт) по
+//     последнему плану или опросу, без нового живого опроса; владелец переносит призрака (`movePlacement`) и убирает
+//     профиль набора (`deleteProfile`) — координатор держит документ в памяти и сам перезаписывает файл целиком.
 //
 // Порядок работы: один проход (восстановление или отмена) за раз; запрос, пришедший во время прохода, не теряется, а
 // откладывается и запускается сразу после него. Обращения к Accessibility (опрос, перемещение) не пересекаются.
@@ -114,6 +117,11 @@ public actor WindowCoordinator {
     private var lastRestore: RestoreSummary?
     /// Сколько окон видел Accessibility и знал оконный сервер при последнем опросе (для строки «Видно 9 из 43»).
     private var lastScanCounts: (seen: Int, known: Int)?
+    /// Что о каждой записи активного слоя сказал последний план или опрос (для призраков на холсте). Ключ — номер записи;
+    /// память не шире активного слоя и сбрасывается при смене набора экранов.
+    private var ghostStates: [UUID: GhostState] = [:]
+    /// Ход идущего возврата окон.
+    private var restoreProgress: RestoreProgress?
 
     private var permissionTrusted = false
     private var permissionCheckedAt: Duration?
@@ -237,7 +245,8 @@ public actor WindowCoordinator {
             storeReadOnly: !storeWritable,
             seenWindows: lastScanCounts?.seen,
             knownWindows: lastScanCounts?.known,
-            canUndo: !undoJournal.isEmpty && undoEpoch == epoch?.number
+            canUndo: !undoJournal.isEmpty && undoEpoch == epoch?.number,
+            restoring: restoreProgress
         )
     }
 
@@ -247,6 +256,7 @@ public actor WindowCoordinator {
         phase = newPhase
         generation += 1
         cancelBackgroundWork()
+        restoreProgress = nil  // идущий проход прервётся сам: поколение сменилось
         cadence.invalidate()
         updater.invalidateBaseline()
         collapse.reset()
@@ -255,12 +265,14 @@ public actor WindowCoordinator {
             epoch = nil
             ledger.clear()
             forgetUndoJournal()
+            ghostStates = [:]
             gate.displaysUnstable()
             log("window.freeze", ["reason": "unstable"])
         case .degraded:
             epoch = nil
             ledger.clear()
             forgetUndoJournal()
+            ghostStates = [:]
             gate.displaysDegraded()
             log("window.freeze", ["reason": "degraded"])
         case .verified(let verified):
@@ -268,6 +280,7 @@ public actor WindowCoordinator {
                 epochState = EpochState()
                 epochStateNumber = verified.number
                 ledger.clear()  // отложенные записи прежнего набора экранов новому не нужны
+                ghostStates = [:]  // и план прежнего набора новому не годится
             }
             if undoEpoch != verified.number { forgetUndoJournal() }
             epoch = verified
@@ -284,6 +297,7 @@ public actor WindowCoordinator {
         case .willSleep:
             generation += 1
             cancelBackgroundWork()
+            restoreProgress = nil
             gate.systemWillSleep()
             cadence.invalidate()
             updater.invalidateBaseline()
@@ -385,6 +399,7 @@ public actor WindowCoordinator {
             persist()
         }
         cadence.didScan()
+        noteGhosts(scan: scan, areas: areas, epoch: epoch)
         log("window.capture", [
             "windows": .int(result.summary.windowsSeen), "records": .int(result.records.count), "added": .int(result.summary.added),
             "moved": .int(result.summary.moved), "bound": .int(result.summary.bound), "pruned": .int(result.summary.pruned),
@@ -398,12 +413,13 @@ public actor WindowCoordinator {
     public func saveNow(pinned: Bool) async -> SaveReport {
         guard let epoch else { return SaveReport(outcome: .displaysNotVerified) }
         guard storeWritable else { return SaveReport(outcome: .readOnlyStore) }
+        let gen = generation  // до любого ожидания: набор экранов мог смениться, пока шла проба права
         guard await ensureTrusted() else { return SaveReport(outcome: .noPermission) }
+        guard gen == generation else { return SaveReport(outcome: .aborted) }
         if !pinned {
             let status = gate.status(at: time.now())
             if !status.isOpen { return SaveReport(outcome: .captureClosed(status.blocks)) }
         }
-        let gen = generation
         let scan = await exclusiveScan()
         guard gen == generation else { return SaveReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
@@ -416,6 +432,7 @@ public actor WindowCoordinator {
             let date = wallDate()
             document.withProfile(for: epoch.fingerprint) { $0.pin(records, at: date) }
             persist()
+            noteGhosts(scan: scan, areas: areas, epoch: epoch)
             log("window.save", ["pinned": true, "records": .int(records.count)])
             publishStatus()
             return SaveReport(outcome: .saved, records: records.count)
@@ -432,6 +449,7 @@ public actor WindowCoordinator {
         guard let fingerprint = epoch?.fingerprint, document.profile(for: fingerprint)?.pinned != nil else { return false }
         document.withProfile(for: fingerprint) { $0.unpin() }
         persist()
+        activeLayerChanged()
         log("window.unpin")
         publishStatus()
         return true
@@ -446,10 +464,164 @@ public actor WindowCoordinator {
         guard reverted else { return false }
         persist()
         updater.invalidateBaseline()
+        activeLayerChanged()
         log("window.revert_generation")
         publishStatus()
         return true
     }
+
+    // MARK: Призраки и правка профиля
+
+    /// Призраки для холста: записи АКТИВНОГО слоя профиля текущего набора экранов (закреплённое, иначе последнее хорошее) и их
+    /// состояние по последнему плану или опросу. Живого опроса не делает, только читает память, поэтому вызывать можно при каждой
+    /// перерисовке. Набор экранов не подтверждён или профиля нет — пусто. Записи, которых план ещё не касался, — «ждёт».
+    public func ghosts() -> [GhostRecord] {
+        guard let epoch, let profile = document.profile(for: epoch.fingerprint), let layer = profile.activeLayer else { return [] }
+        let isPinned = layer == .pinned
+        return profile.activeRecords.map { record in
+            GhostRecord(
+                id: record.id.uuidString, slot: record.placement.slot, frac: record.placement.frac,
+                isPinned: isPinned, state: ghostStates[record.id] ?? .waiting
+            )
+        }
+    }
+
+    /// Владелец перенёс призрака: запись активного слоя получает новый экран и положение в долях экрана (`frac` берётся как есть,
+    /// точки `rel` пересчитываются от размера экрана). Закреплённое остаётся закреплённым, и время закрепления не меняется.
+    /// Проход восстановления, идущий в этот момент, строился по прежней записи: это окно он не двигает (см. `isUnchanged`).
+    /// `false` — записи нет, набор экранов не подтверждён, значения непригодны, файл только для чтения или запись в файл не
+    /// удалась (тогда ничего не меняется).
+    @discardableResult
+    public func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) -> Bool {
+        guard storeWritable, let epoch, let profile = document.profile(for: epoch.fingerprint), let layer = profile.activeLayer else { return false }
+        guard [frac.minX, frac.minY, frac.width, frac.height].allSatisfy(\.isFinite), frac.width > 0, frac.height > 0 else { return false }
+        var records = profile.activeRecords
+        guard let index = records.firstIndex(where: { $0.id == recordID }) else { return false }
+        // Размер экрана — нового слота, если он сейчас подключён; иначе прежний: доли и точки остаются согласованы между собой,
+        // а когда экран вернётся другого размера, планировщик возьмёт доли.
+        let size = epoch.slots[slot]?.bounds.size ?? records[index].placement.displaySize
+        let placement = Placement(
+            slot: slot,
+            rel: CGRect(x: frac.minX * size.width, y: frac.minY * size.height, width: frac.width * size.width, height: frac.height * size.height),
+            frac: frac,
+            displaySize: size
+        )
+        guard records[index].placement != placement else { return true }
+        records[index].placement = placement
+
+        let before = document
+        let date = wallDate()
+        let isPinned = layer == .pinned
+        let roll = settings.generationRollInterval
+        document.withProfile(for: epoch.fingerprint) { profile in
+            if isPinned {
+                profile.pinned = records  // время закрепления прежнее: это правка закреплённого, а не новое закрепление
+            } else {
+                profile.updateLastGood(records, at: date, rollInterval: roll)
+            }
+        }
+        guard persist() else {
+            document = before
+            return false
+        }
+        if ghostStates[recordID] == .inPlace { ghostStates[recordID] = .willMove }  // окно стоит на прежнем месте, не на новом
+        activeLayerChanged()
+        log("window.placement_moved", ["pinned": .bool(isPinned)])
+        publishStatus()
+        return true
+    }
+
+    /// Убирает профиль набора экранов с отпечатком `fingerprint` из памяти И из файла: координатор держит документ в памяти и
+    /// перезаписывает файл целиком, поэтому снаружи файл править нельзя. Для профиля ТЕКУЩЕГО набора заодно сбрасывается
+    /// связанное: идущий проход прерывается, очередь отложенных, журнал отмены, память о плане и счётчики эпохи; профиль начнёт
+    /// записываться заново при ближайшем спокойном опросе. Окна, которые прерванный проход успел сдвинуть до удаления, отменить
+    /// по-прежнему можно (они на самом деле сдвинуты). `false` — такого профиля нет, файл только для чтения или запись в файл
+    /// не удалась (тогда ничего не меняется).
+    @discardableResult
+    public func deleteProfile(fingerprint: String) -> Bool {
+        guard storeWritable, document.profile(for: fingerprint) != nil else { return false }
+        let before = document
+        document.profiles[fingerprint] = nil
+        guard persist() else {
+            document = before
+            return false
+        }
+        let isCurrent = epoch?.fingerprint == fingerprint
+        if isCurrent {
+            generation += 1  // идущий проход держит копию удалённых записей: пусть прервётся
+            cancelBackgroundWork()
+            restoreProgress = nil
+            cadence.invalidate()
+            updater.invalidateBaseline()
+            ledger.clear()
+            forgetUndoJournal()
+            epochState = EpochState()
+            ghostStates = [:]
+        }
+        log("window.profile_deleted", ["current": .bool(isCurrent)])
+        publishStatus()
+        return true
+    }
+
+    /// Активный слой профиля изменился не планом (владелец снял закрепление, вернул поколение, перенёс призрака): память о
+    /// призраках чистим от записей, которых в слое больше нет, а ближайший спокойный опрос обновит остальное.
+    private func activeLayerChanged() {
+        if let epoch, let profile = document.profile(for: epoch.fingerprint) {
+            let ids = Set(profile.activeRecords.map(\.id))
+            ghostStates = ghostStates.filter { ids.contains($0.key) }
+        } else {
+            ghostStates = [:]
+        }
+        cadence.invalidate()
+    }
+
+    /// Запоминает, что показал план: «сдвинет», «на месте» (в том числе запись, которую план не трогает, а окно у цели) или
+    /// «ждёт» (нет окна, нет экрана, свёрнуто, на весь экран, владелец сдвинул сам и окно не у цели, предел попыток и окно не
+    /// у цели). План повтора отложенных (`only`) охватывает часть записей: остальные не трогаются.
+    private func rememberGhosts(of plan: RestorePlan, records: [WindowRecord], only: Set<UUID>?) {
+        var fresh: [UUID: GhostState] = [:]
+        for move in plan.moves { fresh[move.recordID] = .willMove }
+        for skip in plan.skipped {
+            fresh[skip.recordID] = skip.reason == .alreadyInPlace || skip.windowAtTarget ? .inPlace : .waiting
+        }
+        for record in plan.pending { fresh[record.recordID] = .waiting }
+        var merged = only == nil ? [:] : ghostStates
+        for (id, state) in fresh { merged[id] = state }
+        let ids = Set(records.map(\.id))
+        ghostStates = merged.filter { ids.contains($0.key) }
+    }
+
+    /// То же по уже снятому опросу, без восстановления: что показал бы план по записям активного слоя. Ничего не двигает,
+    /// очередь отложенных и журнал не трогает.
+    private func noteGhosts(scan: WindowScan, areas: [SlotID: DisplayArea], epoch: DisplayEpoch) {
+        guard let profile = document.profile(for: epoch.fingerprint), profile.activeLayer != nil else {
+            ghostStates = [:]
+            return
+        }
+        let plan = RestorePlanner.plan(records: profile.activeRecords, scan: scan, areas: areas, options: planOptions(only: nil, manual: false))
+        rememberGhosts(of: plan, records: profile.activeRecords, only: nil)
+    }
+
+    /// Запись всё ещё такая, какой её видел план: владелец с тех пор не переносил призрака и не менял активный слой.
+    private func isUnchanged(_ recordID: UUID, placement: Placement?, in epoch: DisplayEpoch) -> Bool {
+        guard let placement,
+              let current = document.profile(for: epoch.fingerprint)?.activeRecords.first(where: { $0.id == recordID })
+        else { return false }
+        return current.placement == placement
+    }
+
+    private func planOptions(only: Set<UUID>?, manual: Bool) -> PlanOptions {
+        PlanOptions(
+            minimumSizes: document.minimumSizes,
+            attempts: manual ? [:] : epochState.attempts,
+            maximumAttempts: settings.maximumAppliesPerEpoch,
+            overridden: manual ? [] : epochState.overridden,
+            onlyRecords: only
+        )
+    }
+
+    /// Сколько записей помнит память о призраках (для проверок: она не растёт сверх активного слоя).
+    var ghostStateCount: Int { ghostStates.count }
 
     // MARK: Фоновые задачи
 
@@ -583,7 +755,8 @@ public actor WindowCoordinator {
     }
 
     /// Перемещение с потолком по времени: зависший порт не должен держать проход (и условия снимка) вечно. Отмена
-    /// прохода передаётся перемещателю — он перестаёт писать.
+    /// прохода передаётся перемещателю — он перестаёт писать. Когда победил потолок, брошенное перемещение отменяется
+    /// тоже: иначе приложение, очнувшись, дописало бы проходы 2–3 уже после конца прохода, при открытых условиях снимка.
     private func moveWithDeadline(_ request: MoveRequest) async -> MoveResult {
         let race = FirstResult<MoveResult>()
         let mover = self.mover
@@ -600,6 +773,7 @@ public actor WindowCoordinator {
             moveTask.cancel()
         }
         timer.cancel()
+        moveTask.cancel()  // если перемещение уже закончилось, отмена ничего не меняет
         return result
     }
 
@@ -649,14 +823,11 @@ public actor WindowCoordinator {
         } else {
             detectOwnerOverrides(in: scan)
         }
-        let options = PlanOptions(
-            minimumSizes: document.minimumSizes,
-            attempts: isManual ? [:] : epochState.attempts,
-            maximumAttempts: settings.maximumAppliesPerEpoch,
-            overridden: isManual ? [] : epochState.overridden,
-            onlyRecords: only
-        )
-        let plan = RestorePlanner.plan(records: profile.activeRecords, scan: scan, areas: areas, options: options)
+        // План строится по записям на этот момент, а не на начало прохода: за время ожиданий владелец мог править профиль.
+        let records = (document.profile(for: epoch.fingerprint) ?? profile).activeRecords
+        let plannedPlacements = Dictionary(records.map { ($0.id, $0.placement) }, uniquingKeysWith: { first, _ in first })
+        let plan = RestorePlanner.plan(records: records, scan: scan, areas: areas, options: planOptions(only: only, manual: isManual))
+        rememberGhosts(of: plan, records: records, only: only)
         ledger.update(covering: only, with: plan.pending)
         var report = RestoreReport(outcome: dryRun ? .dryRun : .applied, plan: plan)
 
@@ -677,10 +848,21 @@ public actor WindowCoordinator {
         cadence.invalidate()
         var aborted = false
         var journal: [UndoEntry] = []
+        if !plan.moves.isEmpty {
+            restoreProgress = RestoreProgress(done: 0, total: plan.moves.count)
+            publishStatus()
+        }
         for move in plan.moves {
             if gen != generation {
                 aborted = true
                 break
+            }
+            // Владелец мог перенести призрака или сменить слой, пока шёл проход: цель плана устарела, это окно не трогаем
+            // (следующий проход, в том числе проверка через несколько секунд, поставит его по новой записи).
+            guard isUnchanged(move.recordID, placement: plannedPlacements[move.recordID], in: epoch) else {
+                restoreProgress?.done += 1
+                publishStatus()
+                continue
             }
             let result = await moveWithDeadline(MoveRequest(handle: move.handle, target: move.to))
             if gen != generation {
@@ -702,7 +884,15 @@ public actor WindowCoordinator {
                 epochState.landed[move.recordID] = Landed(handle: move.handle, original: move.from, frame: landedFrame, at: time.now())
                 learnMinimumSize(bundleID: move.bundleID, requested: move.to.size, final: landedFrame.size, before: move.from.size, clamped: result.outcome == .clamped)
             }
+            // Окно встало, куда просили, — призрак «на месте». «Ограничено» и отказ оставляют прежний вывод плана: окно не
+            // там, и дальше решит следующий план.
+            if result.outcome == .moved, isUnchanged(move.recordID, placement: plannedPlacements[move.recordID], in: epoch) {
+                ghostStates[move.recordID] = .inPlace
+            }
+            restoreProgress?.done += 1
+            publishStatus()
         }
+        restoreProgress = nil
         gate.restoreFinished(at: time.now())
         mergeJournal(journal, origin: origin, epoch: epoch.number)
 
@@ -848,6 +1038,7 @@ public actor WindowCoordinator {
             }
             epochState.overridden.insert(entry.recordID)  // отменённое само не повторяется
             epochState.landed[entry.recordID] = nil
+            ghostStates[entry.recordID] = .waiting  // окно вернулось на прежнее место, а само сюда уже не поедет
         }
         gate.restoreFinished(at: time.now())
         if aborted {
@@ -881,13 +1072,16 @@ public actor WindowCoordinator {
         return permissionTrusted
     }
 
-    private func persist() {
+    /// Пишет документ целиком. `false` — файл только для чтения или запись не удалась (в журнале причина).
+    @discardableResult
+    private func persist() -> Bool {
         guard storeWritable else {
             log("window.store_readonly")
-            return
+            return false
         }
         do {
             try store.save(document)
+            return true
         } catch {
             // Описание ошибки кодирования несёт путь по ключам документа, а там лежат идентификаторы приложений: пишем
             // только вид ошибки и код системы.
@@ -898,6 +1092,7 @@ public actor WindowCoordinator {
                 detail = String(describing: type(of: error))
             }
             log("window.store_error", ["error": .string(detail)])
+            return false
         }
     }
 

@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import MonitorCore
 import MonitorBridge
 import MonitorWindows
 
@@ -11,6 +13,9 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         var undo = UndoReport(outcome: .undone)
         var modes: [WindowMode] = []
         var calls: [String] = []
+        var ghostRecords: [GhostRecord] = []
+        var movePlacementResult = true
+        var deleteResult = false
     }
 
     let statuses: AsyncStream<MonitorWindows.WindowStatus>
@@ -56,10 +61,29 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         }
     }
 
+    func ghosts() async -> [GhostRecord] { state.withLock { $0.ghostRecords } }
+
+    func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) async -> Bool {
+        state.withLock {
+            $0.calls.append("movePlacement(\(recordID.uuidString), \(slot.rawValue), \(frac.minX),\(frac.minY),\(frac.width),\(frac.height))")
+            return $0.movePlacementResult
+        }
+    }
+
+    func deleteProfile(fingerprint: String) async -> Bool {
+        state.withLock {
+            $0.calls.append("deleteProfile(\(fingerprint))")
+            return $0.deleteResult
+        }
+    }
+
     // Управление из тестов.
     func set(save report: SaveReport) { state.withLock { $0.save = report } }
     func set(restore report: RestoreReport) { state.withLock { $0.restore = report } }
     func set(undo report: UndoReport) { state.withLock { $0.undo = report } }
+    func set(ghosts records: [GhostRecord]) { state.withLock { $0.ghostRecords = records } }
+    func set(movePlacementResult result: Bool) { state.withLock { $0.movePlacementResult = result } }
+    func set(deleteResult result: Bool) { state.withLock { $0.deleteResult = result } }
     var calls: [String] { state.withLock { $0.calls } }
     var modes: [WindowMode] { state.withLock { $0.modes } }
 }

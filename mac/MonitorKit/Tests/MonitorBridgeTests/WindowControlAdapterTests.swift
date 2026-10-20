@@ -128,14 +128,70 @@ struct WindowControlAdapterTests {
         #expect(infos == [WindowProfileInfo(setID: "set-1", pinnedCount: 1, pinnedAt: t0)])
     }
 
-    @Test("Холст без призраков, удаление окон набора — «нечего»: пока слой окон этого не отдаёт")
-    func placeholdersAreHonest() async throws {
-        let adapter = WindowControlAdapter(backend: FakeWindowBackend())
-        #expect(await adapter.ghosts().isEmpty)
-        #expect(await adapter.profileInfo().isEmpty)
+    @Test("Призраки: записи слоя окон становятся призраками холста — те же номера, экраны, доли, закрепление и состояние")
+    func ghostsMapping() async throws {
+        let backend = FakeWindowBackend()
+        let first = UUID(), second = UUID(), third = UUID()
+        backend.set(ghosts: [
+            GhostRecord(id: first.uuidString, slot: "правая", frac: CGRect(x: 0, y: 0, width: 0.5, height: 0.49), isPinned: true, state: .inPlace),
+            GhostRecord(id: second.uuidString, slot: "средняя", frac: CGRect(x: 0.7, y: 0.1, width: 0.26, height: 0.5), isPinned: true, state: .willMove),
+            GhostRecord(id: third.uuidString, slot: "левая", frac: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), isPinned: false, state: .waiting),
+        ])
+        let ghosts = await WindowControlAdapter(backend: backend).ghosts()
+        #expect(ghosts == [
+            WindowGhost(id: first.uuidString, slot: "правая", fraction: CGRect(x: 0, y: 0, width: 0.5, height: 0.49), state: .inPlace, isPinned: true),
+            WindowGhost(id: second.uuidString, slot: "средняя", fraction: CGRect(x: 0.7, y: 0.1, width: 0.26, height: 0.5), state: .willMove, isPinned: true),
+            WindowGhost(id: third.uuidString, slot: "левая", fraction: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), state: .waiting, isPinned: false),
+        ])
+        #expect(await WindowControlAdapter(backend: FakeWindowBackend()).ghosts().isEmpty, "записей нет — призраков нет")
+    }
+
+    @Test("Перенос призрака: слой получает запись, экран и доли; отказ слоя — понятное «не удалось»; кривой номер до слоя не доходит")
+    func moveGhost() async throws {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        let id = UUID()
+        let target = GhostPlacement(slot: "правая", fraction: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4))
+        let moved = await adapter.moveGhost(id.uuidString, to: target)
+        #expect(moved.kind == .done, "\(moved)")
+        #expect(backend.calls == ["movePlacement(\(id.uuidString), правая, 0.1,0.2,0.3,0.4)"], "\(backend.calls)")
+
+        backend.set(movePlacementResult: false)
+        let refused = await adapter.moveGhost(id.uuidString, to: target)
+        #expect(refused.kind == .failed && refused.message?.contains("не удалось сохранить") == true, "\(refused)")
+
+        let before = backend.calls.count
+        let wrong = await adapter.moveGhost("не номер", to: target)
+        #expect(wrong.kind == .failed)
+        #expect(backend.calls.count == before, "слою кривой номер не отдаётся")
+    }
+
+    @Test("Удаление окон набора: слой удалил — «готово», окон для набора не было — «нечего»")
+    func deleteWindows() async throws {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        backend.set(deleteResult: true)
+        #expect(await adapter.deleteWindows(setID: "abc") == .done())
+        backend.set(deleteResult: false)
         #expect(await adapter.deleteWindows(setID: "abc") == .nothingToDo)
-        let moved = await adapter.moveGhost("1", to: GhostPlacement(slot: "левая", fraction: .zero))
-        #expect(moved.kind == .failed)
+        #expect(backend.calls == ["deleteProfile(abc)", "deleteProfile(abc)"])
+    }
+
+    @Test("Ход возврата: идущий возврат виден как «возвращаю N из M» и важнее прежнего итога; кончился — снова итог")
+    func restoringProgress() async throws {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        adapter.start()
+        let result = summary(at: t0, moved: 3)
+        backend.emit(MonitorWindows.WindowStatus(epoch: 4, profileRecords: 9, lastRestore: result, canUndo: true))
+        _ = await waitForState(adapter) { $0.canUndo }
+        backend.emit(MonitorWindows.WindowStatus(epoch: 4, profileRecords: 9, lastRestore: result, canUndo: true, restoring: RestoreProgress(done: 2, total: 5)))
+        let running = await waitForState(adapter) { $0.status == .restoring(done: 2, total: 5) }
+        #expect(running?.status == .restoring(done: 2, total: 5), "\(running as Any)")
+        backend.emit(MonitorWindows.WindowStatus(epoch: 4, profileRecords: 9, lastRestore: result, canUndo: true))
+        let finished = await waitForState(adapter) { $0.status == .restored(placed: 3, total: 3, reasons: [], at: t0) }
+        #expect(finished != nil, "после возврата — снова итог")
+        adapter.stop()
     }
 
     @Test("Итог «вернула» принадлежит набору экранов: подтвердилась другая эпоха — прежний итог не показывается, новый возврат — показывается")
