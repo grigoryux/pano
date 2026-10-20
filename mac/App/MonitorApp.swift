@@ -50,6 +50,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         LiveFactory.runtime().start()
     }
 
+    /// Выход посреди проверки записи раскладки оставил бы экраны переставленными (возврат делает сама проверка в конце, ~25 с):
+    /// пока она идёт, системе отвечаем «подожди». Так же устроены «Выйти», «Перезапустить» и выход из системы — все идут сюда.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let model = LiveFactory.model()
+        guard QuitGate.mustWait(model) else { return .terminateNow }
+        Task { @MainActor in
+            await QuitGate.waitUntilSafe(model: model)
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         LiveFactory.runtime().stop()
     }

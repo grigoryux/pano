@@ -7,6 +7,8 @@
 #   ⛔ Закрытые вызовы: `_AXUIElementGetWindow` не используем (окна опознаём открытыми средствами).
 #   ⛔ Запись: Accessibility-запись окон — только в MonitorMac/Windows/, запись конфигурации экранов — только
 #      в MonitorMac/Displays/. Остальной код (и тесты) ничего на экране и в окнах изменить не может.
+#   ⛔ Окна на экране: «вывести окно вперёд» (`orderFront*`, `makeKey*`) — только в обработчике клика владельца
+#      (`OwnerAction`) и в слое затемнения (`MonitorMac/Dimming/`, окно без мыши и фокуса, по выбору владельца).
 #
 # Итог — ПОСЛЕДНЯЯ строка TRUE_EXIT=<код>.
 set -uo pipefail
@@ -38,6 +40,9 @@ forbid "закрытый _AXUIElementGetWindow" '_AXUIElementGetWindow'
 forbid "запись в окна чужих программ (Accessibility) вне MonitorMac/Windows/" \
   'AXUIElementSetAttributeValue|AXUIElementPerformAction|AXUIElementPostKeyboardEvent' \
   'MonitorKit/Sources/MonitorMac/Windows/'
+forbid "вывод окна на экран (orderFront*, makeKey*) вне MonitorFeatures/OwnerAction.swift и MonitorMac/Dimming/" \
+  'orderFrontRegardless|orderFront\(|makeKeyAndOrderFront|makeKey\(' \
+  'MonitorKit/Sources/MonitorFeatures/OwnerAction\.swift|MonitorKit/Sources/MonitorMac/Dimming/'
 forbid "изменение конфигурации экранов вне MonitorMac/Displays/" \
   'CGBeginDisplayConfiguration|CGCompleteDisplayConfiguration|CGConfigureDisplay[A-Za-z]*|CGDisplaySetDisplayMode|CGSetDisplayTransferBy|CGRestorePermanentDisplayConfiguration' \
   'MonitorKit/Sources/MonitorMac/Displays/'

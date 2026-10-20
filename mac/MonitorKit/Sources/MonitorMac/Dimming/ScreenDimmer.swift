@@ -25,7 +25,8 @@ public final class ScreenDimmer {
         override var canBecomeMain: Bool { false }
     }
 
-    private var overlays: [String: OverlayWindow] = [:]
+    /// Окна слоя по номеру экрана в системе (а не по подписи): два экрана с одинаковым именем получают по своему окну.
+    private var overlays: [UInt32: OverlayWindow] = [:]
     private var levels: [String: Int] = [:]
     private var observer: (any NSObjectProtocol)?
 
@@ -40,12 +41,13 @@ public final class ScreenDimmer {
     // MARK: Что просит владелец
 
     /// Задаёт затемнение по подписям экранов (проценты 0…70). Экраны, которых в словаре нет или у которых 0, не затемняются.
+    /// Окна пересобираются и при неизменных уровнях: имя экрана может прийти от системы позже самого экрана (`NSScreen` отстаёт от
+    /// CoreGraphics), и тогда следующий же вызов (модель зовёт его при каждом перечитывании экранов) находит и затемняет экран.
     public func apply(levels newLevels: [String: Int]) {
         var cleaned: [String: Int] = [:]
         for (label, percent) in newLevels where percent > 0 {
             cleaned[label] = min(percent, Self.maximumPercent)
         }
-        guard cleaned != levels else { return }
         levels = cleaned
         rebuild()
     }
@@ -66,22 +68,28 @@ public final class ScreenDimmer {
         return name.isEmpty ? "Экран" : name
     }
 
+    /// Номер экрана в системе (`NSScreenNumber`).
+    private static func number(of screen: NSScreen) -> UInt32? {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+
     /// Приводит окна в соответствие заданному: лишние закрываются, нужные создаются или подгоняются под экран и степень.
     private func rebuild() {
-        var wanted: [String: (screen: NSScreen, percent: Int)] = [:]
+        var wanted: [UInt32: (screen: NSScreen, percent: Int)] = [:]
         for screen in NSScreen.screens {
-            let label = Self.label(for: screen)
-            if let percent = levels[label] { wanted[label] = (screen, percent) }
+            guard let number = Self.number(of: screen), let percent = levels[Self.label(for: screen)] else { continue }
+            wanted[number] = (screen, percent)
         }
-        for (label, window) in overlays where wanted[label] == nil {
+        for (number, window) in overlays where wanted[number] == nil {
             window.orderOut(nil)
-            overlays[label] = nil
+            overlays[number] = nil
         }
-        for (label, target) in wanted {
-            let window = overlays[label] ?? makeWindow()
-            overlays[label] = window
-            window.setFrame(target.screen.frame, display: true)
-            window.backgroundColor = NSColor.black.withAlphaComponent(CGFloat(target.percent) / 100)
+        for (number, target) in wanted {
+            let window = overlays[number] ?? makeWindow()
+            overlays[number] = window
+            if window.frame != target.screen.frame { window.setFrame(target.screen.frame, display: true) }
+            let color = NSColor.black.withAlphaComponent(CGFloat(target.percent) / 100)
+            if window.backgroundColor != color { window.backgroundColor = color }
             window.orderFrontRegardless()
         }
     }
