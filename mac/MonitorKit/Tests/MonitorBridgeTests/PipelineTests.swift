@@ -317,6 +317,49 @@ struct PipelineTests {
         #expect(p.desktop.moves.isEmpty)
     }
 
+    @Test("Приложения по экранам: после «Сохранить окна» — заметки на своих экранах «на виду»; окно, которого Accessibility не видит (другой стол), — в «других столах» своего экрана; свёрнутое не считается")
+    func screenAppsPerScreen() async throws {
+        let p = Pipeline()
+        // Оконный сервер знает ещё два окна почты, которых нет в описи Accessibility: одно на другом столе средней панели,
+        // другое свёрнуто на левой.
+        p.desktop.setCGOnly([
+            CGOnlyWindow(number: 900, pid: 600, bundleID: "com.example.mail", bounds: CGRect(x: 100, y: -1100, width: 800, height: 600), classification: .otherSpace),
+            CGOnlyWindow(number: 901, pid: 600, bundleID: "com.example.mail", bounds: CGRect(x: -1900, y: -1100, width: 800, height: 600), classification: .minimized),
+        ])
+        try await p.prepareSavedDay()
+        await p.drive(6)
+        let notes = AppOnScreen(bundleID: PipelineDesktop.app, windows: 1)
+        let apps = await p.windowAdapter.screenApps()
+        #expect(apps == [
+            ScreenApps(slot: "левая", here: [notes]),
+            ScreenApps(slot: "правая", here: [notes]),
+            ScreenApps(slot: "средняя", here: [notes], otherDesktops: [AppOnScreen(bundleID: "com.example.mail", windows: 1)]),
+        ], "\(apps)")
+    }
+
+    @Test("Владелец переключил стол на средней панели: заметки ушли из «на виду» в «другие столы» этой панели, новое окно почты — «на виду»; остальные экраны не тронуты")
+    func switchingTheDesktopMovesAppsBetweenTheLists() async throws {
+        let p = Pipeline()
+        try await p.prepareSavedDay()
+        // Стол средней панели сменился: окно заметок пропало из Accessibility, но оконный сервер его знает (теперь оно на другом
+        // столе), а на новом столе стоит окно почты.
+        let gone = Pipeline.arranged[1]
+        p.desktop.remove(gone.handle.token)
+        p.desktop.setCGOnly([
+            CGOnlyWindow(number: 902, pid: PipelineDesktop.pid, bundleID: PipelineDesktop.app, bounds: gone.frame, classification: .otherSpace),
+        ])
+        p.desktop.add(PipelineDesktop.window(7, CGRect(x: 300, y: -1000, width: 700, height: 500), bundleID: "com.example.mail", pid: 600))
+        let report = await p.call { await p.windowAdapter.restoreNow(dryRun: true) }  // опрос окон
+        #expect(report.refusal == nil, "\(report)")
+        let notes = AppOnScreen(bundleID: PipelineDesktop.app, windows: 1)
+        let apps = await p.windowAdapter.screenApps()
+        #expect(apps == [
+            ScreenApps(slot: "левая", here: [notes]),
+            ScreenApps(slot: "правая", here: [notes]),
+            ScreenApps(slot: "средняя", here: [AppOnScreen(bundleID: "com.example.mail", windows: 1)], otherDesktops: [notes]),
+        ], "\(apps)")
+    }
+
     @Test("Призраки окон на холсте: после «Сохранить окна» — три призрака по местам; перенос призрака меняет запись, «Удалить окна набора» убирает профиль")
     func ghostsMoveAndDelete() async throws {
         let p = Pipeline()

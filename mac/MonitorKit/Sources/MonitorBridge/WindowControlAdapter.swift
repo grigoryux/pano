@@ -25,6 +25,8 @@ public protocol WindowLayerBackend: Sendable {
     func setMode(_ mode: WindowMode) async
     /// «Призраки» окон для холста: записи активного слоя профиля текущего набора (по памяти, без опроса).
     func ghosts() async -> [GhostRecord]
+    /// Приложения по экранам: кто держит окна на каждом экране набора — на виду и на других столах (по памяти, без опроса).
+    func screenApps() async -> [ScreenAppsSummary]
     /// Перенос призрака владельцем; `false` — записи нет, набор не подтверждён или файл не записался.
     func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) async -> Bool
     /// Удаляет окна набора экранов по отпечатку; `false` — для набора окон не записано или файл не записался.
@@ -128,8 +130,11 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         await backend.ghosts().map(WindowMapping.ghost)
     }
 
-    /// Приложения по экранам. Пока слой окон их не отдаёт — пусто (настоящее появится вместе с чтением столов).
-    public func screenApps() async -> [ScreenApps] { [] }
+    /// Приложения по экранам: кто держит окна на каждом экране — на нынешнем столе и на других столах этого экрана (по последнему
+    /// опросу слоя окон, без нового). Идентификатор пакета нужен окну только для значка.
+    public func screenApps() async -> [ScreenApps] {
+        WindowMapping.screenApps(await backend.screenApps())
+    }
 
     public func profileInfo() async -> [WindowProfileInfo] {
         guard let windowsFile else { return [] }

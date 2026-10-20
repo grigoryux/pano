@@ -14,6 +14,7 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         var modes: [WindowMode] = []
         var calls: [String] = []
         var ghostRecords: [GhostRecord] = []
+        var screenAppsRecords: [ScreenAppsSummary] = []
         var movePlacementResult = true
         var deleteResult = false
     }
@@ -63,6 +64,8 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
 
     func ghosts() async -> [GhostRecord] { state.withLock { $0.ghostRecords } }
 
+    func screenApps() async -> [ScreenAppsSummary] { state.withLock { $0.screenAppsRecords } }
+
     func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) async -> Bool {
         state.withLock {
             $0.calls.append("movePlacement(\(recordID.uuidString), \(slot.rawValue), \(frac.minX),\(frac.minY),\(frac.width),\(frac.height))")
@@ -82,6 +85,7 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
     func set(restore report: RestoreReport) { state.withLock { $0.restore = report } }
     func set(undo report: UndoReport) { state.withLock { $0.undo = report } }
     func set(ghosts records: [GhostRecord]) { state.withLock { $0.ghostRecords = records } }
+    func set(screenApps summaries: [ScreenAppsSummary]) { state.withLock { $0.screenAppsRecords = summaries } }
     func set(movePlacementResult result: Bool) { state.withLock { $0.movePlacementResult = result } }
     func set(deleteResult result: Bool) { state.withLock { $0.deleteResult = result } }
     var calls: [String] { state.withLock { $0.calls } }

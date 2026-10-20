@@ -56,6 +56,24 @@ enum WindowMapping {
             id: record.id, slot: record.slot, fraction: record.frac, state: state, isPinned: record.isPinned, bundleID: record.bundleID)
     }
 
+    // MARK: Приложения по экранам
+
+    /// «Приложения по экранам» для окна по сводкам слоя окон. Пустые экраны не отдаются; экраны идут по месту (`SlotID`), а не по
+    /// порядку слоя. Порядок приложений внутри экрана (по убыванию числа окон) слой уже задал — переводчик его не меняет.
+    /// Идентификатор пакета идёт только в значок.
+    static func screenApps(_ summaries: [ScreenAppsSummary]) -> [ScreenApps] {
+        summaries
+            .filter { !$0.isEmpty }
+            .sorted { $0.slot < $1.slot }
+            .map { summary in
+                ScreenApps(slot: summary.slot, here: summary.here.map(appOnScreen), otherDesktops: summary.otherDesktops.map(appOnScreen))
+            }
+    }
+
+    private static func appOnScreen(_ count: AppCount) -> AppOnScreen {
+        AppOnScreen(bundleID: count.bundleID, windows: count.windows)
+    }
+
     /// Причины, по которым окна итога не вернулись, по числам слоя окон.
     static func reasons(of summary: RestoreSummary) -> [PartialReason] {
         reasons(pending: summary.pendingReasons, skipped: summary.skippedReasons, refused: summary.refused, unresponsive: summary.unresponsive)

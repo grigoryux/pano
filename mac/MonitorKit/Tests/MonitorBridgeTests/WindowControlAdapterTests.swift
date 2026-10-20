@@ -146,6 +146,26 @@ struct WindowControlAdapterTests {
         #expect(await WindowControlAdapter(backend: FakeWindowBackend()).ghosts().isEmpty, "записей нет — призраков нет")
     }
 
+    @Test("Приложения по экранам: адаптер отдаёт окну то, что слой окон сказал в этот раз, переведённым; слой молчит — пусто")
+    func screenAppsFromTheBackend() async throws {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        #expect(await adapter.screenApps().isEmpty, "слой ничего не сказал — приложений нет")
+        backend.set(screenApps: [
+            ScreenAppsSummary(
+                slot: "правая", here: [AppCount(bundleID: "com.example.mail", windows: 2)],
+                otherDesktops: [AppCount(bundleID: "com.example.chat", windows: 1)]),
+            ScreenAppsSummary(slot: "левая"),
+        ])
+        #expect(await adapter.screenApps() == [
+            ScreenApps(
+                slot: "правая", here: [AppOnScreen(bundleID: "com.example.mail", windows: 2)],
+                otherDesktops: [AppOnScreen(bundleID: "com.example.chat", windows: 1)]),
+        ])
+        backend.set(screenApps: [])
+        #expect(await adapter.screenApps().isEmpty, "слой сказал «никого» — адаптер ничего не помнит у себя")
+    }
+
     @Test("Перенос призрака: слой получает запись, экран и доли; отказ слоя — понятное «не удалось»; кривой номер до слоя не доходит")
     func moveGhost() async throws {
         let backend = FakeWindowBackend()
