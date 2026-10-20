@@ -66,22 +66,56 @@ public enum MonitorFixtures {
     /// два на левой, одно на встроенном.
     public static func windowGhosts(rightState: WindowGhost.State = .inPlace) -> [WindowGhost] {
         let cellHeight = 785.0 / 1600.0
+        // Идентификаторы пакетов — системные программы, которые есть на каждом Mac: листы получают настоящие значки.
         return [
-            WindowGhost(id: "w1", slot: right, fraction: CGRect(x: 0, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true),
-            WindowGhost(id: "w2", slot: right, fraction: CGRect(x: 0.5, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true),
-            WindowGhost(id: "w3", slot: right, fraction: CGRect(x: 0, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true),
-            WindowGhost(id: "w4", slot: right, fraction: CGRect(x: 0.5, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true),
-            WindowGhost(id: "w5", slot: middle, fraction: CGRect(x: 0.05, y: 0.08, width: 0.62, height: 0.84), state: .inPlace, isPinned: true),
-            WindowGhost(id: "w6", slot: middle, fraction: CGRect(x: 0.70, y: 0.08, width: 0.26, height: 0.5), state: .willMove, isPinned: true),
-            WindowGhost(id: "w7", slot: left, fraction: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), state: .inPlace, isPinned: true),
-            WindowGhost(id: "w8", slot: left, fraction: CGRect(x: 0.66, y: 0.06, width: 0.30, height: 0.6), state: .willMove, isPinned: true),
-            WindowGhost(id: "w9", slot: laptop, fraction: CGRect(x: 0.12, y: 0.1, width: 0.7, height: 0.78), state: .inPlace, isPinned: true),
+            WindowGhost(id: "w1", slot: right, fraction: CGRect(x: 0, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.messages),
+            WindowGhost(id: "w2", slot: right, fraction: CGRect(x: 0.5, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.messages),
+            WindowGhost(id: "w3", slot: right, fraction: CGRect(x: 0, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.notes),
+            WindowGhost(id: "w4", slot: right, fraction: CGRect(x: 0.5, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.mail),
+            WindowGhost(id: "w5", slot: middle, fraction: CGRect(x: 0.05, y: 0.08, width: 0.62, height: 0.84), state: .inPlace, isPinned: true, bundleID: Apps.safari),
+            WindowGhost(id: "w6", slot: middle, fraction: CGRect(x: 0.70, y: 0.08, width: 0.26, height: 0.5), state: .willMove, isPinned: true, bundleID: Apps.calendar),
+            WindowGhost(id: "w7", slot: left, fraction: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), state: .inPlace, isPinned: true, bundleID: Apps.terminal),
+            WindowGhost(id: "w8", slot: left, fraction: CGRect(x: 0.66, y: 0.06, width: 0.30, height: 0.6), state: .willMove, isPinned: true, bundleID: Apps.preview),
+            WindowGhost(id: "w9", slot: laptop, fraction: CGRect(x: 0.12, y: 0.1, width: 0.7, height: 0.78), state: .inPlace, isPinned: true, bundleID: Apps.finder),
+        ]
+    }
+
+    /// Идентификаторы пакетов системных программ для заготовок (значки берутся у системы).
+    public enum Apps {
+        public static let messages = "com.apple.MobileSMS"
+        public static let notes = "com.apple.Notes"
+        public static let mail = "com.apple.mail"
+        public static let safari = "com.apple.Safari"
+        public static let calendar = "com.apple.iCal"
+        public static let terminal = "com.apple.Terminal"
+        public static let preview = "com.apple.Preview"
+        public static let finder = "com.apple.finder"
+        public static let music = "com.apple.Music"
+        public static let textEdit = "com.apple.TextEdit"
+    }
+
+    /// Приложения по экранам: что на нынешнем столе и что на других столах этого же экрана.
+    public static func screenApps() -> [ScreenApps] {
+        [
+            ScreenApps(
+                slot: left,
+                here: [AppOnScreen(bundleID: Apps.terminal), AppOnScreen(bundleID: Apps.preview)],
+                otherDesktops: [AppOnScreen(bundleID: Apps.textEdit, windows: 2)]),
+            ScreenApps(
+                slot: middle,
+                here: [AppOnScreen(bundleID: Apps.safari), AppOnScreen(bundleID: Apps.calendar)],
+                otherDesktops: [AppOnScreen(bundleID: Apps.safari, windows: 2), AppOnScreen(bundleID: Apps.music)]),
+            ScreenApps(
+                slot: right,
+                here: [AppOnScreen(bundleID: Apps.messages, windows: 2), AppOnScreen(bundleID: Apps.notes), AppOnScreen(bundleID: Apps.mail)],
+                otherDesktops: []),
+            ScreenApps(slot: laptop, here: [AppOnScreen(bundleID: Apps.finder)], otherDesktops: []),
         ]
     }
 
     /// Полный набор и все девять призраков окон.
     public static var withWindows: MonitorsCanvasModel {
-        MonitorsCanvasModel(monitors: monitors(), ghosts: windowGhosts())
+        MonitorsCanvasModel(monitors: monitors(), ghosts: windowGhosts(), apps: screenApps())
     }
 
     /// Правой нет, её четыре окна ждут на пунктирном экране.

@@ -140,14 +140,54 @@ public struct WindowGhost: Sendable, Equatable, Identifiable {
     public var fraction: CGRect
     public var state: State
     public var isPinned: Bool
+    /// Идентификатор пакета приложения окна: по нему окно берёт у системы значок. Только для значка: в журнал, в файлы и в
+    /// записи для слоёв он не попадает (имён приложений и заголовков окон там по-прежнему нет).
+    public var bundleID: String?
 
-    public init(id: String, slot: SlotID, fraction: CGRect, state: State, isPinned: Bool = false) {
+    public init(id: String, slot: SlotID, fraction: CGRect, state: State, isPinned: Bool = false, bundleID: String? = nil) {
         self.id = id
         self.slot = slot
         self.fraction = fraction
         self.state = state
         self.isPinned = isPinned
+        self.bundleID = bundleID
     }
+}
+
+/// Приложение на экране: идентификатор пакета (по нему берётся значок) и сколько у него окон здесь. Идентификатор нужен только
+/// для значка: в журнал и в файлы он не попадает.
+public struct AppOnScreen: Sendable, Equatable, Hashable, Identifiable {
+    public var bundleID: String
+    public var windows: Int
+
+    public var id: String { bundleID }
+
+    public init(bundleID: String, windows: Int = 1) {
+        self.bundleID = bundleID
+        self.windows = windows
+    }
+}
+
+/// Какие приложения держат окна на экране: на нынешнем столе и на других столах ЭТОГО ЖЕ экрана (у каждого экрана macOS
+/// свои рабочие столы). Номер стола без закрытых вызовов системы узнать нельзя — известно лишь «на другом столе».
+public struct ScreenApps: Sendable, Equatable, Identifiable {
+    public var slot: SlotID
+    /// На виду сейчас: окна нынешнего стола этого экрана (по последнему опросу), приложения по убыванию числа окон.
+    public var here: [AppOnScreen]
+    /// На других столах этого экрана (по оконному серверу: окно не на экране, не свёрнуто и не скрыто).
+    public var otherDesktops: [AppOnScreen]
+
+    public var id: SlotID { slot }
+
+    public init(slot: SlotID, here: [AppOnScreen] = [], otherDesktops: [AppOnScreen] = []) {
+        self.slot = slot
+        self.here = here
+        self.otherDesktops = otherDesktops
+    }
+
+    public var isEmpty: Bool { here.isEmpty && otherDesktops.isEmpty }
+    public var hereWindows: Int { here.reduce(0) { $0 + $1.windows } }
+    public var otherDesktopsWindows: Int { otherDesktops.reduce(0) { $0 + $1.windows } }
 }
 
 /// Новое сохранённое положение окна, которое владелец выбрал перетаскиванием призрака.
@@ -165,10 +205,17 @@ public struct GhostPlacement: Sendable, Equatable {
 public struct MonitorsCanvasModel: Sendable, Equatable {
     public var monitors: [CanvasMonitor]
     public var ghosts: [WindowGhost]
+    /// Приложения по экранам (карточка экрана и значки): на нынешнем столе и на других столах.
+    public var apps: [ScreenApps]
 
-    public init(monitors: [CanvasMonitor] = [], ghosts: [WindowGhost] = []) {
+    public init(monitors: [CanvasMonitor] = [], ghosts: [WindowGhost] = [], apps: [ScreenApps] = []) {
         self.monitors = monitors
         self.ghosts = ghosts
+        self.apps = apps
+    }
+
+    public func apps(for slot: SlotID) -> ScreenApps? {
+        apps.first { $0.slot == slot }
     }
 
     public static let empty = MonitorsCanvasModel()

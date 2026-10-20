@@ -172,6 +172,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
 
     private struct Config {
         var ghosts: [WindowGhost]
+        var apps: [ScreenApps] = MonitorFixtures.screenApps()
         var info: [WindowProfileInfo]
         var saveResult: ActionResult = .done(count: 9)
         var undoResult: ActionResult = .done(count: 9)
@@ -200,6 +201,11 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     public var ghostList: [WindowGhost] {
         get { config.withLock { $0.ghosts } }
         set { config.withLock { $0.ghosts = newValue } }
+    }
+
+    public var appsList: [ScreenApps] {
+        get { config.withLock { $0.apps } }
+        set { config.withLock { $0.apps = newValue } }
     }
 
     public var infoList: [WindowProfileInfo] {
@@ -244,6 +250,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     // WindowControlling
     public func stateUpdates() -> AsyncStream<WindowLayerState> { broadcast.stream() }
     public func ghosts() async -> [WindowGhost] { ghostList }
+    public func screenApps() async -> [ScreenApps] { appsList }
     public func profileInfo() async -> [WindowProfileInfo] { infoList }
 
     public func saveWindows(pinned: Bool) async -> ActionResult {

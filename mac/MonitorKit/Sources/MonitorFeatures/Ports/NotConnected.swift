@@ -40,6 +40,7 @@ public struct NotConnectedWindows: WindowControlling {
     }
 
     public func ghosts() async -> [WindowGhost] { [] }
+    public func screenApps() async -> [ScreenApps] { [] }
     public func saveWindows(pinned: Bool) async -> ActionResult { .failed(NotConnected.reason) }
     public func restoreNow(dryRun: Bool) async -> WindowRestoreReport { WindowRestoreReport(dryRun: dryRun, planned: 0, moved: 0) }
     public func undo() async -> ActionResult { .failed(NotConnected.reason) }

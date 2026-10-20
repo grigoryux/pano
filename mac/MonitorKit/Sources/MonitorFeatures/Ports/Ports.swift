@@ -57,6 +57,9 @@ public protocol WindowControlling: Sendable {
     /// Призраки окон профиля текущего набора по слотам (в долях экрана).
     func ghosts() async -> [WindowGhost]
 
+    /// Какие приложения держат окна на каждом экране: на нынешнем столе и на других столах (по последнему опросу, без нового).
+    func screenApps() async -> [ScreenApps]
+
     /// «Сохранить окна для этого набора». `pinned` — закрепить (по кнопке владельца); без него — обновить «последний хороший».
     func saveWindows(pinned: Bool) async -> ActionResult
 

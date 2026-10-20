@@ -128,6 +128,9 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         await backend.ghosts().map(WindowMapping.ghost)
     }
 
+    /// Приложения по экранам. Пока слой окон их не отдаёт — пусто (настоящее появится вместе с чтением столов).
+    public func screenApps() async -> [ScreenApps] { [] }
+
     public func profileInfo() async -> [WindowProfileInfo] {
         guard let windowsFile else { return [] }
         return WindowMapping.profileInfos(WindowsStore(url: windowsFile).load().document)

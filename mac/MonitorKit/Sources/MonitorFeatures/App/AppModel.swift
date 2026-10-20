@@ -300,9 +300,10 @@ public final class AppModel {
     func reloadCanvas() async {
         async let monitors = displays.currentMonitors()
         async let ghosts = windows.ghosts()
-        let (shown, ghostList) = await (monitors, ghosts)
+        async let apps = windows.screenApps()
+        let (shown, ghostList, appList) = await (monitors, ghosts, apps)
         guard !Task.isCancelled else { return }
-        canvas = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList)
+        canvas = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, apps: appList)
         dropStalePreview()
         applyDimming()
     }
