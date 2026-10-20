@@ -21,7 +21,8 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     let store: LayoutStore
     let sink: any EventSink
     let clock: C
-    let config: StabilizerConfig
+    /// Паузы и пороги. Меняются из настроек (`updateConfig`) и действуют со следующего ожидания.
+    private(set) var config: StabilizerConfig
     let wallTime: @Sendable () -> Date
     let startInstant: C.Instant
 
@@ -31,6 +32,9 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     private var stopped = false
     /// Идёт проверка записи: колбэки от неё самой не должны запускать сбор и применение.
     var checking = false
+    /// Кто ждёт итога «Применить сейчас» (`applyNowAndWait`) и таймеры их сроков.
+    private var applyWaiters: [UUID: CheckedContinuation<DisplayLayerStatus, Never>] = [:]
+    private var applyWaiterTimers: [UUID: Task<Void, Never>] = [:]
 
     /// Фазы для слоя окон: `.unstable` на первый же колбэк, `.verified` — раскладка подтверждена, `.degraded` — нет.
     public nonisolated let phases: AsyncStream<DisplayPhase>
@@ -66,8 +70,9 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
 
     /// Загружает раскладки и оценивает нынешний набор экранов (как будто пришёл колбэк).
     public func start() async {
-        await store.load()
-        state.document = await store.document
+        // Файл мог быть прочитан раньше (настройка, пришедшая от окна до запуска): второе чтение потеряло бы след
+        // повреждённого файла, который первое уже отложило в сторону.
+        state.document = await store.current()
         state.autoApply = state.document.autoApply
         handle(.started)
     }
@@ -92,13 +97,51 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
 
     /// Раскладки изменились (владелец сохранил профиль): перечитать.
     public func reloadDocument() async {
-        state.document = await store.document
-        handle(.documentChanged(state.document))
+        let document = await store.current()
+        // Пока идёт проверка записи (или координатор остановлен), события не обрабатываются: документ запоминаем, оценка — потом.
+        guard !stopped, !checking else {
+            state.document = document
+            return
+        }
+        // Прежний документ остаётся в состоянии до обработки события: по нему стабилизатор видит, изменился ли подбор профиля.
+        handle(.documentChanged(document))
     }
 
     public func setAutoApply(_ enabled: Bool) async throws {
         try await store.setAutoApply(enabled)
         handle(.autoApplyChanged(enabled))
+    }
+
+    /// «Применить сейчас» с ожиданием итога: возвращается, когда цикл дошёл до конца (применено, уже верно, нет профиля, набор
+    /// неполный, отказ, сон) или вышел срок. Просьба и ожидание — один шаг актора: итог чужого цикла, закончившегося до просьбы,
+    /// не подменит ответ.
+    public func applyNowAndWait(timeout: Duration = .seconds(90)) async -> DisplayLayerStatus {
+        guard !stopped else { return .failed(.precondition("координатор остановлен")) }
+        guard !checking else { return .failed(.precondition("идёт проверка записи")) }
+        let id = UUID()
+        return await withCheckedContinuation { (continuation: CheckedContinuation<DisplayLayerStatus, Never>) in
+            applyWaiters[id] = continuation
+            let clock = self.clock
+            applyWaiterTimers[id] = Task { [weak self] in
+                do { try await clock.sleep(for: timeout) } catch { return }
+                await self?.resolveApplyWaiter(id, with: .failed(.mismatch("не дождалась ответа")))
+            }
+            handle(.applyNowRequested)
+        }
+    }
+
+    private func resolveApplyWaiter(_ id: UUID, with status: DisplayLayerStatus) {
+        applyWaiterTimers.removeValue(forKey: id)?.cancel()
+        applyWaiters.removeValue(forKey: id)?.resume(returning: status)
+    }
+
+    private func resolveApplyWaiters(with status: DisplayLayerStatus) {
+        for id in Array(applyWaiters.keys) { resolveApplyWaiter(id, with: status) }
+    }
+
+    /// Владелец поправил паузы в настройках. Идущее ожидание не перезапускается: новые значения берёт следующее.
+    public func updateConfig(_ change: @Sendable (inout StabilizerConfig) -> Void) {
+        change(&config)
     }
 
     /// «Применить сейчас» (даже при выключенном автоприменении): перечитать набор и применить подходящий профиль.
@@ -108,6 +151,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
 
     public func stop() {
         stopped = true
+        resolveApplyWaiters(with: .failed(.precondition("координатор остановлен")))
         for task in timers.values { task.cancel() }
         timers.removeAll()
         phaseContinuation.finish()
@@ -163,6 +207,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
             phaseContinuation.yield(phase)
         case .status(let status):
             statusContinuation.yield(status)
+            if status.endsCycle { resolveApplyWaiters(with: status) }
         case .log(let event):
             sink.record(event)
         }

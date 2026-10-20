@@ -37,6 +37,13 @@ public struct WriteCheckReport: Sendable, Equatable {
     /// После записи у какого-то экрана сменился номер в системе (панель DisplayLink пересоздана).
     public var runtimeIDsChanged: Bool
     public var elapsedMs: Int
+
+    public init(kind: WriteCheckKind, outcome: Outcome, runtimeIDsChanged: Bool, elapsedMs: Int) {
+        self.kind = kind
+        self.outcome = outcome
+        self.runtimeIDsChanged = runtimeIDsChanged
+        self.elapsedMs = elapsedMs
+    }
 }
 
 public enum WriteCheckPlanner {
@@ -133,7 +140,7 @@ extension DisplayCoordinator {
         }
 
         let before = await probe.snapshot()
-        let document = await store.document
+        let document = await store.current()
         let forward: ApplyPlan
         switch WriteCheckPlanner.plan(kind: kind, snapshot: before, assignments: document.assignments, overrides: document.overrides) {
         case .failure(let failure):

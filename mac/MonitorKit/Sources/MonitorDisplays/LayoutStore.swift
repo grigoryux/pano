@@ -33,6 +33,9 @@ public actor LayoutStore {
 
     public private(set) var document = LayoutDocument()
     public private(set) var loadState: LoadState = .fresh
+    /// Файл уже прочитан. Пока нет, `document` — пустой лист, и ЗАПИСЫВАТЬ его нельзя: настройка, пришедшая раньше первого
+    /// чтения (окно шлёт её при запуске), затёрла бы сохранённые раскладки пустым документом.
+    private var isLoaded = false
 
     public init(url: URL, sink: any EventSink = NullEventSink(), now: @escaping @Sendable () -> Date = { Date() }) {
         self.url = url
@@ -52,9 +55,20 @@ public actor LayoutStore {
         return try? JSONStore<LayoutDocument>.makeDecoder().decode(LayoutDocument.self, from: data)
     }
 
+    /// Документ, прочитанный с диска (при первом обращении читает сам). Для тех, кто спрашивает хранилище до `load()`.
+    public func current() -> LayoutDocument {
+        ensureLoaded()
+        return document
+    }
+
+    private func ensureLoaded() {
+        if !isLoaded { load() }
+    }
+
     /// Читает файл. Можно вызывать повторно: состояние перечитывается заново.
     @discardableResult
     public func load() -> LoadState {
+        isLoaded = true
         if let data = try? Data(contentsOf: url),
            let header = try? JSONDecoder().decode(Header.self, from: data),
            header.schemaVersion > LayoutDocument.currentSchema {
@@ -178,6 +192,7 @@ public actor LayoutStore {
 
     public func setAutoApply(_ enabled: Bool) throws {
         try ensureWritable()
+        guard document.autoApply != enabled else { return }
         var updated = document
         updated.autoApply = enabled
         try persist(updated)
@@ -196,6 +211,7 @@ public actor LayoutStore {
     // MARK: - Внутреннее
 
     private func ensureWritable() throws {
+        ensureLoaded()
         if document.isReadOnly { throw StoreError.readOnly }
     }
 

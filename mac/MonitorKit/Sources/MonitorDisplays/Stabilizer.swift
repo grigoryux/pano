@@ -60,6 +60,16 @@ public enum DisplayLayerStatus: Sendable, Equatable {
     case suspended
 }
 
+extension DisplayLayerStatus {
+    /// Цикл сбора и применения дошёл до конца: дальше слой ждёт новых событий. Промежуточные состояния («ждём», «применяю») — нет.
+    public var endsCycle: Bool {
+        switch self {
+        case .applied, .alreadyCorrect, .shadow, .noProfile, .partial, .failed, .suspended: true
+        case .idle, .assembling, .settling, .applying: false
+        }
+    }
+}
+
 public enum StabilizerTimer: Sendable, Hashable {
     case poll
     case verify
@@ -106,6 +116,8 @@ public struct StabilizerState: Sendable, Equatable {
     public var phase: Phase = .idle
     public var document = LayoutDocument()
     public var autoApply = false
+    /// Владелец нажал «Применить сейчас»: этот цикл (с повторами) применяет даже при выключенном автоприменении. Снимается
+    /// в конце цикла — подтверждением или отказом; забытый флаг заставил бы потом применять сам, в обход режима тени.
     public var forceApply = false
     public var snapshot: DisplaySnapshot?
     public var epoch = 0
@@ -161,9 +173,22 @@ public enum Stabilizer {
         case .autoApplyChanged(let on):
             context.state.autoApply = on
         case .documentChanged(let document):
+            let before = context.state.document
             context.state.document = document
             context.state.autoApply = document.autoApply
-            if context.state.phase == .degraded { context.beginCollecting() }
+            switch context.state.phase {
+            case .degraded:
+                context.beginCollecting()
+            case .watching, .idle:
+                // Раскладку для набора сохранили, обновили или удалили: если подбор профиля изменился, оцениваем нынешний набор
+                // заново, не дожидаясь нового колбэка (иначе после удаления окно так и говорило бы «всё на месте»). Набор не менялся —
+                // снимок свежий, ждать тишины незачем.
+                if let snapshot = context.state.snapshot, Self.matchKey(snapshot, before) != Self.matchKey(snapshot, document) {
+                    context.reevaluate(snapshot)
+                }
+            default:
+                break
+            }
         case .applyNowRequested:
             context.state.forceApply = true
             if context.state.phase != .applying && context.state.phase != .verifying {
@@ -173,6 +198,25 @@ public enum Stabilizer {
         }
         state = context.state
         return context.effects
+    }
+
+    /// Что подбор профиля говорит о наборе: какой профиль, с какими положениями, чего не хватает. Время сохранения не входит:
+    /// повторное сохранение той же раскладки подбор не меняет.
+    struct MatchKey: Equatable {
+        var kind: Int
+        var fingerprint: String
+        var layouts: [SlotLayout]
+        var missing: [DisplayKey]
+    }
+
+    static func matchKey(_ snapshot: DisplaySnapshot, _ document: LayoutDocument) -> MatchKey {
+        switch ProfileMatcher.match(snapshot: snapshot, document: document) {
+        case .complete(let profile):
+            MatchKey(kind: 1, fingerprint: profile.fingerprint, layouts: profile.layouts.sorted { $0.slot < $1.slot }, missing: [])
+        case .partial(let partial):
+            MatchKey(kind: 2, fingerprint: partial.profile.fingerprint, layouts: partial.profile.layouts.sorted { $0.slot < $1.slot }, missing: partial.missing)
+        case .unknown: MatchKey(kind: 0, fingerprint: "", layouts: [], missing: [])
+        }
     }
 
     /// Рабочая область одного шага: копия состояния и накопленные действия.
@@ -315,8 +359,24 @@ public enum Stabilizer {
             }
         }
 
+        /// Оценка набора по уже снятому снимку, без ожидания тишины (после изменения раскладок): подходящий профиль —
+        /// сверяем и при нужде применяем; нет такого — «нет раскладки» или «набор неполный».
+        mutating func reevaluate(_ snapshot: DisplaySnapshot) {
+            let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: state.document)
+            let have = snapshot.active.count
+            if let complete = candidates.complete {
+                evaluate(complete, snapshot: snapshot)
+            } else if let partial = candidates.partial {
+                degrade("partial", status: .partial(have: have, want: partial.profile.layouts.count),
+                        fields: ["have": .int(have), "want": .int(partial.profile.layouts.count)])
+            } else {
+                degrade("unknown_set", status: .noProfile, fields: ["active": .int(have)])
+            }
+        }
+
         mutating func degrade(_ reason: String, status: DisplayLayerStatus, fields: [String: LogValue] = [:]) {
             state.phase = .degraded
+            state.forceApply = false
             // Набор не сменился с последнего чтения; следим за ним (сам, без колбэков) медленнее.
             effects += [.cancel(.verify), .cancel(.watchEnd), .schedule(.poll, after: config.degradedPollInterval), .publish(.degraded(reason: reason))]
             state.unstablePublished = true
@@ -352,7 +412,6 @@ public enum Stabilizer {
                 finishVerified(snapshot: snapshot, status: .shadow(wouldChange: diff.entries.count), changed: diff.entries.count, kind: "shadow")
                 return
             }
-            state.forceApply = false
             let current = now
             let window = config.applyRateWindow
             state.applyTimes.removeAll { current - $0 > window }
@@ -442,6 +501,7 @@ public enum Stabilizer {
         mutating func finishVerified(snapshot: DisplaySnapshot, status: DisplayLayerStatus, changed: Int, kind: String) {
             state.epoch += 1
             state.phase = .watching
+            state.forceApply = false
             state.lastVerifiedAt = now
             state.unstablePublished = false
             state.wakeDriven = false

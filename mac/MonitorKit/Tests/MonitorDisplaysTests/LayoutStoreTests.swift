@@ -135,7 +135,7 @@ struct LayoutStoreTests {
         let store = makeStore(dir)
         await store.load()
         let first = try await store.saveCurrent(name: "Дом", snapshot: Fixture.good())
-        try await store.setAutoApply(false)  // вторая запись: прежнее содержимое уходит в .bak
+        try await store.setAutoApply(true)  // вторая запись (значение меняется): прежнее содержимое уходит в .bak
         try Data("мусор".utf8).write(to: dir.file("layouts.json"))
         let reopened = makeStore(dir)
         #expect(await reopened.load() == .recoveredFromBackup)
@@ -182,5 +182,66 @@ struct LayoutStoreTests {
         let reopened = makeStore(dir)
         await reopened.load()
         #expect(await reopened.document.overrides == [DisplayOverride(slot: "левая", key: key, unit: 2)])
+    }
+
+    @Test("Настройка раньше первого чтения файла не затирает сохранённые раскладки пустым документом")
+    func settingBeforeLoadKeepsProfiles() async throws {
+        let dir = TempDirectory()
+        let first = makeStore(dir)
+        await first.load()
+        let saved = try await first.saveCurrent(name: "Дом", snapshot: Fixture.good())
+        // Новый запуск: окно успело прислать «автовосстановление», пока слой экранов ещё не читал файл.
+        let second = makeStore(dir)
+        try await second.setAutoApply(true)
+        let live = await second.current()
+        #expect(live.profiles == [saved] && live.autoApply)
+        let reopened = makeStore(dir)
+        await reopened.load()
+        let onDisk = await reopened.document
+        #expect(onDisk.profiles == [saved], "профиль на месте")
+        #expect(onDisk.assignments.count == 4, "реестр мест на месте")
+        #expect(onDisk.autoApply)
+    }
+
+    @Test("Сохранение раньше первого чтения тоже не теряет прежние профили")
+    func savingBeforeLoadKeepsProfiles() async throws {
+        let dir = TempDirectory()
+        let first = makeStore(dir)
+        await first.load()
+        try await first.saveCurrent(name: "Дом", snapshot: Fixture.good())
+        let second = makeStore(dir)
+        let laptopAndLeft = DisplaySnapshot(capturedAt: Date(), displays: [Fixture.builtin(), Fixture.left()], mainID: 1)
+        try await second.saveCurrent(name: "Поездка", snapshot: laptopAndLeft)
+        #expect(await second.document.profiles.map(\.name).sorted() == ["Дом", "Поездка"])
+    }
+
+    @Test("То же значение автоприменения файл не переписывает и в журнал не пишется")
+    func sameAutoApplyIsNotWritten() async throws {
+        let dir = TempDirectory()
+        let log = MemoryEventLog()
+        let store = makeStore(dir, sink: log)
+        try await store.setAutoApply(false)
+        #expect(!log.kinds().contains("layout.auto_apply"))
+        #expect(!FileManager.default.fileExists(atPath: dir.file("layouts.json").path), "значение не менялось — файл не создан")
+        try await store.setAutoApply(true)
+        #expect(log.kinds().contains("layout.auto_apply"))
+        #expect(FileManager.default.fileExists(atPath: dir.file("layouts.json").path))
+    }
+
+    @Test("Повреждённый файл, прочитанный раньше запуска слоя, остаётся отмеченным повреждённым")
+    func corruptStateSurvivesEarlyRead() async throws {
+        let dir = TempDirectory()
+        try Data("{не json".utf8).write(to: dir.file("layouts.json"))
+        let store = makeStore(dir)
+        try await store.setAutoApply(true)  // первое чтение случилось здесь: файл отложен в сторону
+        guard case .corruptMovedAside = await store.loadState else {
+            Issue.record("ожидалось .corruptMovedAside, а вышло \(await store.loadState)")
+            return
+        }
+        _ = await store.current()
+        guard case .corruptMovedAside = await store.loadState else {
+            Issue.record("второе обращение не должно перечитывать файл и терять след повреждения")
+            return
+        }
     }
 }
