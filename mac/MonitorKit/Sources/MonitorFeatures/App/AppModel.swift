@@ -36,6 +36,8 @@ public final class AppModel {
     @ObservationIgnored public var quitHandler: @MainActor () -> Void = {}
     /// Часовой пояс для «сегодня в 15:30» (в тестах и на листах задан явно).
     @ObservationIgnored public var timeZone: TimeZone = .current
+    /// «0.1.0 (12)» — версия работающей программы; ставит оболочка. Нет — строка в настройках не показывается.
+    @ObservationIgnored public var versionText: String?
 
     // MARK: Состояние
     public internal(set) var displayState = DisplayLayerState(status: .idle, hasProfile: false, setIsComplete: false)
@@ -134,6 +136,16 @@ public final class AppModel {
 
     public var menuSpec: MenuSpec {
         MenuSpec.make(status: status, presentation: presentation, context: actionContext)
+    }
+
+    /// Почему кнопки группы «Экраны» не нажимаются (нет — всё доступно).
+    public var layoutHint: String? {
+        ActionHints.displays(status: status, context: actionContext)
+    }
+
+    /// То же для группы «Окна».
+    public var windowsHint: String? {
+        ActionHints.windows(status: status, context: actionContext)
     }
 
     /// Чек-лист прав для панели «Права».

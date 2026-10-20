@@ -17,8 +17,8 @@ public enum StatusTone: Sendable, Equatable {
 }
 
 /// Значок в строке меню: основной значок и необязательная пометка справа («3/4», галочка).
-public struct MenuBarGlyph: Sendable, Equatable {
-    public enum Badge: Sendable, Equatable {
+public struct MenuBarGlyph: Sendable, Hashable {
+    public enum Badge: Sendable, Hashable {
         /// Короткий текст: «3/4».
         case text(String)
         /// SF Symbol: галочка, пауза, плюс.

@@ -12,6 +12,10 @@ public enum Motion {
     public static let number = Animation.snappy(duration: 0.45)
     /// Наведение.
     public static let hover = Animation.easeOut(duration: 0.18)
+    /// Нажатие кнопки: короткий отклик.
+    public static let press = Animation.easeOut(duration: 0.12)
+    /// Переключатель и посадка перетаскиваемого окна: упругая пружина без раскачки.
+    public static let spring = Animation.spring(response: 0.32, dampingFraction: 0.82)
 }
 
 public extension EnvironmentValues {

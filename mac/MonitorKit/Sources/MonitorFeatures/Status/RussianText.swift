@@ -72,6 +72,30 @@ public enum RussianText {
         return formatter.string(from: date)
     }
 
+    /// «14:32:07» в заданном часовом поясе (журнал).
+    public static func clockWithSeconds(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter.string(from: date)
+    }
+
+    /// Название дня для разделителя журнала: «Сегодня», «Вчера», «19.10».
+    public static func dayName(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        if calendar.isDate(date, inSameDayAs: now) { return "Сегодня" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "Вчера"
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "dd.MM"
+        return formatter.string(from: date)
+    }
+
     /// «сегодня в 14:32», «вчера в 09:10», «19.10 в 15:30».
     public static func dayAndClock(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
         var calendar = Calendar(identifier: .gregorian)

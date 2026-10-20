@@ -128,11 +128,28 @@ extension AppModel {
     /// Владелец отпустил призрак окна на холсте: новое положение запоминается в профиле. Пока служба отвечает,
     /// призрак стоит на новом месте; отказала — возвращается и объясняет.
     public func moveGhost(_ id: String, to placement: GhostPlacement) async {
-        guard let index = canvas.ghosts.firstIndex(where: { $0.id == id }) else { return }
         let before = canvas
+        guard placeGhost(id, at: placement) else { return }
+        await commitGhostMove(id, placement, rollbackTo: before)
+    }
+
+    /// То же из обработчика жеста: призрак встаёт на место сразу (без мигания), служба отвечает следом.
+    public func dropGhost(_ id: String, at placement: GhostPlacement) {
+        let before = canvas
+        guard placeGhost(id, at: placement) else { return }
+        spawn { await $0.commitGhostMove(id, placement, rollbackTo: before) }
+    }
+
+    /// Ставит призрак на новое место на холсте; `false` — такого призрака нет.
+    private func placeGhost(_ id: String, at placement: GhostPlacement) -> Bool {
+        guard let index = canvas.ghosts.firstIndex(where: { $0.id == id }) else { return false }
         canvas.ghosts[index].slot = placement.slot
         canvas.ghosts[index].fraction = placement.fraction
         canvas.ghosts[index].state = .willMove
+        return true
+    }
+
+    private func commitGhostMove(_ id: String, _ placement: GhostPlacement, rollbackTo before: MonitorsCanvasModel) async {
         let result = await windows.moveGhost(id, to: placement)
         if result.isSuccess {
             await reloadCanvas()
@@ -140,11 +157,6 @@ extension AppModel {
             canvas = before
             show((ActionMessages.text(for: result, subject: .windows).text, .bad))
         }
-    }
-
-    /// То же из обработчика жеста: сразу возвращается.
-    public func dropGhost(_ id: String, at placement: GhostPlacement) {
-        spawn { await $0.moveGhost(id, to: placement) }
     }
 
     // MARK: Профили

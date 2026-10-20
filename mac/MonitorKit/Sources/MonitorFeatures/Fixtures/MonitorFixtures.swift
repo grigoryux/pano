@@ -155,6 +155,33 @@ public enum MonitorFixtures {
         ]
     }
 
+    // MARK: Журнал
+
+    /// Кусок журнала в духе замеров 19.10: пробуждение после гибернации, экраны собираются по очереди, пробный прогон,
+    /// применение, окна, одна неудача. Времена — до `referenceNow`.
+    public static func journalEvents() -> [LogEvent] {
+        func event(_ minutes: Double, _ kind: String, _ fields: [String: LogValue] = [:]) -> LogEvent {
+            LogEvent(kind, fields, at: referenceNow.addingTimeInterval(-minutes * 60))
+        }
+        return [
+            event(79, "power.wake", ["reason": "hibernate"]),
+            event(79, "screens.wake"),
+            event(78.9, "display.reconfig", ["count": 1, "flags": "add"]),
+            event(78.8, "display.reconfig", ["count": 3, "flags": "add"]),
+            event(78.7, "display.set", ["count": 2, "complete": false]),
+            event(78.6, "coordinator.assembling", ["have": 2, "want": 4]),
+            event(78.4, "display.set", ["count": 4, "complete": true]),
+            event(78.2, "coordinator.settling"),
+            event(78.1, "window.dryrun", ["planned": 9]),
+            event(30, "apply.plan", ["moved": 2]),
+            event(29.9, "apply.done", ["ok": true, "ms": 840]),
+            event(29.5, "window.restore", ["placed": 7, "total": 9]),
+            event(12, "apply.retry", ["reason": "macOS вернула своё"]),
+            event(11.9, "apply.failed", ["ok": false, "reason": "правая панель пересоздана"]),
+            event(2, "window.capture", ["windows": 9, "pinned": true]),
+        ]
+    }
+
     // MARK: Разница раскладки
 
     /// Левая и средняя поменялись местами (так macOS их и ставит после пробуждения): что вернёт «Применить сейчас».

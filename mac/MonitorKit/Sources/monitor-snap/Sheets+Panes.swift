@@ -1,0 +1,151 @@
+import Foundation
+import MonitorCore
+import MonitorDesign
+import MonitorFeatures
+import SwiftUI
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Листы панелей: четыре состояния чек-листа прав, четыре состояния холста, список профилей, журнал, настройки.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+// MARK: - Права
+
+@MainActor
+func permissionSheets() -> [Sheet] {
+    let states: [(String, PermissionState, Bool)] = [
+        ("1 · не проверено", .unknown, false),
+        ("2 · выдано", .granted, false),
+        ("3 · не выдано", .notGranted, false),
+        ("4 · выдано прежней сборке", .grantedToEarlierBuild, false),
+    ]
+    return [
+        Sheet(
+            name: "permissions", width: 1260,
+            view: AnyView(
+                SheetFrame(title: "Права · четыре состояния чек-листа", subtitle: "Системный запрос показывает только кнопка «Выдать доступ…»") {
+                    VStack(alignment: .leading, spacing: 30) {
+                        ForEach(chunked(states, by: 2), id: \.first?.0) { pair in
+                            HStack(alignment: .top, spacing: 30) {
+                                ForEach(pair, id: \.0) { item in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        CellLabel(text: item.0)
+                                        PanelMock(width: 580) {
+                                            PaneView(pane: .permissions, model: AppModel.showcase {
+                                                $0.permission = item.1
+                                                $0.isProbingPermission = item.2
+                                            })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        ),
+    ]
+}
+
+// MARK: - Холст
+
+@MainActor
+func canvasSheets() -> [Sheet] {
+    let now = MonitorFixtures.referenceNow
+    let states: [(String, MonitorsCanvasModel)] = [
+        ("1 · полный набор", MonitorFixtures.completeSet),
+        ("2 · одного экрана нет — пунктиром", MonitorFixtures.missingRight),
+        ("3 · панель DisplayLink опаздывает: ждём 7 с", MonitorFixtures.lateRight(waitingFor: 7)),
+        ("4 · призраки окон: на месте, вернутся сюда, ждут", MonitorFixtures.withWindows),
+    ]
+    return [
+        Sheet(
+            name: "canvas-states", width: 1300,
+            view: AnyView(
+                SheetFrame(title: "Холст мониторов · четыре состояния", subtitle: "Общие координаты: встроенный (0, 0) 2056×1329; средняя (0, −1280); левая (−2048, −1280); правая (2056, −1421) 2560×1600") {
+                    VStack(alignment: .leading, spacing: 30) {
+                        ForEach(chunked(states, by: 2), id: \.first?.0) { pair in
+                            HStack(alignment: .top, spacing: 30) {
+                                ForEach(pair, id: \.0) { item in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        CellLabel(text: item.0)
+                                        CanvasCard(canvas: item.1, now: now)
+                                            .frame(width: 600)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        ),
+        Sheet(
+            name: "canvas-missing-with-windows", width: 700,
+            view: AnyView(
+                SheetFrame(title: "Холст · правой нет, её четыре окна ждут на пунктире", subtitle: "Окна вернутся, когда экран появится") {
+                    CanvasCard(canvas: MonitorFixtures.missingRightWithWindows, now: now)
+                        .frame(width: 640)
+                }
+            )
+        ),
+    ]
+}
+
+// MARK: - Профили, журнал, настройки
+
+@MainActor
+func paneSheets() -> [Sheet] {
+    let journal = MonitorFixtures.journalEvents()
+    return permissionSheets() + canvasSheets() + [
+        Sheet(
+            name: "profiles", width: 1340,
+            view: AnyView(
+                SheetFrame(title: "Профили", subtitle: "Слева — список; справа — удаление просит подтверждения прямо в строке; ниже — пустой список") {
+                    HStack(alignment: .top, spacing: 30) {
+                        PanelMock(width: 640) { PaneView(pane: .profiles, model: AppModel.showcase { _ in }) }
+                        VStack(spacing: 30) {
+                            PanelMock(width: 640) {
+                                PaneView(pane: .profiles, model: AppModel.showcase { $0.pendingDeletion = "2be8d5a90c11" })
+                            }
+                            PanelMock(width: 640) {
+                                PaneView(pane: .profiles, model: AppModel.showcase { $0.profiles = [] })
+                            }
+                        }
+                    }
+                }
+            )
+        ),
+        Sheet(
+            name: "journal", width: 1340,
+            view: AnyView(
+                SheetFrame(title: "Журнал", subtitle: "Слева — события одного пробуждения; справа — пока пуст") {
+                    HStack(alignment: .top, spacing: 30) {
+                        PanelMock(width: 640) { PaneView(pane: .journal, model: AppModel.showcase { $0.journal = journal }) }
+                        PanelMock(width: 640) { PaneView(pane: .journal, model: AppModel.showcase { _ in }) }
+                    }
+                }
+            )
+        ),
+        Sheet(
+            name: "settings", width: 1340,
+            view: AnyView(
+                SheetFrame(title: "Настройки", subtitle: "Слева — как сейчас; справа — автовосстановление выключено, вход при загрузке не включился, паузы изменены") {
+                    HStack(alignment: .top, spacing: 30) {
+                        PanelMock(width: 640) {
+                            PaneView(pane: .settings, model: AppModel.showcase { $0.pane = .settings })
+                        }
+                        PanelMock(width: 640) {
+                            PaneView(pane: .settings, model: AppModel.showcase {
+                                $0.pane = .settings
+                                $0.settings = AppSettingsValues(
+                                    autoRestore: false,
+                                    tuning: RestoreTuning(settleSeconds: 5, settleAfterWakeSeconds: 10, unknownSetSeconds: 10, partialSetSeconds: 90)
+                                )
+                                $0.login = LoginItemState(enabled: false, problem: "Осталось разрешить: Системные настройки → Основные → Объекты входа.")
+                            })
+                        }
+                    }
+                }
+            )
+        ),
+    ]
+}
