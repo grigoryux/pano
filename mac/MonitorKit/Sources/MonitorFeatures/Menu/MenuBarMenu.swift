@@ -38,6 +38,12 @@ public struct MenuBarMenu: View {
                 Label(title, systemImage: symbol)
             }
             .disabled(true)
+        case .lastAction(let title, let symbol, _):
+            // Что программа сделала последним: неактивная строка, читается, но не нажимается и ничего не открывает.
+            Button {} label: {
+                Label(title, systemImage: symbol)
+            }
+            .disabled(true)
         case .command(let command):
             commandButton(command)
         case .autoRestore(let isOn, let enabled):

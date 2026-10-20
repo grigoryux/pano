@@ -18,7 +18,7 @@ struct TextsTests {
     }
 
     func menu(_ status: RestoreStatus, _ context: ActionContext = ActionContext()) -> MenuSpec {
-        MenuSpec.make(status: status, presentation: present(status, autoRestore: context.autoRestore), context: context)
+        MenuSpec.make(status: status, presentation: present(status, autoRestore: context.autoRestore), context: context, timeZone: zone)
     }
 
     // MARK: Обещания

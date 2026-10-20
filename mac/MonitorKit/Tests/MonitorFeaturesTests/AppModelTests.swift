@@ -284,12 +284,12 @@ struct AppModelTests {
         await rig.model.run(.saveLayout)
         let first = rig.model.banner?.id
         #expect(first != nil)
-        await rig.waitForSleepers()
+        await rig.waitForSleepers(2)  // таймер сообщения (8 с) и таймер строки «Последнее действие» в меню (10 мин)
         await rig.time.advance(5)
         await rig.model.run(.saveLayout)
         let second = rig.model.banner?.id
         #expect(second != nil && second != first)
-        await rig.waitForSleepers()
+        await rig.waitForSleepers(2)
         await rig.time.advance(5)
         #expect(rig.model.banner?.id == second, "прошло 10 с от первого, но только 5 от второго — второе на месте")
         await rig.time.advance(4)

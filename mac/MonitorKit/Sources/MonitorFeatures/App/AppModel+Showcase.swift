@@ -27,6 +27,7 @@ extension AppModel {
         package var timeZone = MonitorFixtures.timeZone
         package var activity: Activity?
         package var banner: Banner?
+        package var lastAction: LastAction?
         package var preview: ChangePreview?
         package var pendingDeletion: String?
         package var pendingWriteCheck: WriteCheck?
@@ -107,6 +108,7 @@ extension AppModel {
         now = values.now
         activity = values.activity
         banner = values.banner
+        lastAction = values.lastAction
         preview = values.preview
         pendingDeletion = values.pendingDeletion
         pendingWriteCheck = values.pendingWriteCheck

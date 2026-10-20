@@ -63,6 +63,8 @@ public final class AppModel {
     /// Что выполняется по нажатию владельца; пока не `nil` — остальные действия не запускаются.
     public internal(set) var activity: Activity?
     public internal(set) var banner: Banner?
+    /// Что сделано последним и чем кончилось: меню показывает это строкой 10 минут (окна при этом может не быть).
+    public internal(set) var lastAction: LastAction?
     /// Результат «Показать, что изменится».
     public internal(set) var preview: ChangePreview?
     /// Профиль, удаление которого ждёт подтверждения владельца. Подтвердить можно не раньше чем через `confirmationDelay` после
@@ -92,6 +94,7 @@ public final class AppModel {
     @ObservationIgnored var journalWatch: Task<Void, Never>?
     @ObservationIgnored var installedWatch: Task<Void, Never>?
     @ObservationIgnored var bannerTask: Task<Void, Never>?
+    @ObservationIgnored var lastActionTask: Task<Void, Never>?
     @ObservationIgnored var reloadTask: Task<Void, Never>?
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
@@ -152,7 +155,8 @@ public final class AppModel {
             // Занятость — из состояний самих слоёв, а не из общего состояния: там отказы выше работы и прячут чужую занятость.
             displayBusy: displayState.status.isBusy,
             windowsBusy: windowState.status.isBusy,
-            savedLayoutWaitsForScreens: canvas.monitors.contains { $0.isGhost }
+            savedLayoutWaitsForScreens: canvas.monitors.contains { $0.isGhost },
+            lastAction: lastAction
         )
     }
 
@@ -162,7 +166,7 @@ public final class AppModel {
     }
 
     public var menuSpec: MenuSpec {
-        MenuSpec.make(status: status, presentation: presentation, context: actionContext)
+        MenuSpec.make(status: status, presentation: presentation, context: actionContext, timeZone: timeZone)
     }
 
     /// Почему кнопки группы «Экраны» не нажимаются (нет — всё доступно).
@@ -227,12 +231,15 @@ public final class AppModel {
         for task in streamTasks + Array(actionTasks.values) { task.cancel() }
         streamTasks = []
         actionTasks = [:]
-        for task in [tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, reloadTask, bootstrapTask, configPush] { task?.cancel() }
+        for task in [
+            tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
+        ] { task?.cancel() }
         tickerTask = nil
         permissionWatch = nil
         journalWatch = nil
         installedWatch = nil
         bannerTask = nil
+        lastActionTask = nil
         reloadTask = nil
         bootstrapTask = nil
         configPush = nil
@@ -444,7 +451,7 @@ public final class AppModel {
 
     // MARK: Баннер
 
-    /// Показывает итог действия на 8 секунд.
+    /// Показывает итог действия на 8 секунд и запоминает его для строки в меню.
     func show(_ message: (text: String, tone: StatusTone)) {
         bannerCounter += 1
         let banner = Banner(id: bannerCounter, text: message.text, tone: message.tone)
@@ -455,6 +462,21 @@ public final class AppModel {
             do { try await sleep(.seconds(8)) } catch { return }
             guard let self, !Task.isCancelled, self.banner?.id == banner.id else { return }
             self.banner = nil
+        }
+        remember(message, id: banner.id)
+    }
+
+    /// Запоминает итог как «последнее действие» на 10 минут: действие из меню при закрытом окне иначе не оставило бы следа.
+    /// Строка исчезает сама (таймер на часах модели), чтобы меню перестроилось, а не висело старым.
+    func remember(_ message: (text: String, tone: StatusTone), id: Int) {
+        let action = LastAction(id: id, text: message.text, tone: message.tone, at: time.now())
+        lastAction = action
+        lastActionTask?.cancel()
+        lastActionTask = Task { [weak self] in
+            guard let sleep = self?.time.sleep else { return }
+            do { try await sleep(.seconds(LastAction.lifetime)) } catch { return }
+            guard let self, !Task.isCancelled, self.lastAction?.id == action.id else { return }
+            self.lastAction = nil
         }
     }
 

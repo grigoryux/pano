@@ -13,8 +13,13 @@ public struct Banner: Sendable, Equatable, Identifiable {
     }
 
     /// Значок по смыслу.
-    public var symbol: String {
-        switch tone {
+    public var symbol: String { tone.noticeSymbol }
+}
+
+extension StatusTone {
+    /// Значок итога действия по смыслу цвета: сообщение в окне и строка «Последнее действие» в меню.
+    var noticeSymbol: String {
+        switch self {
         case .good: "checkmark.circle.fill"
         case .bad: "xmark.octagon.fill"
         case .attention: "exclamationmark.triangle.fill"

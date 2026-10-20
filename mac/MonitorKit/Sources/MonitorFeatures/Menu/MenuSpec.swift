@@ -34,6 +34,8 @@ public struct ActionContext: Sendable, Equatable {
     public var windowsBusy: Bool
     /// Сохранённая раскладка есть, но на большее число экранов, чем подключено: она ждёт недостающие экраны.
     public var savedLayoutWaitsForScreens: Bool
+    /// Что программа сделала последним (меню показывает неактивной строкой); `nil` — давно или ещё ничего.
+    public var lastAction: LastAction?
 
     public init(
         permission: PermissionState = .granted,
@@ -46,7 +48,8 @@ public struct ActionContext: Sendable, Equatable {
         updateVersion: String? = nil,
         displayBusy: Bool = false,
         windowsBusy: Bool = false,
-        savedLayoutWaitsForScreens: Bool = false
+        savedLayoutWaitsForScreens: Bool = false,
+        lastAction: LastAction? = nil
     ) {
         self.permission = permission
         self.autoRestore = autoRestore
@@ -59,6 +62,7 @@ public struct ActionContext: Sendable, Equatable {
         self.displayBusy = displayBusy
         self.windowsBusy = windowsBusy
         self.savedLayoutWaitsForScreens = savedLayoutWaitsForScreens
+        self.lastAction = lastAction
     }
 }
 
@@ -176,6 +180,8 @@ public struct MenuSpec: Equatable, Sendable {
     public enum Item: Equatable, Sendable, Identifiable {
         /// Строка состояния (неактивная): значок, заголовок, смысл цвета.
         case status(title: String, symbol: String, tone: StatusTone)
+        /// Что программа сделала последним (неактивная строка): «Последнее действие: Раскладка сохранена · 15:42».
+        case lastAction(title: String, symbol: String, tone: StatusTone)
         case command(MenuCommand)
         /// Переключатель «Автовосстановление».
         case autoRestore(isOn: Bool, enabled: Bool)
@@ -184,6 +190,7 @@ public struct MenuSpec: Equatable, Sendable {
         public var id: String {
             switch self {
             case .status: "status"
+            case .lastAction: "lastAction"
             case .command(let command): command.id
             case .autoRestore: "toggle.autoRestore"
             case .divider(let index): "divider.\(index)"
@@ -206,9 +213,14 @@ public struct MenuSpec: Equatable, Sendable {
         commands.first { $0.command == command }
     }
 
-    /// Описание меню для состояния. Порядок сверху вниз: строка состояния · раскладка экранов · окна · переключатель ·
-    /// «Перезапустить» (только если поверх открытой поставили новую сборку), «Открыть окно», «Выйти».
-    public static func make(status: RestoreStatus, presentation: StatusPresentation, context: ActionContext) -> MenuSpec {
+    /// Описание меню для состояния. Порядок сверху вниз: строка состояния · «Последнее действие» (10 минут после действия) ·
+    /// раскладка экранов · окна · переключатель · «Перезапустить» (только если поверх открытой поставили новую сборку),
+    /// «Открыть окно», «Выйти».
+    ///
+    /// - Parameter timeZone: пояс для времени в строке «Последнее действие» (в тестах и на листах задан явно).
+    public static func make(
+        status: RestoreStatus, presentation: StatusPresentation, context: ActionContext, timeZone: TimeZone = .current
+    ) -> MenuSpec {
         let available = ActionAvailability.make(status: status, context: context)
         var items: [Item] = []
         var dividers = 0
@@ -221,6 +233,9 @@ public struct MenuSpec: Equatable, Sendable {
         }
 
         items.append(.status(title: presentation.title, symbol: presentation.symbol, tone: presentation.tone))
+        if let last = context.lastAction {
+            items.append(.lastAction(title: last.menuTitle(timeZone: timeZone), symbol: last.symbol, tone: last.tone))
+        }
         divider()
         command(.saveLayout, SaveButtonTitles.layout, symbol: "square.and.arrow.down")
         command(.previewChanges, "Показать, что изменится", symbol: "eye")

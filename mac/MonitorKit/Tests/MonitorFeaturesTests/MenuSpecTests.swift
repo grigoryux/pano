@@ -34,6 +34,7 @@ struct MenuSpecTests {
         let kinds = menu.items.map { item -> String in
             switch item {
             case .status: "status"
+            case .lastAction: "lastAction"
             case .command: "command"
             case .autoRestore: "toggle"
             case .divider: "divider"

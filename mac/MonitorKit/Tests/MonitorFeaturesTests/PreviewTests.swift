@@ -101,6 +101,7 @@ struct PreviewTextTests {
         await rig.model.run(.applyWindows)
         #expect(rig.model.banner?.text == "Сдвигать нечего, но 3 окна не нашла: приложение не запущено (2), другой стол (1)")
         #expect(rig.model.banner?.tone == .attention)
+        #expect(rig.model.lastAction?.text == rig.model.banner?.text, "и в меню то же")
         rig.model.stop()
     }
 }

@@ -32,6 +32,8 @@ public struct MenuMock: View {
         switch item {
         case .status(let title, let symbol, _):
             row(symbol: symbol, title: title, enabled: false, shortcut: nil)
+        case .lastAction(let title, let symbol, _):
+            row(symbol: symbol, title: title, enabled: false, shortcut: nil)
         case .command(let command):
             row(symbol: command.symbol, title: command.title, enabled: command.enabled, shortcut: command.shortcut)
         case .autoRestore(let isOn, let enabled):
