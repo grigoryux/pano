@@ -14,20 +14,32 @@ struct SelfChecksWindowsTests {
         #expect(code == 1)
     }
 
-    @Test("Сторожевой срок опроса больше суммы его собственных потолков (проба права ~8 с + опрос 12 с)")
+    @Test("Сторожевой срок опроса вдвое больше суммы его собственных потолков: пробы права и опроса приложений")
     func watchdogLeavesRoomForTheProbeCeilings() {
-        #expect(SelfChecks.windowsWatchdog >= 2 * (8 + 12))
+        let probe = AXPermissionProbe.worstCaseSeconds
+        let scan = Double(BoundedFanOut.defaultDeadline.components.seconds)
+        #expect(probe > 0 && scan > 0)
+        #expect(SelfChecks.windowsWatchdog >= 2 * (probe + scan), "здоровый, но медленный опрос не должен выглядеть зависшим")
+    }
+
+    @Test("Заблокированный экран сеанса распознаётся по ключу сеанса; нет ключа, ноль или нет сеанса — не заблокирован")
+    func lockedScreenIsRecognizedFromTheSession() {
+        #expect(SelfChecks.screenIsLocked(session: ["CGSSessionScreenIsLocked": 1]))
+        #expect(!SelfChecks.screenIsLocked(session: ["CGSSessionScreenIsLocked": 0]))
+        #expect(!SelfChecks.screenIsLocked(session: ["kCGSSessionOnConsoleKey": 1]))
+        #expect(!SelfChecks.screenIsLocked(session: [:]))
+        #expect(!SelfChecks.screenIsLocked(session: nil))
     }
 
     @Test("Нет права Accessibility — по-прежнему «пропущено» (75): это не вина программы")
     func missingPermissionIsStillSkipped() {
-        let code = SelfChecks.windowsReport(timeout: 5, verbose: false) { (false, nil) }
+        let code = SelfChecks.windowsReport(timeout: 30, verbose: false) { (false, nil) }
         #expect(code == SelfChecks.skipped)
     }
 
     @Test("Опрос прошёл — код 0")
     func healthyProbeIsGreen() {
-        let code = SelfChecks.windowsReport(timeout: 5, verbose: false) { (true, WindowScan()) }
+        let code = SelfChecks.windowsReport(timeout: 30, verbose: false) { (true, WindowScan()) }
         #expect(code == 0)
     }
 }

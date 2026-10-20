@@ -61,11 +61,16 @@ public struct PlanSkip: Sendable, Equatable {
     public var recordID: UUID
     public var bundleID: String
     public var reason: PlanSkipReason
+    /// Окно при этом стоит у цели записи (в допуске). Нужно там, где запись пропускается по иной причине — владелец её
+    /// сдвигал, исчерпаны попытки: окно может стоять на месте, и призрак на холсте не должен выглядеть «ждущим».
+    /// У свёрнутых и полноэкранных окон — всегда `false`.
+    public var windowAtTarget: Bool
 
-    public init(recordID: UUID, bundleID: String, reason: PlanSkipReason) {
+    public init(recordID: UUID, bundleID: String, reason: PlanSkipReason, windowAtTarget: Bool = false) {
         self.recordID = recordID
         self.bundleID = bundleID
         self.reason = reason
+        self.windowAtTarget = windowAtTarget
     }
 }
 
@@ -147,11 +152,17 @@ public enum RestorePlanner {
             let record = records[pair.record]
             let window = live[pair.live]
             if options.overridden.contains(record.id) {
-                plan.skipped.append(PlanSkip(recordID: record.id, bundleID: record.bundleID, reason: .ownerOverridden))
+                plan.skipped.append(PlanSkip(
+                    recordID: record.id, bundleID: record.bundleID, reason: .ownerOverridden,
+                    windowAtTarget: Self.standsAtTarget(window, record: record, areas: areas, options: options)
+                ))
                 continue
             }
             if (options.attempts[record.id] ?? 0) >= options.maximumAttempts {
-                plan.skipped.append(PlanSkip(recordID: record.id, bundleID: record.bundleID, reason: .attemptLimit))
+                plan.skipped.append(PlanSkip(
+                    recordID: record.id, bundleID: record.bundleID, reason: .attemptLimit,
+                    windowAtTarget: Self.standsAtTarget(window, record: record, areas: areas, options: options)
+                ))
                 continue
             }
             if window.isFullScreen || record.isFullScreen {
@@ -172,7 +183,7 @@ public enum RestorePlanner {
             // Окно, уже стоящее там, где записано (даже частично за краем экрана, как поставил владелец), не двигаем:
             // прижим нужен, когда геометрия изменилась, а не для того, чтобы спорить с расстановкой владельца.
             if options.tolerance.isWithin(window.frame, of: target) || options.tolerance.isWithin(window.frame, of: raw) {
-                plan.skipped.append(PlanSkip(recordID: record.id, bundleID: record.bundleID, reason: .alreadyInPlace))
+                plan.skipped.append(PlanSkip(recordID: record.id, bundleID: record.bundleID, reason: .alreadyInPlace, windowAtTarget: true))
                 continue
             }
             let sameSize = abs(area.bounds.width - record.placement.displaySize.width) <= Placement.sameSizeTolerance
@@ -202,6 +213,16 @@ public enum RestorePlanner {
         let width = max(min(target.width, visible.width), minimumSize.width)
         let height = max(min(target.height, visible.height), minimumSize.height)
         return CGRect(origin: target.origin, size: CGSize(width: width, height: height)).shifted(inside: visible)
+    }
+
+    /// Окно сейчас у цели записи, как его проверил бы план (цель, прижатая к видимой области, или сырая цель записи).
+    private static func standsAtTarget(_ window: LiveWindow, record: WindowRecord, areas: [SlotID: DisplayArea], options: PlanOptions) -> Bool {
+        guard !window.isMinimized, !window.isFullScreen, !record.isMinimized, !record.isFullScreen,
+              let area = areas[record.placement.slot]
+        else { return false }
+        let raw = record.placement.target(onDisplay: area.bounds)
+        let target = clamp(raw, to: area.visibleFrame, minimumSize: minimumSize(for: record.bundleID, options: options))
+        return options.tolerance.isWithin(window.frame, of: target) || options.tolerance.isWithin(window.frame, of: raw)
     }
 
     private static func minimumSize(for bundleID: String, options: PlanOptions) -> CGSize {

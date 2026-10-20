@@ -18,7 +18,13 @@ public struct AXPermissionProbe: PermissionProbe {
     public static let finderBundleID = "com.apple.finder"
 
     /// Сколько приложений кроме Finder пробуем, если Finder ответил неопределённо.
-    private static let fallbackApps = 4
+    static let fallbackApps = 4
+
+    /// Дольше всего проба идёт, когда ни Finder, ни остальные не дали определённого ответа: на каждом приложении до двух
+    /// попыток по таймауту обращения. По этой цифре подобран сторожевой срок `--smoke-windows`.
+    static var worstCaseSeconds: Double {
+        Double(1 + fallbackApps) * 2 * Double(AX.messagingTimeout)
+    }
 
     private static let queue = DispatchQueue(label: "agency.uxcode.monitor.ax.permission-probe", qos: .utility)
 

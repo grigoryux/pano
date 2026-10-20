@@ -48,7 +48,7 @@ actor AppAX {
     /// Правила (повтор чтения списка, два «не отвечает» подряд — пауза, оборванное чтение — «не отвечает» с прочитанными
     /// окнами, память об окнах по времени) — в `AppWindowReader`.
     func readWindows() -> AppReading {
-        reader.readWindows(through: AXWindowPort(app: app), at: now, makeToken: AXTokens.next)
+        reader.readWindows(through: AXWindowPort(app: app), now: { self.now }, makeToken: AXTokens.next)
     }
 
     // MARK: Запись (только через WindowMover)

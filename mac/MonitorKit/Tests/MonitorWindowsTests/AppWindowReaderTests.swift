@@ -49,7 +49,7 @@ private struct Rig {
     @discardableResult
     mutating func scan(_ elements: [Int], at seconds: Double) -> AppReading {
         port.listing = .windows(elements)
-        return reader.readWindows(through: port, at: .seconds(seconds), makeToken: tokens.next)
+        return reader.readWindows(through: port, now: { .seconds(seconds) }, makeToken: tokens.next)
     }
 }
 
@@ -236,6 +236,26 @@ struct AppWindowReaderTests {
         #expect(after.status == .ok && after.windows.count == 3)
     }
 
+    @Test("Пауза отсчитывается от момента второго неответа, а не от начала опроса, который шёл секундами")
+    func pauseCountsFromTheSecondFailureNotFromTheScanStart() {
+        let port = ScriptedPort()
+        let tokens = TokenSource()
+        var reader = AppWindowReader<Int>()
+        // Первый «не могу ответить» при чтении списка — на 0 с; второй — на 12 с (повтор списка шёл долго): пауза до 42 с.
+        port.queuedListings = [.cannotComplete, .cannotComplete]
+        let times: [Duration] = [.seconds(0), .seconds(0), .seconds(12)]
+        var next = 0
+        let reading = reader.readWindows(through: port, now: {
+            defer { next = min(next + 1, times.count - 1) }
+            return times[next]
+        }, makeToken: tokens.next)
+        #expect(reading.status == .unresponsive)
+        let stillPaused = reader.isPaused(at: .seconds(41))
+        #expect(stillPaused, "30 с с момента второго неответа (12 с), а не с начала опроса (0 с)")
+        let released = reader.isPaused(at: .seconds(42))
+        #expect(!released)
+    }
+
     @Test("Повтор очереди отложенных для молчащего приложения приходится на время, когда его пауза уже кончилась")
     func theLedgerRetryLandsAfterThePause() {
         var rig = Rig()
@@ -257,11 +277,11 @@ struct AppWindowReaderTests {
     func listIsRetriedOnceThenTheAppIsDeclaredUnresponsive() {
         var rig = Rig()
         rig.port.queuedListings = [.cannotComplete, .windows([1])]
-        let recovered = rig.reader.readWindows(through: rig.port, at: .seconds(0), makeToken: rig.tokens.next)
+        let recovered = rig.reader.readWindows(through: rig.port, now: { .seconds(0) }, makeToken: rig.tokens.next)
         #expect(recovered.status == .ok && recovered.windows.count == 1 && rig.port.listCalls == 2)
 
         rig.port.queuedListings = [.cannotComplete, .cannotComplete]
-        let silent = rig.reader.readWindows(through: rig.port, at: .seconds(10), makeToken: rig.tokens.next)
+        let silent = rig.reader.readWindows(through: rig.port, now: { .seconds(10) }, makeToken: rig.tokens.next)
         #expect(silent.status == .unresponsive && silent.windows.isEmpty && rig.port.listCalls == 4)
         rig.scan([1], at: 20)
         #expect(rig.port.listCalls == 4, "приложение молчит — список не запрашивался")
@@ -272,7 +292,7 @@ struct AppWindowReaderTests {
         func status(_ listing: WindowListing<Int>) -> AppReading.Status {
             var rig = Rig()
             rig.port.listing = listing
-            return rig.reader.readWindows(through: rig.port, at: .zero, makeToken: rig.tokens.next).status
+            return rig.reader.readWindows(through: rig.port, now: { .zero }, makeToken: rig.tokens.next).status
         }
         #expect(status(.noPermission) == .noPermission)
         #expect(status(.unsupported) == .unsupported)

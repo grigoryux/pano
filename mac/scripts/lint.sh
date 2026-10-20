@@ -7,6 +7,8 @@
 #   ⛔ Закрытые вызовы: `_AXUIElementGetWindow` не используем (окна опознаём открытыми средствами).
 #   ⛔ Запись: Accessibility-запись окон — только в MonitorMac/Windows/, запись конфигурации экранов — только
 #      в MonitorMac/Displays/. Остальной код (и тесты) ничего на экране и в окнах изменить не может.
+#   ⛔ Области экранов: живой слой и оболочка берут видимые области у ScreenAreaProvider (со строкой меню и Dock), а не
+#      целые границы (BoundsDisplayAreas): иначе «сдвинула бы N» в сухом прогоне расходится с настоящим планом.
 #
 # Итог — ПОСЛЕДНЯЯ строка TRUE_EXIT=<код>.
 set -uo pipefail
@@ -41,6 +43,9 @@ forbid "запись в окна чужих программ (Accessibility) в�
 forbid "изменение конфигурации экранов вне MonitorMac/Displays/" \
   'CGBeginDisplayConfiguration|CGCompleteDisplayConfiguration|CGConfigureDisplay[A-Za-z]*|CGDisplaySetDisplayMode|CGSetDisplayTransferBy|CGRestorePermanentDisplayConfiguration' \
   'MonitorKit/Sources/MonitorMac/Displays/'
+forbid "целые границы экранов (BoundsDisplayAreas) в живом слое и оболочке: сухой прогон и слой окон обязаны видеть строку меню и Dock (ScreenAreaProvider)" \
+  'BoundsDisplayAreas' \
+  'MonitorKit/Sources/MonitorWindows/|MonitorKit/Tests/'
 
 if [ "$violations" -eq 0 ]; then
   echo "lint: правил нарушено 0"

@@ -44,9 +44,11 @@ enum ScreenFixture {
     }
 }
 
-/// Ждёт условия, уступая очередь другим задачам (время в проверках — ручные часы, настоящего ожидания нет).
-private func waitUntil(_ condition: () -> Bool) async {
-    for _ in 0..<200_000 where !condition() { await Task.yield() }
+/// Ждёт условия, уступая очередь другим задачам. Время самих проверок — ручные часы; настоящее время здесь лишь потолок
+/// на случай, когда условие не наступит (тогда следом упадёт само утверждение), а не счёт уступок: под нагрузкой он не врёт.
+private func waitUntil(timeout: Duration = .seconds(30), _ condition: () -> Bool) async {
+    let deadline = ContinuousClock.now.advanced(by: timeout)
+    while !condition(), ContinuousClock.now < deadline { await Task.yield() }
 }
 
 @Suite("Видимые области экранов: ожидание, пока NSScreen догонит CoreGraphics", .timeLimit(.minutes(1)))

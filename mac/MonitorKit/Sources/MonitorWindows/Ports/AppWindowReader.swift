@@ -118,18 +118,22 @@ public struct AppWindowReader<Element> {
     ///
     /// Оборванное чтение всегда `.unresponsive` — вместе с теми окнами, что успели прочитать (`ScanComposer` их принимает):
     /// приложение попадает в «не отвечают», и записи непрочитанных окон получают повтор по таймеру.
+    ///
+    /// - Parameter now: часы читателя (монотонное время). Спрашиваются в момент каждого неответа: пауза отсчитывается от
+    ///   него, а не от начала опроса, который может идти секундами.
     public mutating func readWindows(
         through port: some AppWindowPort<Element>,
-        at now: Duration,
+        now: () -> Duration,
         makeToken: () -> UInt64
     ) -> AppReading {
-        if isPaused(at: now) { return AppReading(status: .unresponsive) }
+        let started = now()
+        if isPaused(at: started) { return AppReading(status: .unresponsive) }
 
         var listing = WindowListing<Element>.cannotComplete
         for _ in 0..<policy.failuresToDeclareUnresponsive {
             listing = port.listWindows()
             guard case .cannotComplete = listing else { break }
-            if noteCannotComplete(at: now) { break }  // второй раз подряд: не ждём третьего
+            if noteCannotComplete(at: now()) { break }  // второй раз подряд: не ждём третьего
         }
         let elements: [Element]
         switch listing {
@@ -149,19 +153,19 @@ public struct AppWindowReader<Element> {
         var result: [RawWindow] = []
         var stumbled = false
         for element in elements {
-            let token = remember(element, through: port, at: now, makeToken: makeToken)
+            let token = remember(element, through: port, at: started, makeToken: makeToken)
             switch port.readWindow(element, token: token) {
             case .success(let window):
                 result.append(window)
             case .failure(.cannotComplete):
                 stumbled = true
-                noteCannotComplete(at: now)
+                noteCannotComplete(at: now())
             case .failure(.other):
                 break  // окно закрылось между списком и чтением — бывает
             }
             if stumbled { break }
         }
-        forgetExpired(at: now)
+        forgetExpired(at: now())
         if stumbled { return AppReading(status: .unresponsive, windows: result) }
         failures = 0
         return AppReading(status: .ok, windows: result)

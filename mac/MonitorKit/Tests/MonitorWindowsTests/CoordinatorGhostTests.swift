@@ -274,4 +274,43 @@ struct CoordinatorGhostTests {
         let finished = await h.coordinator.status().restoring
         #expect(finished == nil)
     }
+
+    @Test("Система засыпает посреди возврата: ход возврата сбрасывается сразу")
+    func progressIsDroppedWhenTheSystemFallsAsleep() async throws {
+        let h = try Harness(mode: .shadow)
+        await h.verify()
+        await h.desktop.moveLatch.close()
+        let restore = Task { await h.coordinator.restoreNow(dryRun: false) }
+        await h.desktop.moveLatch.waitForArrival()
+        let running = await h.coordinator.status().restoring
+        #expect(running == RestoreProgress(done: 0, total: 3))
+        await h.coordinator.handle(trigger: .willSleep)
+        let dropped = await h.coordinator.status().restoring
+        #expect(dropped == nil)
+        await h.desktop.moveLatch.open()
+        _ = await restore.value
+        await h.coordinator.waitForIdle()
+        let finished = await h.coordinator.status().restoring
+        #expect(finished == nil)
+    }
+
+    @Test("Владелец сдвинул окно и вернул его на записанное место: план его не трогает, но призрак «на месте», а не «ждёт»")
+    func ownerPutTheWindowBackOnTheRecord() async throws {
+        let h = try Harness(mode: .active)
+        await h.verify()  // три окна возвращены
+        // Владелец тащит второе окно прочь; проверка через 3 с видит, что это он, и больше его не трогает.
+        h.desktop.setFrame(2, Fixture.frame(on: Fixture.laptop, x: 400, y: 300, width: 900, height: 700))
+        h.desktop.setDragIdle(0.5)
+        await h.advance(.seconds(3))
+        let away = await h.coordinator.ghosts()
+        #expect(away.map(\.state) == [.inPlace, .waiting, .inPlace], "окно ушло, и его не вернут")
+
+        // Потом сам вернул на запись; следующий снимок профиля это видит.
+        h.desktop.setFrame(2, arranged[1].frame)
+        h.desktop.setDragIdle(1_000)
+        for _ in 0..<20 { await h.tickAfter() }
+        #expect(h.desktop.moveCalls.filter { $0.handle.token == 2 }.count == 1, "окно не двигали повторно")
+        let back = await h.coordinator.ghosts()
+        #expect(back.map(\.state) == [.inPlace, .inPlace, .inPlace])
+    }
 }

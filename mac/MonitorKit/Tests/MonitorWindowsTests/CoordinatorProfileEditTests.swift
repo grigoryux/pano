@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import MonitorCore
+import Synchronization
 import Testing
 @testable import MonitorWindows
 
@@ -45,10 +46,12 @@ struct CoordinatorProfileEditTests {
         let pinned = Scenario.records()
         let h = try Harness(mode: .shadow, document: Scenario.document(lastGood: lastGood, pinned: pinned))
         await h.verify()
+        await h.clock.advance(by: .seconds(100))  // правка позже закрепления: время закрепления не должно сдвинуться
         let moved = await h.coordinator.movePlacement(recordID: pinned[0].id, slot: Fixture.laptop, frac: frac)
         #expect(moved)
         let saved = try #require(h.savedDocument().profile(for: "set-A"))
         #expect(saved.pinned?.first?.placement.slot == Fixture.laptop && saved.pinned?.first?.placement.frac == frac)
+        #expect(saved.pinnedAt == Harness.startDate, "закреплено по-прежнему тогда же, а не в момент правки")
         #expect(saved.lastGood.map(\.placement) == lastGood.map(\.placement), "последнее хорошее не тронуто")
         let status = await h.coordinator.status()
         #expect(status.hasPinned)
@@ -254,7 +257,7 @@ struct CoordinatorProfileEditTests {
         #expect(undo.outcome == .nothingToUndo)
     }
 
-    @Test("Удаление текущего профиля посреди возврата прерывает проход: остальные окна не двигаются, журнал отмены не пополняется")
+    @Test("Удаление текущего профиля посреди возврата прерывает проход: остальные окна не двигаются")
     func deleteCurrentProfileAbortsTheRunningPass() async throws {
         let h = try Harness(mode: .active)
         await h.desktop.moveLatch.close()
@@ -267,6 +270,120 @@ struct CoordinatorProfileEditTests {
         #expect(h.desktop.moveCalls.count == 1, "второе и третье окно не тронуты")
         #expect(h.events(of: "window.restore").first?.fields["aborted"] == .bool(true))
         let status = await h.coordinator.status()
-        #expect(!status.canUndo && status.restoring == nil && status.profileRecords == 0)
+        #expect(!status.canUndo && status.restoring == nil && status.profileRecords == 0, "первое перемещение не дошло до журнала: проход прерван")
+    }
+
+    @Test("Удаление текущего профиля, когда проход уже сдвинул окно: остальные не двигаются, а сдвинутое отменить по-прежнему можно")
+    func deleteDuringARestoreKeepsTheUndoOfWhatWasMoved() async throws {
+        let h = try Harness(mode: .active)
+        let coordinator = h.coordinator
+        let calls = Mutex(0)
+        h.desktop.setOnMove { _ in
+            // На втором перемещении владелец удаляет профиль: первое окно к этому моменту уже сдвинуто и записано в журнал.
+            let call = calls.withLock { count -> Int in
+                count += 1
+                return count
+            }
+            if call == 2 { _ = await coordinator.deleteProfile(fingerprint: "set-A") }
+        }
+        await h.verify()
+        #expect(h.desktop.moveCalls.count == 2, "третье окно не тронуто")
+        let status = await h.coordinator.status()
+        #expect(status.profileRecords == 0 && status.restoring == nil)
+        #expect(status.canUndo, "первое окно действительно сдвинуто, его можно вернуть")
+        let undo = await h.coordinator.undoLastRestore()
+        #expect(undo.outcome == .undone && undo.restored == 1)
+        #expect(h.desktop.frame(1) == dumped[0].frame)
+    }
+
+    // MARK: Правка профиля посреди возврата
+
+    @Test("Призрака перенесли посреди возврата: это окно проход не двигает по старой записи, призрак не объявляется «на месте»")
+    func ghostMovedDuringARestoreIsLeftAlone() async throws {
+        let h = try Harness(mode: .shadow)
+        await h.verify()
+        let records = try savedRecords(h)
+        let wanted = CGRect(x: 0.5, y: 0.25, width: 0.25, height: 0.5)
+        let coordinator = h.coordinator
+        let edited = Mutex(false)
+        h.desktop.setOnMove { _ in
+            // На первом перемещении владелец переносит призрака второй записи.
+            let first = edited.withLock { done -> Bool in
+                defer { done = true }
+                return !done
+            }
+            if first { _ = await coordinator.movePlacement(recordID: records[1].id, slot: Fixture.right, frac: wanted) }
+        }
+        let report = await h.coordinator.restoreNow(dryRun: false)
+        #expect(report.moved == 2)
+        #expect(h.desktop.moveCalls.map(\.handle.token) == [1, 3], "окно второй записи проход не тронул")
+        #expect(h.desktop.frame(2) == dumped[1].frame)
+        let ghosts = await h.coordinator.ghosts()
+        #expect(ghosts.map(\.state) == [.inPlace, .willMove, .inPlace])
+        #expect(ghosts[1].slot == Fixture.right && ghosts[1].frac == wanted, "призрак стоит на новом месте")
+        let status = await h.coordinator.status()
+        #expect(status.restoring == nil)
+    }
+
+    @Test("Призрака перенесли, пока проход ждал опрос окон: план строится по новой записи, окно встаёт на новое место")
+    func ghostMovedWhileThePassWaitedForTheScan() async throws {
+        var settings = Harness.settings()
+        settings.restoreSettleDelay = .seconds(600)  // сам возврат не стартует: проход только наш
+        let h = try Harness(mode: .shadow, settings: settings)
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(1)))
+        let records = try savedRecords(h)
+        await h.desktop.scanLatch.close()
+        let restore = Task { await h.coordinator.restoreNow(dryRun: false) }
+        await h.desktop.scanLatch.waitForArrival()  // проход начался и ждёт опрос окон
+        let wanted = CGRect(x: 0.25, y: 0.1, width: 0.25, height: 0.2)
+        let moved = await h.coordinator.movePlacement(recordID: records[1].id, slot: Fixture.right, frac: wanted)
+        #expect(moved)
+        await h.desktop.scanLatch.open()
+        let report = await restore.value
+        #expect(report.moved == 3)
+        let right = Fixture.bounds[Fixture.right]!
+        let expected = CGRect(x: right.minX + 0.25 * right.width, y: right.minY + 0.1 * right.height, width: 0.25 * right.width, height: 0.2 * right.height)
+        #expect(near(try #require(h.desktop.frame(2)), expected), "окно встало на НОВОЕ место")
+        let ghosts = await h.coordinator.ghosts()
+        #expect(ghosts.map(\.state) == [.inPlace, .inPlace, .inPlace])
+    }
+
+    @Test("Закрепление снято посреди возврата по закреплённым записям: остальные окна не двигаются, чужих номеров в памяти нет")
+    func pinnedClearedDuringARestoreStopsTheStaleMoves() async throws {
+        let h = try Harness(mode: .shadow, document: Scenario.document(lastGood: Scenario.records(), pinned: Scenario.records()))
+        await h.verify()
+        let coordinator = h.coordinator
+        let cleared = Mutex(false)
+        h.desktop.setOnMove { _ in
+            let first = cleared.withLock { done -> Bool in
+                defer { done = true }
+                return !done
+            }
+            if first { _ = await coordinator.clearPinned() }
+        }
+        _ = await h.coordinator.restoreNow(dryRun: false)
+        #expect(h.desktop.moveCalls.count == 1, "слой сменился: цели закреплённых записей устарели")
+        let ghosts = await h.coordinator.ghosts()
+        #expect(ghosts.count == 3 && ghosts.allSatisfy { !$0.isPinned })
+        #expect(await h.coordinator.ghostStateCount == 0, "в памяти нет состояний записей слоя, которого больше нет")
+    }
+
+    // MARK: Закрепление и смена набора экранов
+
+    @Test("Набор экранов сменился, пока шла проба права: закрепление прервано и не записывается под отпечатком прежнего набора")
+    func saveDuringThePermissionProbeAbortsWhenTheEpochChanges() async throws {
+        let h = try Harness(mode: .shadow, document: nil, windows: arranged)
+        h.desktop.setTrusted(false)
+        await h.verify()  // права нет: проход восстановления пропущен
+        h.desktop.setTrusted(true)
+        await h.desktop.permissionLatch.close()
+        let save = Task { await h.coordinator.saveNow(pinned: true) }
+        await h.desktop.permissionLatch.waitForArrival()  // проба права встала посреди ожидания
+        await h.coordinator.handle(phase: .unstable(since: Harness.startDate))
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(2, fingerprint: "set-B")))
+        await h.desktop.permissionLatch.open()
+        let report = await save.value
+        #expect(report.outcome == .aborted)
+        #expect(h.savedDocument().profiles.isEmpty, "ничего не закреплено ни под прежним, ни под новым отпечатком")
     }
 }
