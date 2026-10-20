@@ -1,0 +1,75 @@
+import Foundation
+import MonitorCore
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Модель с заданным состоянием — для листов снимков и тестов видов: службы подставные, ничего не запускается
+// (`start()` не вызывается), все значения выставлены сразу и остаются как есть. Доступ `package`: пользуется
+// `monitor-snap` из того же пакета.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+extension AppModel {
+    /// Что показать на листе. Умолчания — спокойный день: всё на месте, право выдано, четыре экрана.
+    package struct Showcase {
+        package var display = DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true)
+        package var windows = WindowLayerState(
+            status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false
+        )
+        package var permission: PermissionState = .granted
+        package var isProbingPermission = false
+        package var canvas = MonitorFixtures.withWindows
+        package var profiles: [ProfileRow] = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
+        package var journal: [LogEvent] = []
+        package var login = LoginItemState(enabled: true)
+        package var settings = AppSettingsValues(autoRestore: true)
+        package var installedUpdate: InstalledUpdate?
+        package var now = MonitorFixtures.referenceNow
+        package var timeZone = MonitorFixtures.timeZone
+        package var activity: Activity?
+        package var banner: Banner?
+        package var preview: ChangePreview?
+        package var pendingDeletion: String?
+        package var pane: Pane = .now
+        package var windowVisible = true
+
+        package init() {}
+    }
+
+    /// Модель на подставных службах с выставленным состоянием.
+    package static func showcase(_ configure: (inout Showcase) -> Void = { _ in }) -> AppModel {
+        var values = Showcase()
+        configure(&values)
+        let fixedNow = values.now
+        let model = AppModel(
+            displays: FakeDisplayControl(),
+            windows: FakeWindowControl(),
+            permissions: FakePermissionChecker(values.permission),
+            loginItem: FakeLoginItem(enabled: values.login.enabled),
+            journal: FakeJournal(values.journal),
+            settings: MemorySettingsStore(values.settings),
+            time: TimeSource(now: { fixedNow }, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
+        )
+        model.load(values)
+        return model
+    }
+
+    package func load(_ values: Showcase) {
+        timeZone = values.timeZone
+        displayState = values.display
+        windowState = values.windows
+        permission = values.permission
+        isProbingPermission = values.isProbingPermission
+        canvas = values.canvas
+        profiles = values.profiles
+        journal = values.journal
+        login = values.login
+        settings = values.settings
+        installedUpdate = values.installedUpdate
+        now = values.now
+        activity = values.activity
+        banner = values.banner
+        preview = values.preview
+        pendingDeletion = values.pendingDeletion
+        isWindowVisible = values.windowVisible
+        selectedPane = values.pane
+    }
+}

@@ -1,0 +1,126 @@
+import AppKit
+import Foundation
+import MonitorCore
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Порты: через них окно разговаривает со службами. Настоящие слои экранов и окон подключаются позже
+// адаптерами (их пишет тот, кто собирает программу из слоёв): адаптер переводит внутренние типы слоя в простые
+// значения из `PortValues.swift`. `MonitorFeatures` слоёв не импортирует — поэтому всё здесь проверяется без
+// экрана, на подставных службах (`Fakes.swift`).
+//
+// Правила для адаптеров:
+//  • методы не вызываются из `body` вида и не по таймеру окна: только по нажатию владельца или по событию службы;
+//  • потоки состояний отдают ТЕКУЩЕЕ значение первым, потом каждое изменение (`AsyncStream` с буфером в одно значение);
+//  • ничего про приложения и заголовки окон наружу не уходит.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Слой экранов: состояние, текущие экраны, сохранённые раскладки, сохранить / показать разницу / применить.
+public protocol DisplayControlling: Sendable {
+    /// Поток состояний слоя: первым — текущее, дальше — каждое изменение.
+    func stateUpdates() -> AsyncStream<DisplayLayerState>
+
+    /// Экраны сейчас: подключённые и «призраки» (есть в сохранённом наборе, но не подключены). Окна на холсте
+    /// добавляет слой окон — здесь `ghosts` пуст.
+    func currentMonitors() async -> MonitorsCanvasModel
+
+    /// Все сохранённые раскладки (по одной на набор экранов).
+    func profiles() async -> [DisplayProfileSummary]
+
+    /// «Сохранить текущую раскладку» — для текущего набора экранов.
+    func saveCurrentLayout() async -> ActionResult
+
+    /// «Показать, что изменится»: разница между текущей и сохранённой раскладкой; `nil` — сравнивать не с чем.
+    func previewDiff() async -> LayoutDiff?
+
+    /// «Применить сейчас»: записать сохранённую раскладку одной транзакцией.
+    func applyNow() async -> ActionResult
+
+    /// Автовосстановление: включено ли. Выключенное — режим тени (программа лишь пишет в журнал, что сделала бы).
+    func setAutoApply(_ on: Bool) async
+
+    /// Паузы ожидания (настройки). Применяются к следующему ожиданию.
+    func setTuning(_ tuning: RestoreTuning) async
+
+    /// Удалить раскладку набора (`DisplayProfileSummary.id`).
+    func deleteProfile(_ id: String) async -> ActionResult
+}
+
+/// Слой окон: состояние и счётчики, призраки окон на экранах, сохранить / вернуть / отменить.
+public protocol WindowControlling: Sendable {
+    func stateUpdates() -> AsyncStream<WindowLayerState>
+
+    /// Призраки окон профиля текущего набора по слотам (в долях экрана).
+    func ghosts() async -> [WindowGhost]
+
+    /// «Сохранить окна для этого набора». `pinned` — закрепить (по кнопке владельца); без него — обновить «последний хороший».
+    func saveWindows(pinned: Bool) async -> ActionResult
+
+    /// «Применить окна». `dryRun` — ничего не двигать, лишь сказать, сколько окон сдвинула бы.
+    func restoreNow(dryRun: Bool) async -> WindowRestoreReport
+
+    /// «Отменить»: вернуть окна, как были до последнего восстановления.
+    func undo() async -> ActionResult
+
+    /// Владелец перетащил призрак на холсте: запомнить новое положение окна в профиле.
+    func moveGhost(_ id: String, to placement: GhostPlacement) async -> ActionResult
+
+    /// Какие окна записаны для каждого набора (ключ — отпечаток набора).
+    func profileInfo() async -> [WindowProfileInfo]
+
+    /// Удалить окна набора вместе с его раскладкой.
+    func deleteWindows(setID: String) async -> ActionResult
+}
+
+/// Право «Универсальный доступ».
+///
+/// ⛔ Системный запрос — только `requestFromOwnerAction()`, и вызывает его одна кнопка в окне. Проба ничего не
+/// показывает: это настоящее чтение окон Finder (одного `AXIsProcessTrusted` мало — у залипшего права он врёт).
+public protocol PermissionChecking: Sendable {
+    func probe() async -> PermissionState
+
+    /// Показать системный запрос права. Только из обработчика нажатия владельца.
+    @MainActor func requestFromOwnerAction()
+
+    /// Открыть Настройки → Универсальный доступ (по нажатию владельца).
+    @MainActor func openAccessibilitySettings()
+}
+
+public extension PermissionChecking {
+    @MainActor func openAccessibilitySettings() {
+        NSWorkspace.shared.open(PermissionLinks.accessibilityPane)
+    }
+}
+
+/// «Открывать при входе в Mac» (системный список объектов входа).
+@MainActor
+public protocol LoginItemControlling: AnyObject {
+    var state: LoginItemState { get }
+    func set(_ on: Bool)
+    /// Перечитать у системы: владелец мог переключить в Системных настройках.
+    func refresh()
+}
+
+/// Журнал событий: последние строки как обычные значения. Имён приложений и заголовков окон в нём нет.
+public protocol EventJournal: Sendable {
+    /// Последние `limit` событий по порядку времени (старые первыми).
+    func recent(limit: Int) async -> [LogEvent]
+}
+
+/// Где хранятся настройки окна (автовосстановление, паузы).
+public protocol SettingsStoring: Sendable {
+    func load() -> AppSettingsValues
+    func save(_ values: AppSettingsValues)
+}
+
+/// Часы модели: «сейчас» и сон. В тестах — ручные (`ManualClock` из `MonitorCore`), в программе — системные.
+public struct TimeSource: Sendable {
+    public var now: @Sendable () -> Date
+    public var sleep: @Sendable (Duration) async throws -> Void
+
+    public init(now: @escaping @Sendable () -> Date, sleep: @escaping @Sendable (Duration) async throws -> Void) {
+        self.now = now
+        self.sleep = sleep
+    }
+
+    public static let system = TimeSource(now: { Date() }, sleep: { try await Task.sleep(for: $0) })
+}

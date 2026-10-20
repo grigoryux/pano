@@ -1,0 +1,102 @@
+import Foundation
+import MonitorCore
+import Testing
+@testable import MonitorFeatures
+
+/// Временная папка теста: исчезает вместе с ним.
+final class TempDir: @unchecked Sendable {
+    let url: URL
+
+    init() {
+        url = FileManager.default.temporaryDirectory.appending(path: "monitor-features-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    func file(_ name: String) -> URL { url.appending(path: name) }
+
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+/// Ручное время модели: «сейчас» стоит на месте, пока тест не вызовет `advance`; спящие на этих часах задачи
+/// (тики, опросы, исчезновение баннера) просыпаются по порядку сроков.
+final class ManualTime: @unchecked Sendable {
+    let clock = ManualClock()
+    let base: Date
+
+    init(base: Date = MonitorFixtures.referenceNow) {
+        self.base = base
+    }
+
+    var now: Date {
+        let offset = clock.now.offset.components
+        return base.addingTimeInterval(Double(offset.seconds) + Double(offset.attoseconds) / 1e18)
+    }
+
+    var source: TimeSource {
+        TimeSource(now: { [self] in now }, sleep: { [clock] duration in try await clock.sleep(for: duration) })
+    }
+
+    func advance(_ seconds: Int) async {
+        await clock.advance(by: .seconds(seconds))
+    }
+}
+
+/// Ждёт условия до пяти секунд настоящего времени (задачи модели идут на главном потоке).
+@MainActor
+func eventually(timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
+    let clock = ContinuousClock()
+    let deadline = clock.now.advanced(by: timeout)
+    while clock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return condition()
+}
+
+/// Модель на подставных службах и ручном времени: всё, что нужно тестам модели, в одном месте.
+@MainActor
+struct ModelRig {
+    let displays: FakeDisplayControl
+    let windows: FakeWindowControl
+    let permissions: FakePermissionChecker
+    let login: FakeLoginItem
+    let journal: FakeJournal
+    let store: MemorySettingsStore
+    let time: ManualTime
+    let model: AppModel
+
+    init(
+        permission: PermissionState = .granted,
+        display: DisplayLayerState = DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true),
+        windows windowState: WindowLayerState = WindowLayerState(
+            status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false
+        ),
+        settings: AppSettingsValues = AppSettingsValues(autoRestore: true),
+        installedCheck: (@Sendable () -> InstalledUpdate?)? = nil
+    ) {
+        displays = FakeDisplayControl(state: display)
+        windows = FakeWindowControl(state: windowState)
+        permissions = FakePermissionChecker(permission)
+        login = FakeLoginItem()
+        journal = FakeJournal()
+        store = MemorySettingsStore(settings)
+        time = ManualTime()
+        model = AppModel(
+            displays: displays, windows: windows, permissions: permissions, loginItem: login, journal: journal,
+            settings: store, time: time.source, installedCheck: installedCheck
+        )
+        model.timeZone = MonitorFixtures.timeZone
+    }
+
+    /// Запускает модель и ждёт, пока первичная загрузка отработает целиком.
+    func start() async {
+        model.start()
+        await model.bootstrapTask?.value
+        _ = await eventually { model.canvas.monitors.count == 4 && !model.profiles.isEmpty }
+    }
+
+    /// Ждёт, пока в ручных часах уснёт `count` задач (тики, опросы, таймер баннера): только после этого `advance` их разбудит.
+    func waitForSleepers(_ count: Int = 1) async {
+        _ = await eventually { time.clock.sleeperCount == count }
+    }
+}

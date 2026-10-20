@@ -1,0 +1,255 @@
+import Foundation
+import MonitorCore
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Что делает модель по нажатию владельца. Один вход — `perform(_:)` (его вызывают кнопки окна и пункты меню);
+// тесты ждут итога через `run(_:)` или `waitForActions()`.
+//
+// ⛔ Системный запрос права вызывается ровно в одном месте — `requestPermission()`, а оно — только из `perform`,
+// то есть из нажатия. Ни `start()`, ни открытие панели, ни опрос, ни проба его не вызывают.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+extension AppModel {
+    // MARK: Вход
+
+    /// Нажатие владельца. Быстрые действия (открыть окно, выйти, запрос права) делаются сразу, в стеке нажатия;
+    /// остальные идут задачей: вид не ждёт службу.
+    public func perform(_ command: AppCommand) {
+        switch command {
+        case .openWindow(let pane): openWindow(pane)
+        case .quit: quitHandler()
+        case .relaunch: relaunch()
+        case .requestPermission: requestPermission()
+        case .openAccessibilitySettings: openAccessibilitySettings()
+        case .setAutoRestore(let on): setAutoRestore(on)
+        case .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission:
+            spawn { await $0.run(command) }
+        }
+    }
+
+    /// То же, что `perform`, но с ожиданием итога (для тестов и для цепочек действий).
+    public func run(_ command: AppCommand) async {
+        switch command {
+        case .saveLayout:
+            await exclusive(.savingLayout, if: availability.saveLayout) { await self.saveLayout() }
+        case .previewChanges:
+            await exclusive(.previewing, if: availability.previewChanges) { await self.previewChanges() }
+        case .applyLayout:
+            await exclusive(.applyingLayout, if: availability.applyLayout) { await self.applyLayout() }
+        case .saveWindows:
+            await exclusive(.savingWindows, if: availability.saveWindows) { await self.saveWindows() }
+        case .applyWindows:
+            await exclusive(.applyingWindows, if: availability.applyWindows) { await self.applyWindows() }
+        case .undo:
+            await exclusive(.undoing, if: availability.undo) { await self.undo() }
+        case .recheckPermission:
+            await recheckPermission()
+        case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore:
+            perform(command)
+        }
+    }
+
+    /// Запускает действие задачей, которую можно дождаться (`waitForActions`).
+    func spawn(_ body: @escaping @MainActor (AppModel) async -> Void) {
+        let id = UUID()
+        actionTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            await body(self)
+            self.actionTasks.removeValue(forKey: id)
+        }
+    }
+
+    /// Ждёт, пока закончатся все запущенные нажатиями действия.
+    func waitForActions() async {
+        while let task = actionTasks.values.first {
+            await task.value
+            // Задача сама убирает себя из списка; на случай отмены — не крутимся вхолостую.
+            if task.isCancelled { actionTasks = [:] }
+        }
+    }
+
+    /// Выполняет действие, если оно доступно и ничего другого сейчас не идёт; пока идёт — `activity` не `nil`,
+    /// и второе нажатие ничего не запускает.
+    func exclusive(_ activity: Activity, if allowed: Bool, _ body: @MainActor () async -> Void) async {
+        guard allowed, self.activity == nil else { return }
+        self.activity = activity
+        defer { self.activity = nil }
+        await body()
+    }
+
+    // MARK: Раскладка экранов
+
+    func saveLayout() async {
+        let result = await displays.saveCurrentLayout()
+        show(ActionMessages.text(for: result, subject: .layout))
+        await reloadProfiles()
+        await reloadCanvas()
+    }
+
+    /// «Показать, что изменится»: разница раскладки и сухой прогон окон (если есть право и записанные окна).
+    func previewChanges() async {
+        let layout = await displays.previewDiff()
+        var report: WindowRestoreReport?
+        if permission == .granted, windowState.hasProfile {
+            report = await windows.restoreNow(dryRun: true)
+        }
+        preview = ChangePreview(layout: layout, windows: report, createdAt: time.now())
+    }
+
+    func applyLayout() async {
+        let result = await displays.applyNow()
+        show(ActionMessages.applyLayout(result))
+        if result.isSuccess { preview = nil }
+        await reloadCanvas()
+    }
+
+    // MARK: Окна
+
+    func saveWindows() async {
+        let result = await windows.saveWindows(pinned: true)
+        show(ActionMessages.text(for: result, subject: .windows))
+        await reloadProfiles()
+        await reloadCanvas()
+    }
+
+    func applyWindows() async {
+        let report = await windows.restoreNow(dryRun: false)
+        show(ActionMessages.applyWindows(report))
+        preview = nil
+        await reloadCanvas()
+    }
+
+    func undo() async {
+        let result = await windows.undo()
+        show(ActionMessages.text(for: result, subject: .undo))
+        await reloadCanvas()
+    }
+
+    /// Владелец отпустил призрак окна на холсте: новое положение запоминается в профиле. Пока служба отвечает,
+    /// призрак стоит на новом месте; отказала — возвращается и объясняет.
+    public func moveGhost(_ id: String, to placement: GhostPlacement) async {
+        guard let index = canvas.ghosts.firstIndex(where: { $0.id == id }) else { return }
+        let before = canvas
+        canvas.ghosts[index].slot = placement.slot
+        canvas.ghosts[index].fraction = placement.fraction
+        canvas.ghosts[index].state = .willMove
+        let result = await windows.moveGhost(id, to: placement)
+        if result.isSuccess {
+            await reloadCanvas()
+        } else {
+            canvas = before
+            show((ActionMessages.text(for: result, subject: .windows).text, .bad))
+        }
+    }
+
+    /// То же из обработчика жеста: сразу возвращается.
+    public func dropGhost(_ id: String, at placement: GhostPlacement) {
+        spawn { await $0.moveGhost(id, to: placement) }
+    }
+
+    // MARK: Профили
+
+    /// «Удалить» у строки профиля: ждёт подтверждения владельца (в строке появляются «Удалить» и «Отмена»).
+    public func requestDeletion(of id: String) {
+        guard profiles.contains(where: { $0.id == id }) else { return }
+        pendingDeletion = id
+    }
+
+    public func cancelDeletion() {
+        pendingDeletion = nil
+    }
+
+    /// Подтверждённое удаление: раскладка и окна набора стираются, список перечитывается.
+    public func confirmDeletion() async {
+        guard let id = pendingDeletion, activity == nil else { return }
+        activity = .deleting
+        defer { activity = nil }
+        pendingDeletion = nil
+        let layout = await displays.deleteProfile(id)
+        guard layout.isSuccess else {
+            show(ActionMessages.text(for: layout, subject: .profile))
+            return
+        }
+        let windowsResult = await windows.deleteWindows(setID: id)
+        show(ActionMessages.text(for: windowsResult.kind == .failed ? windowsResult : layout, subject: .profile))
+        await reloadProfiles()
+        await reloadCanvas()
+    }
+
+    /// То же из кнопки: сразу возвращается.
+    public func confirmDeletionTapped() {
+        spawn { await $0.confirmDeletion() }
+    }
+
+    // MARK: Настройки
+
+    /// Автовосстановление: модель запоминает сразу, слою экранов значение передаётся следом.
+    public func setAutoRestore(_ on: Bool) {
+        guard settings.autoRestore != on else { return }
+        settings.autoRestore = on
+        settingsStore.save(settings)
+        stateChanged()
+        spawn { await $0.displays.setAutoApply(on) }
+    }
+
+    /// Пауза ожидания: значение подгоняется под допустимые пределы поля.
+    public func setTuning(_ field: RestoreTuning.Field, to value: Int) {
+        var tuning = settings.tuning
+        tuning.set(field, to: value)
+        applyTuning(tuning)
+    }
+
+    /// Шаг кнопок «−» и «+» у поля пауз.
+    public func adjustTuning(_ field: RestoreTuning.Field, by steps: Int) {
+        setTuning(field, to: settings.tuning.value(field) + steps * field.step)
+    }
+
+    public func resetTuning() {
+        applyTuning(.standard)
+    }
+
+    private func applyTuning(_ tuning: RestoreTuning) {
+        guard tuning != settings.tuning else { return }
+        settings.tuning = tuning
+        settingsStore.save(settings)
+        spawn { await $0.displays.setTuning(tuning) }
+    }
+
+    /// «Открывать при входе в Mac».
+    public func setLoginItem(_ on: Bool) {
+        loginItem.set(on)
+        login = loginItem.state
+    }
+
+    // MARK: Выходы к владельцу
+
+    /// Открыть окно (на заданной панели). Вызывается только из нажатия владельца (меню или кнопка) и при повторном
+    /// запуске программы; выход на передний план — замыкание оболочки.
+    func openWindow(_ pane: Pane?) {
+        if let pane { selectedPane = pane }
+        windowOpener?()
+        activateApp()
+    }
+
+    func relaunch() {
+        guard let relauncher, !relaunching else { return }
+        relaunching = true
+        if !relauncher() {
+            relaunching = false
+            show(("Не получилось перезапустить — откройте программу вручную", .bad))
+        }
+    }
+
+    // MARK: Право
+
+    /// ⛔ Единственный вызов системного запроса права.
+    func requestPermission() {
+        permissions.requestFromOwnerAction()
+        startPermissionWatch()
+    }
+
+    func openAccessibilitySettings() {
+        permissions.openAccessibilitySettings()
+        startPermissionWatch()
+    }
+}

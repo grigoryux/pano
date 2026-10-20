@@ -1,0 +1,435 @@
+import Foundation
+import MonitorCore
+import Observation
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Модель приложения: склеивает службы (экраны, окна, право, вход при загрузке, журнал, настройки), выводит общее
+// состояние (`RestoreStatus`), хранит выбранную панель и чек-лист прав. Вид только читает её и по нажатию просит
+// сделать (`perform`); из `body` службы не вызываются никогда.
+//
+// Слои экранов и окон модель не знает: только порты (`Ports.swift`). Поэтому всё проверяется на подставных службах.
+// Три «выхода к владельцу» (выйти на передний план, открыть окно, выйти из программы) — замыкания, которые ставит
+// оболочка приложения; в тестах они пусты, и ни одно нажатие не трогает экран.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@MainActor
+@Observable
+public final class AppModel {
+    // MARK: Службы
+    let displays: any DisplayControlling
+    let windows: any WindowControlling
+    let permissions: any PermissionChecking
+    let loginItem: any LoginItemControlling
+    let journalSource: any EventJournal
+    let settingsStore: any SettingsStoring
+    let time: TimeSource
+    let installedCheck: (@Sendable () -> InstalledUpdate?)?
+
+    // MARK: Выходы к владельцу (ставит оболочка приложения)
+    /// Выйти на передний план. В программе — `OwnerAction.bringForward`; в тестах пусто.
+    @ObservationIgnored public var activateApp: @MainActor () -> Void = {}
+    /// Открыть единственное окно (сцена `Window`); ставит вид, у которого есть `openWindow`.
+    @ObservationIgnored public var windowOpener: (@MainActor () -> Void)?
+    /// Перезапуск: помощник открывает новую копию после нашего выхода. `false` — не получилось, программа остаётся.
+    @ObservationIgnored public var relauncher: (@MainActor () -> Bool)?
+    /// Выйти из программы.
+    @ObservationIgnored public var quitHandler: @MainActor () -> Void = {}
+    /// Часовой пояс для «сегодня в 15:30» (в тестах и на листах задан явно).
+    @ObservationIgnored public var timeZone: TimeZone = .current
+
+    // MARK: Состояние
+    public internal(set) var displayState = DisplayLayerState(status: .idle, hasProfile: false, setIsComplete: false)
+    public internal(set) var windowState = WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false)
+    public internal(set) var permission: PermissionState = .unknown
+    /// Идёт проба права.
+    public internal(set) var isProbingPermission = false
+    public internal(set) var canvas: MonitorsCanvasModel = .empty
+    public internal(set) var profiles: [ProfileRow] = []
+    /// Последние события журнала, старые первыми.
+    public internal(set) var journal: [LogEvent] = []
+    public internal(set) var login = LoginItemState(enabled: false)
+    public internal(set) var settings = AppSettingsValues()
+    public internal(set) var installedUpdate: InstalledUpdate?
+    public internal(set) var relaunching = false
+    /// «Сейчас» модели: обновляется при каждом событии и раз в секунду, пока на экране «ждём экраны N с».
+    public internal(set) var now: Date
+    /// Что выполняется по нажатию владельца; пока не `nil` — остальные действия не запускаются.
+    public internal(set) var activity: Activity?
+    public internal(set) var banner: Banner?
+    /// Результат «Показать, что изменится».
+    public internal(set) var preview: ChangePreview?
+    /// Профиль, удаление которого ждёт подтверждения владельца.
+    public internal(set) var pendingDeletion: String?
+    public internal(set) var isWindowVisible = false
+
+    public var selectedPane: Pane = .now {
+        didSet { if oldValue != selectedPane { paneChanged() } }
+    }
+
+    // MARK: Задачи (не наблюдаются)
+    @ObservationIgnored var started = false
+    @ObservationIgnored var streamTasks: [Task<Void, Never>] = []
+    @ObservationIgnored var tickerTask: Task<Void, Never>?
+    @ObservationIgnored var permissionWatch: Task<Void, Never>?
+    @ObservationIgnored var journalWatch: Task<Void, Never>?
+    @ObservationIgnored var installedWatch: Task<Void, Never>?
+    @ObservationIgnored var bannerTask: Task<Void, Never>?
+    @ObservationIgnored var reloadTask: Task<Void, Never>?
+    @ObservationIgnored var bootstrapTask: Task<Void, Never>?
+    @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var bannerCounter = 0
+    @ObservationIgnored var permissionWatchGeneration = 0
+
+    public init(
+        displays: any DisplayControlling,
+        windows: any WindowControlling,
+        permissions: any PermissionChecking,
+        loginItem: any LoginItemControlling,
+        journal: any EventJournal,
+        settings: any SettingsStoring = MemorySettingsStore(),
+        time: TimeSource = .system,
+        installedCheck: (@Sendable () -> InstalledUpdate?)? = nil
+    ) {
+        self.displays = displays
+        self.windows = windows
+        self.permissions = permissions
+        self.loginItem = loginItem
+        self.journalSource = journal
+        self.settingsStore = settings
+        self.time = time
+        self.installedCheck = installedCheck
+        self.now = time.now()
+    }
+
+    // MARK: Производное состояние
+
+    /// Общее состояние для значка, меню и окна.
+    public var status: RestoreStatus {
+        RestoreStatus.derive(RestoreInputs(
+            permission: permission, display: displayState.status, windows: windowState.status, autoRestore: settings.autoRestore
+        ))
+    }
+
+    public var presentation: StatusPresentation {
+        StatusPresenter.present(status, now: now, timeZone: timeZone)
+    }
+
+    public var actionContext: ActionContext {
+        ActionContext(
+            permission: permission,
+            autoRestore: settings.autoRestore,
+            hasLayoutProfile: displayState.hasProfile,
+            hasWindowProfile: windowState.hasProfile,
+            canUndo: windowState.canUndo,
+            setIsComplete: displayState.setIsComplete,
+            updateAvailable: installedUpdate != nil,
+            updateVersion: installedUpdate?.version
+        )
+    }
+
+    /// Какие действия сейчас можно нажать (меню и окно берут отсюда одно и то же).
+    public var availability: ActionAvailability {
+        ActionAvailability.make(status: status, context: actionContext)
+    }
+
+    public var menuSpec: MenuSpec {
+        MenuSpec.make(status: status, presentation: presentation, context: actionContext)
+    }
+
+    /// Чек-лист прав для панели «Права».
+    public var checklist: [PermissionRow] {
+        PermissionChecklist.rows(for: permission, isChecking: isProbingPermission)
+    }
+
+    /// Нужно ли внимание на панели «Права» (точка у значка панели).
+    public var permissionNeedsAttention: Bool {
+        permission == .notGranted || permission == .grantedToEarlierBuild
+    }
+
+    /// Профиль, ждущий подтверждения удаления.
+    public var pendingDeletionRow: ProfileRow? {
+        pendingDeletion.flatMap { id in profiles.first { $0.id == id } }
+    }
+
+    // MARK: Запуск и остановка
+
+    /// Запускает подписки на службы и первичную загрузку. Повторный вызов ничего не делает.
+    public func start() {
+        guard !started else { return }
+        started = true
+        settings = settingsStore.load()
+        login = loginItem.state
+        refreshClock()
+        refreshInstalled()
+
+        let displayStream = displays.stateUpdates()
+        streamTasks.append(Task { [weak self] in
+            for await state in displayStream {
+                guard let self else { return }
+                self.apply(display: state)
+            }
+        })
+        let windowStream = windows.stateUpdates()
+        streamTasks.append(Task { [weak self] in
+            for await state in windowStream {
+                guard let self else { return }
+                self.apply(windows: state)
+            }
+        })
+        bootstrapTask = Task { [weak self] in
+            await self?.bootstrap()
+        }
+        startInstalledWatch()
+    }
+
+    /// Останавливает всё, что запущено `start()`.
+    public func stop() {
+        started = false
+        for task in streamTasks + Array(actionTasks.values) { task.cancel() }
+        streamTasks = []
+        actionTasks = [:]
+        for task in [tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, reloadTask, bootstrapTask] { task?.cancel() }
+        tickerTask = nil
+        permissionWatch = nil
+        journalWatch = nil
+        installedWatch = nil
+        bannerTask = nil
+        reloadTask = nil
+        bootstrapTask = nil
+    }
+
+    /// Первичная загрузка: настройки уходят слою экранов, проверяется право, читаются экраны, профили, журнал.
+    func bootstrap() async {
+        await displays.setAutoApply(settings.autoRestore)
+        await displays.setTuning(settings.tuning)
+        await recheckPermission()
+        await reloadCanvas()
+        await reloadProfiles()
+        await reloadJournal()
+    }
+
+    // MARK: События служб
+
+    func apply(display state: DisplayLayerState) {
+        displayState = state
+        stateChanged()
+        scheduleReload()
+    }
+
+    func apply(windows state: WindowLayerState) {
+        windowState = state
+        stateChanged()
+        scheduleReload()
+    }
+
+    func stateChanged() {
+        refreshClock()
+        updateTicker()
+    }
+
+    func refreshClock() {
+        now = time.now()
+    }
+
+    /// Холст и профили перечитываются после каждого изменения состояния (склеивая подряд идущие изменения).
+    func scheduleReload() {
+        guard started else { return }
+        reloadTask?.cancel()
+        reloadTask = Task { [weak self] in
+            await self?.reloadCanvas()
+            if Task.isCancelled { return }
+            await self?.reloadProfiles()
+        }
+    }
+
+    func reloadCanvas() async {
+        async let monitors = displays.currentMonitors()
+        async let ghosts = windows.ghosts()
+        let (shown, ghostList) = await (monitors, ghosts)
+        guard !Task.isCancelled else { return }
+        canvas = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList)
+    }
+
+    func reloadProfiles() async {
+        async let display = displays.profiles()
+        async let windowInfo = windows.profileInfo()
+        let (summaries, info) = await (display, windowInfo)
+        guard !Task.isCancelled else { return }
+        profiles = ProfileRow.merge(display: summaries, windows: info)
+        if let pending = pendingDeletion, !profiles.contains(where: { $0.id == pending }) { pendingDeletion = nil }
+    }
+
+    func reloadJournal() async {
+        let lines = await journalSource.recent(limit: 200)
+        guard !Task.isCancelled else { return }
+        journal = lines
+    }
+
+    // MARK: Секундные «тики»
+
+    /// Пока на экране «Ждём экраны N из M · K с», раз в секунду обновляется `now`; в остальных состояниях таймера нет.
+    func updateTicker() {
+        if status.isTimeDependent {
+            guard tickerTask == nil else { return }
+            tickerTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    guard let sleep = self?.time.sleep else { return }
+                    do { try await sleep(.seconds(1)) } catch { return }
+                    guard let self, !Task.isCancelled else { return }
+                    self.refreshClock()
+                    if !self.status.isTimeDependent {
+                        self.tickerTask = nil
+                        return
+                    }
+                }
+            }
+        } else {
+            tickerTask?.cancel()
+            tickerTask = nil
+        }
+    }
+
+    // MARK: Окно
+
+    /// Окно появилось на экране: данные перечитываются, опросы включаются.
+    public func windowAppeared() {
+        isWindowVisible = true
+        refreshInstalled()
+        loginItem.refresh()
+        login = loginItem.state
+        Task { [weak self] in
+            await self?.reloadCanvas()
+            await self?.reloadProfiles()
+            await self?.reloadJournal()
+            await self?.recheckPermission()
+        }
+        updatePolling()
+    }
+
+    public func windowDisappeared() {
+        isWindowVisible = false
+        updatePolling()
+    }
+
+    func paneChanged() {
+        switch selectedPane {
+        case .journal: Task { [weak self] in await self?.reloadJournal() }
+        case .profiles: Task { [weak self] in await self?.reloadProfiles() }
+        case .permissions: Task { [weak self] in await self?.recheckPermission() }
+        case .now, .settings: break
+        }
+        updatePolling()
+    }
+
+    /// Опросы живут, только пока владелец смотрит на нужную панель: журнал — раз в 2 с, право — раз в 2 с до 2 минут.
+    func updatePolling() {
+        let wantsJournal = isWindowVisible && selectedPane == .journal
+        if wantsJournal, journalWatch == nil {
+            journalWatch = Task { [weak self] in
+                while !Task.isCancelled {
+                    guard let sleep = self?.time.sleep else { return }
+                    do { try await sleep(.seconds(2)) } catch { return }
+                    guard let self, !Task.isCancelled else { return }
+                    await self.reloadJournal()
+                }
+            }
+        } else if !wantsJournal {
+            journalWatch?.cancel()
+            journalWatch = nil
+        }
+        if isWindowVisible, selectedPane == .permissions, permission != .granted, permissionWatch == nil {
+            startPermissionWatch()
+        }
+    }
+
+    // MARK: Право
+
+    /// Тихая проверка права: ничего не показывает и системный запрос не вызывает.
+    public func recheckPermission() async {
+        isProbingPermission = true
+        let state = await permissions.probe()
+        isProbingPermission = false
+        guard !Task.isCancelled else { return }
+        permission = state
+        stateChanged()
+    }
+
+    /// После запроса или открытия настроек владелец переключает право в системе: проверяем раз в 2 с, до 2 минут
+    /// или пока право не выдано.
+    func startPermissionWatch() {
+        permissionWatch?.cancel()
+        permissionWatchGeneration += 1
+        let generation = permissionWatchGeneration
+        permissionWatch = Task { [weak self] in
+            var waited = 0
+            while !Task.isCancelled, waited < 120 {
+                guard let sleep = self?.time.sleep else { return }
+                do { try await sleep(.seconds(2)) } catch { return }
+                waited += 2
+                guard let self, !Task.isCancelled else { return }
+                await self.recheckPermission()
+                if self.permission == .granted { break }
+            }
+            // Свой опрос закончился (а не вытеснен новым): освободить место.
+            if let self, self.permissionWatchGeneration == generation { self.permissionWatch = nil }
+        }
+    }
+
+    // MARK: Установленная копия
+
+    func refreshInstalled() {
+        installedUpdate = installedCheck?()
+    }
+
+    func startInstalledWatch() {
+        guard installedCheck != nil else { return }
+        installedWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let sleep = self?.time.sleep else { return }
+                do { try await sleep(.seconds(30)) } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.refreshInstalled()
+            }
+        }
+    }
+
+    // MARK: Баннер
+
+    /// Показывает итог действия на 8 секунд.
+    func show(_ message: (text: String, tone: StatusTone)) {
+        bannerCounter += 1
+        let banner = Banner(id: bannerCounter, text: message.text, tone: message.tone)
+        self.banner = banner
+        bannerTask?.cancel()
+        bannerTask = Task { [weak self] in
+            guard let sleep = self?.time.sleep else { return }
+            do { try await sleep(.seconds(8)) } catch { return }
+            guard let self, !Task.isCancelled, self.banner?.id == banner.id else { return }
+            self.banner = nil
+        }
+    }
+
+    public func dismissBanner() {
+        bannerTask?.cancel()
+        banner = nil
+    }
+
+    public func dismissPreview() {
+        preview = nil
+    }
+}
+
+/// Итог «Показать, что изменится»: разница раскладки экранов и сухой прогон окон.
+public struct ChangePreview: Sendable, Equatable {
+    /// `nil` — сравнивать не с чем (раскладка для набора не сохранена).
+    public var layout: LayoutDiff?
+    /// Сухой прогон окон; `nil` — не делали (нет права или окна не записаны).
+    public var windows: WindowRestoreReport?
+    public var createdAt: Date
+
+    public init(layout: LayoutDiff?, windows: WindowRestoreReport?, createdAt: Date) {
+        self.layout = layout
+        self.windows = windows
+        self.createdAt = createdAt
+    }
+}
