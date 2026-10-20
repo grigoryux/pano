@@ -147,21 +147,35 @@ struct ActionButtonRow: View {
     }
 }
 
-/// Сообщение об итоге действия: плывёт снизу окна и исчезает само.
+/// Сообщение об итоге действия: плывёт снизу окна и исчезает само. Итог, который нужно дочитать (`sticky`, провал проверки записи),
+/// не исчезает, пока владелец не закроет его крестиком. Текст не обрезается: до 6 строк (в провале ~200 знаков с советом).
 struct BannerToast: View {
     let banner: Banner
+    var onDismiss: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: banner.symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(banner.tone.palette)
             Text(banner.text)
                 .font(Typo.row)
-                .lineLimit(2)
+                .lineLimit(6)
+                .fixedSize(horizontal: false, vertical: true)
+            if banner.sticky, let onDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Закрыть")
+                .registerFrame("banner.close")
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+        .frame(maxWidth: 560)
         .tileSurface(cornerRadius: 16)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)

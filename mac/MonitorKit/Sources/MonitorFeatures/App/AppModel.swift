@@ -78,7 +78,8 @@ public final class AppModel {
     public internal(set) var pendingWriteCheck: WriteCheck? {
         didSet { pendingWriteCheckSince = pendingWriteCheck == nil ? nil : time.now() }
     }
-    /// Итог последней проверки записи (в этом запуске программы).
+    /// Итог последней проверки записи (в этом запуске программы): только «работает» или «не удалось». Отказ («нужны две панели»)
+    /// итогом не считается и прежний итог не вытесняет.
     public internal(set) var lastWriteCheck: WriteCheckRecord?
     public internal(set) var isWindowVisible = false
 
@@ -98,6 +99,8 @@ public final class AppModel {
     @ObservationIgnored var reloadTask: Task<Void, Never>?
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
+    /// Фоновое перечитывание при появлении окна и смене панели: `stop()` отменяет их вместе с остальными.
+    @ObservationIgnored var backgroundTasks: [UUID: Task<Void, Never>] = [:]
     /// Когда появился вопрос (по часам модели): ответ раньше `confirmationDelay` не принимается.
     @ObservationIgnored var pendingDeletionSince: Date?
     @ObservationIgnored var pendingWriteCheckSince: Date?
@@ -223,14 +226,17 @@ public final class AppModel {
             await self?.bootstrap()
         }
         startInstalledWatch()
+        // Окно могло появиться раньше запуска (опросы без `started` не включаются): подхватываем его теперь.
+        updatePolling()
     }
 
     /// Останавливает всё, что запущено `start()`.
     public func stop() {
         started = false
-        for task in streamTasks + Array(actionTasks.values) { task.cancel() }
+        for task in streamTasks + Array(actionTasks.values) + Array(backgroundTasks.values) { task.cancel() }
         streamTasks = []
         actionTasks = [:]
+        backgroundTasks = [:]
         for task in [
             tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
         ] { task?.cancel() }
@@ -297,6 +303,7 @@ public final class AppModel {
         let (shown, ghostList) = await (monitors, ghosts)
         guard !Task.isCancelled else { return }
         canvas = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList)
+        dropStalePreview()
         applyDimming()
     }
 
@@ -341,17 +348,23 @@ public final class AppModel {
 
     // MARK: Окно
 
-    /// Окно появилось на экране: данные перечитываются, опросы включаются.
+    /// Окно появилось на экране: «сейчас» обновляется, данные перечитываются, опросы включаются.
     public func windowAppeared() {
         isWindowVisible = true
+        // «Сейчас» обновляется событиями слоёв и секундным тиком лишь пока идёт ожидание; в тихий день оно могло отстать на часы,
+        // и «Раскладка сохранена сегодня в 15:30» на панели «Профили» после полуночи стала бы неправдой.
+        refreshClock()
         refreshInstalled()
         loginItem.refresh()
         login = loginItem.state
-        Task { [weak self] in
-            await self?.reloadCanvas()
-            await self?.reloadProfiles()
-            await self?.reloadJournal()
-            await self?.recheckPermission()
+        background { model in
+            await model.reloadCanvas()
+            guard !Task.isCancelled else { return }
+            await model.reloadProfiles()
+            guard !Task.isCancelled else { return }
+            await model.reloadJournal()
+            guard !Task.isCancelled else { return }
+            await model.recheckPermission()
         }
         updatePolling()
     }
@@ -364,19 +377,34 @@ public final class AppModel {
     }
 
     func paneChanged() {
+        refreshClock()
         // Ушли с панели — вопрос, заданный на ней, снимается: вернувшись, владелец не должен найти «Начать» ждущей с прошлого раза.
         dropQuestions()
         switch selectedPane {
-        case .journal: Task { [weak self] in await self?.reloadJournal() }
-        case .profiles: Task { [weak self] in await self?.reloadProfiles() }
-        case .permissions: Task { [weak self] in await self?.recheckPermission() }
+        case .journal: background { await $0.reloadJournal() }
+        case .profiles: background { await $0.reloadProfiles() }
+        case .permissions: background { await $0.recheckPermission() }
         case .now, .settings: break
         }
         updatePolling()
     }
 
+    /// Запускает фоновую работу, которую `stop()` отменит. Остановленная (не запущенная) модель фоновых задач не заводит.
+    /// Прежние задачи не отменяются: проба права, начатая на панели «Права», должна закончиться, даже если владелец уже ушёл с неё.
+    func background(_ body: @escaping @MainActor (AppModel) async -> Void) {
+        guard started else { return }
+        let id = UUID()
+        backgroundTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            await body(self)
+            self.backgroundTasks.removeValue(forKey: id)
+        }
+    }
+
     /// Опросы живут, только пока владелец смотрит на нужную панель: журнал — раз в 2 с, право — раз в 2 с до 2 минут.
+    /// Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто их не отменил бы).
     func updatePolling() {
+        guard started else { return }
         let wantsJournal = isWindowVisible && selectedPane == .journal
         if wantsJournal, journalWatch == nil {
             journalWatch = Task { [weak self] in
@@ -451,17 +479,20 @@ public final class AppModel {
 
     // MARK: Баннер
 
-    /// Показывает итог действия на 8 секунд и запоминает его для строки в меню.
-    func show(_ message: (text: String, tone: StatusTone)) {
+    /// Показывает итог действия на 8 секунд (`sticky` — пока владелец сам не закроет) и запоминает его для строки в меню.
+    func show(_ message: (text: String, tone: StatusTone), sticky: Bool = false) {
         bannerCounter += 1
-        let banner = Banner(id: bannerCounter, text: message.text, tone: message.tone)
+        let banner = Banner(id: bannerCounter, text: message.text, tone: message.tone, sticky: sticky)
         self.banner = banner
         bannerTask?.cancel()
-        bannerTask = Task { [weak self] in
-            guard let sleep = self?.time.sleep else { return }
-            do { try await sleep(.seconds(8)) } catch { return }
-            guard let self, !Task.isCancelled, self.banner?.id == banner.id else { return }
-            self.banner = nil
+        bannerTask = nil
+        if !sticky {
+            bannerTask = Task { [weak self] in
+                guard let sleep = self?.time.sleep else { return }
+                do { try await sleep(.seconds(8)) } catch { return }
+                guard let self, !Task.isCancelled, self.banner?.id == banner.id else { return }
+                self.banner = nil
+            }
         }
         remember(message, id: banner.id)
     }
@@ -482,6 +513,7 @@ public final class AppModel {
 
     public func dismissBanner() {
         bannerTask?.cancel()
+        bannerTask = nil
         banner = nil
     }
 
@@ -497,10 +529,13 @@ public struct ChangePreview: Sendable, Equatable {
     /// Сухой прогон окон; `nil` — не делали (нет права или окна не записаны).
     public var windows: WindowRestoreReport?
     public var createdAt: Date
+    /// Какие экраны были подключены, когда считали. Набор сменился — карточка устарела и убирается. Пусто — не сверять.
+    public var screens: Set<SlotID>
 
-    public init(layout: LayoutDiff?, windows: WindowRestoreReport?, createdAt: Date) {
+    public init(layout: LayoutDiff?, windows: WindowRestoreReport?, createdAt: Date, screens: Set<SlotID> = []) {
         self.layout = layout
         self.windows = windows
         self.createdAt = createdAt
+        self.screens = screens
     }
 }

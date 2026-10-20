@@ -369,6 +369,31 @@ struct MainWindowTests {
         #expect(rig.displays.calls.filter { if case .checkWrite = $0 { true } else { false } }.count == 1)
     }
 
+    // MARK: Итог, который нужно дочитать
+
+    @Test("Залипший итог (провал проверки записи): у него есть крестик, нажатие закрывает; у обычного итога крестика нет")
+    func stickyBannerHasCloseButton() async throws {
+        let rig = ModelRig()
+        await rig.start()
+        let stage = HiddenWindow(MainWindow(model: rig.model))
+        defer { stage.close(); rig.model.stop() }
+        await stage.settle()
+        rig.model.show(("Проверка записи: экраны не удалось вернуть на место. Расставьте их в «Системных настройках → Мониторы»", .bad), sticky: true)
+        await stage.settle(800)  // сообщение выезжает снизу полсекунды: рамка крестика встаёт на место после анимации
+        #expect(stage.frames.frame("banner.close") != nil, "у залипшего итога есть крестик")
+        #expect(await stage.click("banner.close"))
+        #expect(await eventually { rig.model.banner == nil })
+
+        let plain = ModelRig()
+        await plain.start()
+        let plainStage = HiddenWindow(MainWindow(model: plain.model))
+        defer { plainStage.close(); plain.model.stop() }
+        await plainStage.settle()
+        plain.model.show(("Раскладка сохранена · 4 экрана", .good))
+        await plainStage.settle(800)
+        #expect(plain.model.banner != nil && plainStage.frames.frame("banner.close") == nil, "у обычного итога крестика нет — он исчезает сам")
+    }
+
     @Test("Настройки: переключатель автовосстановления и шаговик пауз нажимаются настоящей мышью")
     func settingsControls() async throws {
         let rig = ModelRig(settings: AppSettingsValues(autoRestore: false))

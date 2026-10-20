@@ -106,6 +106,8 @@ extension AppModel {
     func saveLayout() async {
         let result = await displays.saveCurrentLayout()
         show(ActionMessages.text(for: result, subject: .layout))
+        // Сохранённая раскладка изменилась — разница в карточке «Что изменится» считалась по прежней.
+        if result.isSuccess { preview = nil }
         await reloadProfiles()
         await reloadCanvas()
     }
@@ -117,7 +119,18 @@ extension AppModel {
         if permission == .granted, windowState.hasProfile {
             report = await windows.restoreNow(dryRun: true)
         }
-        preview = ChangePreview(layout: layout, windows: report, createdAt: time.now())
+        preview = ChangePreview(layout: layout, windows: report, createdAt: time.now(), screens: connectedScreens)
+    }
+
+    /// Какие экраны подключены и включены прямо сейчас (по местам). Сменился набор — «Что изменится» устарело.
+    var connectedScreens: Set<SlotID> {
+        Set(canvas.monitors.filter { $0.presence == .active }.map(\.slot))
+    }
+
+    /// «Что изменится» считалось для другого набора экранов — убирается.
+    func dropStalePreview() {
+        guard let preview, !preview.screens.isEmpty, preview.screens != connectedScreens else { return }
+        self.preview = nil
     }
 
     func applyLayout() async {
@@ -132,6 +145,7 @@ extension AppModel {
     func saveWindows() async {
         let result = await windows.saveWindows(pinned: true)
         show(ActionMessages.text(for: result, subject: .windows))
+        if result.isSuccess { preview = nil }
         await reloadProfiles()
         await reloadCanvas()
     }
@@ -146,6 +160,7 @@ extension AppModel {
     func undo() async {
         let result = await windows.undo()
         show(ActionMessages.text(for: result, subject: .undo))
+        if result.isSuccess { preview = nil }
         await reloadCanvas()
     }
 
@@ -245,6 +260,7 @@ extension AppModel {
             show(ActionMessages.text(for: layout, subject: .profile))
             return
         }
+        preview = nil
         let windowsResult = await windows.deleteWindows(setID: id)
         show(ActionMessages.text(for: windowsResult.kind == .failed ? windowsResult : layout, subject: .profile))
         await reloadProfiles()
@@ -328,8 +344,12 @@ extension AppModel {
         activity = .checkingWrite
         defer { activity = nil }
         let result = await displays.checkWrite(check)
-        lastWriteCheck = WriteCheckRecord(check: check, result: result, at: time.now())
-        show(ActionMessages.writeCheck(result))
+        // Итогом считаются только «работает» и «не удалось»: отказ («нужны две панели») не вытесняет прежний итог на панели.
+        if result.kind == .done || result.kind == .failed {
+            lastWriteCheck = WriteCheckRecord(check: check, result: result, at: time.now())
+        }
+        // Провал держится на экране, пока владелец сам не закроет: в тексте совет, что делать, если экраны не вернулись.
+        show(ActionMessages.writeCheck(result), sticky: result.kind == .failed)
         await reloadCanvas()
     }
 
@@ -383,8 +403,10 @@ extension AppModel {
     /// Открыть окно (на заданной панели). Вызывается только из нажатия владельца (меню или кнопка) и при повторном
     /// запуске программы; выход на передний план — замыкание оболочки.
     func openWindow(_ pane: Pane?) {
+        // Открывалки нет — окно открыть нечем, и программа не выходит вперёд без окна.
+        guard let windowOpener else { return }
         if let pane { selectedPane = pane }
-        windowOpener?()
+        windowOpener()
         activateApp()
     }
 

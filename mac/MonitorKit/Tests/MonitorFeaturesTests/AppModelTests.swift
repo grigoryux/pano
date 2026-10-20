@@ -436,6 +436,7 @@ struct AppModelTests {
         await rig.time.advance(milliseconds: 800)
         await rig.model.confirmWriteCheck()
         #expect(rig.model.banner?.tone == .bad)
+        #expect(rig.model.banner?.sticky == true, "провал проверки записи не исчезает сам: в тексте совет, что делать")
         #expect(rig.model.banner?.text == "Проверка записи: macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
         #expect(ActionMessages.writeCheckDetail(rig.model.lastWriteCheck?.result ?? .done()).hasPrefix("MacOS") == false, "название системы с заглавной не пишем")
         #expect(rig.model.lastWriteCheck?.result.kind == .failed)

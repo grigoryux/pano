@@ -1,15 +1,18 @@
 import Foundation
 
-/// Короткое сообщение под кнопками после действия: что вышло. Исчезает само.
+/// Короткое сообщение под кнопками после действия: что вышло. Исчезает само, кроме итога, который нужно дочитать (`sticky`).
 public struct Banner: Sendable, Equatable, Identifiable {
     public var id: Int
     public var text: String
     public var tone: StatusTone
+    /// Не исчезает само: висит, пока владелец не закроет его крестиком (провал проверки записи — в тексте совет, что делать дальше).
+    public var sticky: Bool
 
-    public init(id: Int, text: String, tone: StatusTone) {
+    public init(id: Int, text: String, tone: StatusTone, sticky: Bool = false) {
         self.id = id
         self.text = text
         self.tone = tone
+        self.sticky = sticky
     }
 
     /// Значок по смыслу.
