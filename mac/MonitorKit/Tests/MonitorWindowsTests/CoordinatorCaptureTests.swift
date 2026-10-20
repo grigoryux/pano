@@ -205,6 +205,44 @@ struct CoordinatorCaptureTests {
         #expect(h.savedDocument().profile(for: "set-A")?.lastGood.count == 3, "новая запись легла на чистое место")
     }
 
+    @Test("Раскладку подтвердить не удалось (degraded): восстановления нет, снимков нет, кнопка отвечает отказом")
+    func degradedPhaseFreezesEverything() async throws {
+        let h = try Harness(mode: .active)
+        await h.coordinator.handle(phase: .degraded(reason: "macOS вернула свою раскладку"))
+        await h.coordinator.drain()
+        await ticks(h, 40)
+        #expect(h.desktop.moveCalls.isEmpty && h.desktop.scanCount == 0 && h.desktop.snapshotCount == 0)
+        let report = await h.coordinator.restoreNow(dryRun: false)
+        #expect(report.outcome == .displaysNotVerified)
+        let status = await h.coordinator.status()
+        #expect(status.epoch == nil)
+        guard case .closed(let blocks) = status.capture else {
+            Issue.record("затвор должен быть закрыт")
+            return
+        }
+        #expect(blocks.contains(.displaysDegraded))
+        #expect(h.events(of: "window.freeze").first?.fields["reason"] == .string("degraded"))
+    }
+
+    @Test("Список отложенных относится к одному набору экранов: «нестабильно» его очищает")
+    func pendingListIsClearedWhenDisplaysChange() async throws {
+        let record = Fixture.record("com.example.closed", title: "Закрытое", slot: Fixture.right, frame: Fixture.frame(on: Fixture.right, x: 50, y: 60, width: 700, height: 500))
+        let h = try Harness(mode: .shadow, document: Scenario.document(lastGood: Scenario.records() + [record]))
+        await h.verify()
+        #expect(await h.coordinator.status().pendingCount == 1)
+        await h.coordinator.handle(phase: .unstable(since: Harness.startDate))
+        #expect(await h.coordinator.status().pendingCount == 0)
+    }
+
+    @Test("Неполный набор экранов с известным профилем восстанавливается, а снимается только полный")
+    func incompleteSetIsRestoredButNotCaptured() async throws {
+        let h = try Harness(mode: .active)
+        await h.verify(1, complete: false)
+        #expect(h.desktop.moveCalls.count == 3, "профиль этого набора есть — окна возвращаются")
+        await ticks(h, 60)
+        #expect(h.events(of: "window.capture").isEmpty)
+    }
+
     @Test("Немедленное обновление «последнего хорошего» разрешено только при открытых условиях")
     func saveNowUnpinnedRespectsTheGate() async throws {
         let h = try freshHarness()

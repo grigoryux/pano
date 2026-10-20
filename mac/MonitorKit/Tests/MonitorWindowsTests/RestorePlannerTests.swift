@@ -111,6 +111,22 @@ struct RestorePlannerTests {
         #expect(moved.moves.count == 1 && moved.skipped.isEmpty)
     }
 
+    @Test("Окно, уже стоящее там, где записано, остаётся, даже если запись частично за краем экрана")
+    func windowAtItsRecordedPlaceIsLeftEvenIfPartlyOffScreen() {
+        // Владелец сдвинул окно так, что нижняя часть ушла за край экрана (так бывает, macOS это позволяет).
+        let recorded = Fixture.frame(on: Fixture.middle, x: 200, y: 1000, width: 800, height: 500)  // низ на 220 пт ниже экрана
+        let record = Fixture.record(app, title: "Док", slot: Fixture.middle, frame: recorded)
+        let live = Fixture.live(1, app, title: "Док", frame: recorded)
+        let plan = RestorePlanner.plan(records: [record], scan: scan([live]), areas: areas)
+        #expect(plan.moves.isEmpty && plan.skipped(.alreadyInPlace) == 1)
+        // А сгребённое на ноутбук окно возвращается на место с прижимом к видимой области.
+        var collapsed = live
+        collapsed.frame = CGRect(x: 50, y: 50, width: 800, height: 500)
+        let restore = RestorePlanner.plan(records: [record], scan: scan([collapsed]), areas: areas)
+        #expect(restore.moves.count == 1 && restore.moves[0].wasClamped)
+        #expect(restore.moves[0].to.maxY <= 0 + 0.001, "прижато к видимой области")
+    }
+
     @Test("Свёрнутые и полноэкранные окна не двигаем и не переключаем, а сообщаем")
     func minimizedAndFullScreenAreReportedNeverMoved() {
         let pair = collapsedPair()
@@ -213,6 +229,38 @@ struct RestorePlannerTests {
         let options = PlanOptions(onlyRecords: [two.record.id])
         let plan = RestorePlanner.plan(records: [one.record, two.record], scan: scan([one.live, two.live]), areas: areas, options: options)
         #expect(plan.moves.map(\.recordID) == [two.record.id])
+    }
+
+    @Test("Сетка 2×2 на правой панели: два окна Telegram, WhatsApp и Zalo после схлопывания возвращаются каждое в свою ячейку")
+    func rightPanelGridIsRestoredCellByCell() {
+        let telegram = "ru.keepcoder.Telegram"
+        // Окна ставятся под строкой меню (38 пт сверху): выше видимой области macOS их не пускает.
+        func cell(_ column: CGFloat, _ row: CGFloat) -> CGRect {
+            Fixture.frame(on: Fixture.right, x: column * 1280, y: 40 + row * 760, width: 1280, height: 760)
+        }
+        let records = [
+            Fixture.record(telegram, title: "Чат А", volatile: true, ordinal: 0, slot: Fixture.right, frame: cell(0, 0)),
+            Fixture.record(telegram, title: "Чат Б", volatile: true, ordinal: 1, slot: Fixture.right, frame: cell(1, 0)),
+            Fixture.record("net.whatsapp.WhatsApp", title: "WhatsApp", ordinal: 0, slot: Fixture.right, frame: cell(0, 1)),
+            Fixture.record("com.vng.zalo", title: "Zalo", ordinal: 0, slot: Fixture.right, frame: cell(1, 1)),
+        ]
+        // Все четыре окна свалены на ноутбук друг на друга, один размер; заголовки Telegram уже другие.
+        let collapsed = [
+            Fixture.live(1, telegram, title: "Новое сообщение", frame: CGRect(x: 80, y: 80, width: 1280, height: 760), pid: 11, ordinal: 0),
+            Fixture.live(2, telegram, title: "Другой чат", frame: CGRect(x: 100, y: 100, width: 1280, height: 760), pid: 11, ordinal: 1),
+            Fixture.live(3, "net.whatsapp.WhatsApp", title: "WhatsApp", frame: CGRect(x: 120, y: 120, width: 1280, height: 760), pid: 12),
+            Fixture.live(4, "com.vng.zalo", title: "Zalo", frame: CGRect(x: 140, y: 140, width: 1280, height: 760), pid: 13),
+        ]
+        let running: Set<String> = [telegram, "net.whatsapp.WhatsApp", "com.vng.zalo"]
+        for windows in [collapsed, collapsed.reversed()] {
+            let plan = RestorePlanner.plan(records: records, scan: scan(Array(windows), running: running), areas: areas)
+            #expect(plan.moves.count == 4)
+            let target = Dictionary(uniqueKeysWithValues: plan.moves.map { ($0.handle.token, $0.to) })
+            #expect(near(try! #require(target[1]), cell(0, 0)), "первое окно Telegram — в левую верхнюю ячейку")
+            #expect(near(try! #require(target[2]), cell(1, 0)), "второе окно Telegram — в правую верхнюю ячейку")
+            #expect(near(try! #require(target[3]), cell(0, 1)))
+            #expect(near(try! #require(target[4]), cell(1, 1)))
+        }
     }
 
     @Test("План детерминирован: тот же вход — тот же результат")

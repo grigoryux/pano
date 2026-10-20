@@ -220,16 +220,19 @@ public actor WindowCoordinator {
         switch newPhase {
         case .unstable:
             epoch = nil
+            ledger.clear()
             gate.displaysUnstable()
             log("window.freeze", ["reason": "unstable"])
         case .degraded:
             epoch = nil
+            ledger.clear()
             gate.displaysDegraded()
             log("window.freeze", ["reason": "degraded"])
         case .verified(let verified):
             if epochStateNumber != verified.number {
                 epochState = EpochState()
                 epochStateNumber = verified.number
+                ledger.clear()  // отложенные записи прежнего набора экранов новому не нужны
             }
             epoch = verified
             gate.displaysVerified(epoch: verified.number, complete: verified.isComplete, at: time.now())

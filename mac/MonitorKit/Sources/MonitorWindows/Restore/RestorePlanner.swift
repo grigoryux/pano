@@ -164,7 +164,9 @@ public enum RestorePlanner {
             let raw = record.placement.target(onDisplay: area.bounds)
             let minimum = Self.minimumSize(for: record.bundleID, options: options)
             let target = clamp(raw, to: area.visibleFrame, minimumSize: minimum)
-            if options.tolerance.isWithin(window.frame, of: target) {
+            // Окно, уже стоящее там, где записано (даже частично за краем экрана, как поставил владелец), не двигаем:
+            // прижим нужен, когда геометрия изменилась, а не для того, чтобы спорить с расстановкой владельца.
+            if options.tolerance.isWithin(window.frame, of: target) || options.tolerance.isWithin(window.frame, of: raw) {
                 plan.skipped.append(PlanSkip(recordID: record.id, bundleID: record.bundleID, reason: .alreadyInPlace))
                 continue
             }
