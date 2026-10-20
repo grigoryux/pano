@@ -217,6 +217,51 @@ extension AppModel {
         spawn { await $0.confirmDeletion() }
     }
 
+    // MARK: Затемнение экранов
+
+    /// Сколько процентов затемнения у экрана этого места (0 — не затемнён).
+    public func dimmingPercent(for slot: SlotID) -> Int {
+        settings.dimming[slot.rawValue] ?? 0
+    }
+
+    /// Задаёт затемнение экрана (проценты приводятся к шагу и пределу), запоминает и сразу применяет к подключённым экранам.
+    public func setDimming(_ percent: Int, for slot: SlotID) {
+        let value = DimmingRules.clamped(percent)
+        var updated = settings.dimming
+        if value > 0 { updated[slot.rawValue] = value } else { updated[slot.rawValue] = nil }
+        guard updated != settings.dimming else { return }
+        settings.dimming = updated
+        settingsStore.save(settings)
+        applyDimming()
+    }
+
+    /// Шаг кнопок «−» и «+» у экрана.
+    public func adjustDimming(_ slot: SlotID, by steps: Int) {
+        setDimming(dimmingPercent(for: slot) + steps * DimmingRules.step, for: slot)
+    }
+
+    /// «Убрать затемнение»: со всех экранов, в том числе отключённых сейчас.
+    public func resetDimming() {
+        guard !settings.dimming.isEmpty else { return }
+        settings.dimming = [:]
+        settingsStore.save(settings)
+        applyDimming()
+    }
+
+    /// Затемнён ли хоть один экран.
+    public var isDimmed: Bool { !settings.dimming.isEmpty }
+
+    /// Отдаёт слою затемнения то, что выбрано, для ПОДКЛЮЧЁННЫХ экранов (по подписям, как их видит окно). Отключённый экран
+    /// не затемняется, но его место помнится и вернётся вместе с ним.
+    func applyDimming() {
+        guard let dimmer else { return }
+        var byLabel: [String: Int] = [:]
+        for monitor in canvas.monitors where monitor.presence == .active {
+            if let percent = settings.dimming[monitor.slot.rawValue], percent > 0 { byLabel[monitor.name] = percent }
+        }
+        dimmer.apply(levels: byLabel)
+    }
+
     // MARK: Проверка записи
 
     /// «Проверить…» у строки проверки: ждёт подтверждения (в строке появляются «Начать» и «Отмена»).

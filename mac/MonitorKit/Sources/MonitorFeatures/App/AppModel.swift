@@ -24,6 +24,8 @@ public final class AppModel {
     let settingsStore: any SettingsStoring
     let time: TimeSource
     let installedCheck: (@Sendable () -> InstalledUpdate?)?
+    /// Живой слой затемнения экранов; `nil` — затемнения нет (тесты без него, листы состояний).
+    let dimmer: (any DimmingControlling)?
 
     // MARK: Выходы к владельцу (ставит оболочка приложения)
     /// Выйти на передний план. В программе — `OwnerAction.bringForward`; в тестах пусто.
@@ -96,7 +98,8 @@ public final class AppModel {
         journal: any EventJournal,
         settings: any SettingsStoring = MemorySettingsStore(),
         time: TimeSource = .system,
-        installedCheck: (@Sendable () -> InstalledUpdate?)? = nil
+        installedCheck: (@Sendable () -> InstalledUpdate?)? = nil,
+        dimmer: (any DimmingControlling)? = nil
     ) {
         self.displays = displays
         self.windows = windows
@@ -106,6 +109,7 @@ public final class AppModel {
         self.settingsStore = settings
         self.time = time
         self.installedCheck = installedCheck
+        self.dimmer = dimmer
         self.now = time.now()
     }
 
@@ -268,6 +272,7 @@ public final class AppModel {
         let (shown, ghostList) = await (monitors, ghosts)
         guard !Task.isCancelled else { return }
         canvas = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList)
+        applyDimming()
     }
 
     func reloadProfiles() async {

@@ -18,6 +18,9 @@ import MonitorWindows
 // сделали бы, но ничего не меняют. «Применить сейчас» срабатывает и при выключенном.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/// Живой слой затемнения подходит порту окна как есть.
+extension ScreenDimmer: DimmingControlling {}
+
 @MainActor
 final class LiveRuntime {
     let paths: MonitorPaths
@@ -31,6 +34,7 @@ final class LiveRuntime {
     private let windowTriggers: WorkspaceTriggers
     private let windowAdapter: WindowControlAdapter
     private let displayEvents: DisplayEventSource
+    private let dimmer: ScreenDimmer
     private var windowLoop: Task<Void, Never>?
     private var started = false
 
@@ -78,6 +82,7 @@ final class LiveRuntime {
                 await recorder.start()
                 await displayCoordinator.start()
             })
+        self.dimmer = ScreenDimmer()
         self.model = AppModel(
             displays: displayAdapter,
             windows: windowAdapter,
@@ -85,7 +90,8 @@ final class LiveRuntime {
             loginItem: LiveLoginItem(),
             journal: FileEventJournal(url: paths.eventsFile),
             settings: JSONSettingsStore(url: paths.settingsFile),
-            installedCheck: { installed?.update() }
+            installedCheck: { installed?.update() },
+            dimmer: dimmer
         )
     }
 

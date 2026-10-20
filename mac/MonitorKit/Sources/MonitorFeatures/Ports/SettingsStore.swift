@@ -15,23 +15,36 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
     /// что сделала бы; включает владелец.
     public var autoRestore: Bool
     public var tuning: RestoreTuning
+    /// Затемнение экранов, проценты 0…70 по МЕСТАМ экранов («левая»): место держится, пока экран отключён, и возвращается вместе с ним.
+    /// Нулей в словаре нет.
+    public var dimming: [String: Int]
 
-    public init(autoRestore: Bool = false, tuning: RestoreTuning = .standard) {
+    public init(autoRestore: Bool = false, tuning: RestoreTuning = .standard, dimming: [String: Int] = [:]) {
         self.autoRestore = autoRestore
         self.tuning = tuning
+        self.dimming = Self.cleaned(dimming)
+    }
+
+    /// Проценты приводятся к шагу и пределу, нули выбрасываются: файл настроек могли править руками.
+    static func cleaned(_ dimming: [String: Int]) -> [String: Int] {
+        dimming.compactMapValues { percent in
+            let value = DimmingRules.clamped(percent)
+            return value > 0 ? value : nil
+        }
     }
 
     /// Версия схемы файла. Файл более новой версии не перезаписывается (чужая схема — только чтение).
     public static let schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, autoRestore, tuning
+        case schemaVersion, autoRestore, tuning, dimming
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         autoRestore = try container.decodeIfPresent(Bool.self, forKey: .autoRestore) ?? false
         tuning = try container.decodeIfPresent(RestoreTuning.self, forKey: .tuning) ?? .standard
+        dimming = Self.cleaned(try container.decodeIfPresent([String: Int].self, forKey: .dimming) ?? [:])
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -39,6 +52,7 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
         try container.encode(Self.schemaVersion, forKey: .schemaVersion)
         try container.encode(autoRestore, forKey: .autoRestore)
         try container.encode(tuning, forKey: .tuning)
+        try container.encode(dimming, forKey: .dimming)
     }
 }
 

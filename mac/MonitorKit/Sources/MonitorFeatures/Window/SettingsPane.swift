@@ -39,6 +39,27 @@ struct SettingsPane: View {
                     HintLine(text: "Сейчас переключить нельзя: слой экранов не работает или файл раскладок повреждён.", symbol: "info.circle")
                 }
             }
+            section("Затемнение экранов") {
+                let screens = model.canvas.monitors.filter { $0.presence == .active }
+                if screens.isEmpty {
+                    HintLine(text: "Экраны ещё не прочитаны.")
+                } else {
+                    RowGroup {
+                        ForEach(Array(screens.enumerated()), id: \.element.id) { index, monitor in
+                            if index > 0 { GroupDivider(inset: 14) }
+                            dimmingRow(monitor)
+                        }
+                    }
+                }
+                HStack(alignment: .center, spacing: 12) {
+                    HintLine(text: "Яркость этих панелей с Mac не управляется, поэтому программа накладывает на экран тёмный прозрачный слой: картинка тускнеет, а сама подсветка остаётся прежней. Слой не мешает мыши и окнам; темнее 70 % не делается.")
+                    Spacer(minLength: 8)
+                    Button("Убрать затемнение") { model.resetDimming() }
+                        .buttonStyle(GlassButtonStyle(.regular))
+                        .disabled(!model.isDimmed)
+                        .registerFrame("settings.resetDimming")
+                }
+            }
             section("Проверка записи раскладки") {
                 RowGroup {
                     ForEach(Array(WriteCheck.allCases.enumerated()), id: \.element) { index, check in
@@ -118,6 +139,31 @@ struct SettingsPane: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .registerFrame(testID)
+    }
+
+    private func dimmingRow(_ monitor: CanvasMonitor) -> some View {
+        let percent = model.dimmingPercent(for: monitor.slot)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(monitor.name)
+                    .font(Typo.row)
+                Text(percent == 0 ? "не затемнён" : "затемнён на \(percent) %")
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            ValueStepper(
+                "\(percent) %",
+                canDecrease: percent > 0,
+                canIncrease: percent < DimmingRules.maximum,
+                decrease: { model.adjustDimming(monitor.slot, by: -1) },
+                increase: { model.adjustDimming(monitor.slot, by: 1) }
+            )
+            .registerFrame("settings.dimming.\(monitor.slot.rawValue)")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .contain)
     }
 
     private func writeCheckRow(_ check: WriteCheck) -> some View {

@@ -63,6 +63,7 @@ struct ModelRig {
     let login: FakeLoginItem
     let journal: FakeJournal
     let store: MemorySettingsStore
+    let dimmer: FakeDimmer
     let time: ManualTime
     let model: AppModel
 
@@ -81,10 +82,11 @@ struct ModelRig {
         login = FakeLoginItem()
         journal = FakeJournal()
         store = MemorySettingsStore(settings)
+        dimmer = FakeDimmer()
         time = ManualTime()
         model = AppModel(
             displays: displays, windows: windows, permissions: permissions, loginItem: login, journal: journal,
-            settings: store, time: time.source, installedCheck: installedCheck
+            settings: store, time: time.source, installedCheck: installedCheck, dimmer: dimmer
         )
         model.timeZone = MonitorFixtures.timeZone
     }

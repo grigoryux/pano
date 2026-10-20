@@ -128,7 +128,7 @@ func paneSheets() -> [Sheet] {
         Sheet(
             name: "settings", width: 1340,
             view: AnyView(
-                SheetFrame(title: "Настройки", subtitle: "Слева — как сейчас; справа — автовосстановление выключено, вход при загрузке не включился, паузы изменены") {
+                SheetFrame(title: "Настройки", subtitle: "Слева — как сейчас; справа — автовосстановление выключено, вход при загрузке не включился, паузы изменены, два экрана затемнены") {
                     HStack(alignment: .top, spacing: 30) {
                         PanelMock(width: 640) {
                             PaneView(pane: .settings, model: AppModel.showcase { $0.pane = .settings })
@@ -138,7 +138,8 @@ func paneSheets() -> [Sheet] {
                                 $0.pane = .settings
                                 $0.settings = AppSettingsValues(
                                     autoRestore: false,
-                                    tuning: RestoreTuning(settleSeconds: 5, settleAfterWakeSeconds: 10, unknownSetSeconds: 10, partialSetSeconds: 90)
+                                    tuning: RestoreTuning(settleSeconds: 5, settleAfterWakeSeconds: 10, unknownSetSeconds: 10, partialSetSeconds: 90),
+                                    dimming: [MonitorFixtures.left.rawValue: 30, MonitorFixtures.right.rawValue: 60]
                                 )
                                 $0.login = LoginItemState(enabled: false, problem: "Осталось разрешить: Системные настройки → Основные → Объекты входа.")
                             })
