@@ -159,7 +159,7 @@ extension AppModel {
                 windowsSkipped = windowsHint ?? "доступ к окнам ещё не проверен"
             }
         }
-        show(ActionMessages.restored(layout: layout, windows: report, windowsSkipped: windowsSkipped))
+        show(ActionMessages.restored(layout: layout, windows: report, windowsSkipped: windowsSkipped, autoRestore: settings.autoRestore))
         preview = nil
         await reloadCanvas()
     }
@@ -215,7 +215,7 @@ extension AppModel {
 
     func applyWindows() async {
         let report = await windows.restoreNow(dryRun: false)
-        show(ActionMessages.applyWindows(report))
+        show(ActionMessages.applyWindows(report, autoRestore: settings.autoRestore))
         preview = nil
         await reloadCanvas()
     }

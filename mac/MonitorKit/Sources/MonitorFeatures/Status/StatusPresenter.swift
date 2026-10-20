@@ -214,7 +214,7 @@ public enum StatusPresenter {
         case .partial(let placed, let total, let reasons):
             return StatusPresentation(
                 title: "Вернула \(RussianText.windows(placed)) из \(total)",
-                subtitle: partialSubtitle(reasons),
+                subtitle: partialSubtitle(reasons, autoRestore: autoRestore),
                 compact: "Вернула \(RussianText.outOf(placed, total))",
                 symbol: "exclamationmark.triangle.fill",
                 tone: .attention,
@@ -286,17 +286,17 @@ public enum StatusPresenter {
 
     private static let failureGlyph = MenuBarGlyph(symbol: "display.trianglebadge.exclamationmark")
 
-    /// Причины одной строкой: первые две, остальные — «и ещё N».
     /// «2 окна стоят не на своих местах», «1 окно стоит не на своём месте», «21 окно стоит не на своём месте».
     static func misplacedText(_ count: Int) -> String {
         RussianText.plural(count, one: "\(RussianText.windows(count)) стоит не на своём месте", few: "\(RussianText.windows(count)) стоят не на своих местах",
                            many: "\(RussianText.windows(count)) стоят не на своих местах")
     }
 
-    static func partialSubtitle(_ reasons: [PartialReason]) -> String {
+    /// Причины одной строкой: первые две, остальные — «и ещё N». Окна неоткрытого стола — с тем, что делать (по режиму).
+    static func partialSubtitle(_ reasons: [PartialReason], autoRestore: Bool = false) -> String {
         let reasons = reasons.filter { $0.count > 0 }
         guard !reasons.isEmpty else { return "Остальные окна не нашлись" }
-        let shown = reasons.prefix(2).map(\.text).joined(separator: "; ")
+        let shown = reasons.prefix(2).map { $0.text(autoRestore: autoRestore) }.joined(separator: "; ")
         let rest = reasons.count - 2
         return rest > 0 ? "\(shown); и ещё \(rest)" : shown
     }

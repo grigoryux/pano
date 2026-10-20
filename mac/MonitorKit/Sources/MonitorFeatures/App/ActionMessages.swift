@@ -139,7 +139,10 @@ enum ActionMessages {
 
     /// Итог «Вернуть»: что сдвинуто на экранах и что вернулось из окон.
     /// - Parameter windowsSkipped: почему окон не коснулись (нет права, окна не записаны, слой занят) — тогда «Всё уже на месте» было бы неправдой.
-    static func restored(layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String? = nil) -> (text: String, tone: StatusTone) {
+    /// - Parameter autoRestore: «Возвращать само» — от него зависит, что сказано про окна неоткрытых столов.
+    static func restored(
+        layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String? = nil, autoRestore: Bool = false
+    ) -> (text: String, tone: StatusTone) {
         guard layout.isSuccess else { return text(for: layout, subject: .layout) }
         var parts: [String] = []
         if layout.kind == .done {
@@ -156,7 +159,7 @@ enum ActionMessages {
             let head = parts.isEmpty ? "" : "Экраны возвращены, а окна нет: "
             return (head + (parts.isEmpty ? StatusPresenter.capitalized(refusal) : refusal), .attention)
         }
-        let windowsMessage = applyWindows(windows)
+        let windowsMessage = applyWindows(windows, autoRestore: autoRestore)
         if windows.planned == 0, parts.isEmpty { return windowsMessage }
         if windows.moved >= windows.planned, windows.reasons.isEmpty {
             if windows.planned > 0 { parts.append("окна возвращены (\(windows.moved))") }
@@ -202,15 +205,15 @@ enum ActionMessages {
     ///
     /// «Окна уже на местах» говорится только когда причин нет: сдвигать нечего, а часть окон не нашлась — это не «на местах»
     /// (приложение закрыто, окно на другом столе), и владелец должен узнать, что до этих окон программа не дотянулась.
-    static func applyWindows(_ report: WindowRestoreReport) -> (text: String, tone: StatusTone) {
+    static func applyWindows(_ report: WindowRestoreReport, autoRestore: Bool = false) -> (text: String, tone: StatusTone) {
         if let refusal = report.refusal { return (StatusPresenter.capitalized(refusal), .attention) }
         let missed = report.reasons.filter { $0.count > 0 }
         if report.dryRun {
             if report.planned > 0 { return ("Сдвинула бы \(RussianText.windows(report.planned))", .progress) }
-            return missed.isEmpty ? ("Окна уже на местах — сдвигать нечего", .neutral) : (nothingToMove(missed), .attention)
+            return missed.isEmpty ? ("Окна уже на местах — сдвигать нечего", .neutral) : (nothingToMove(missed, autoRestore: autoRestore), .attention)
         }
         if report.planned == 0 {
-            return missed.isEmpty ? ("Окна уже на местах", .neutral) : (nothingToMove(missed), .attention)
+            return missed.isEmpty ? ("Окна уже на местах", .neutral) : (nothingToMove(missed, autoRestore: autoRestore), .attention)
         }
         if report.moved >= report.planned && report.reasons.isEmpty {
             return ("Окна возвращены · \(RussianText.windows(report.moved))", .good)
@@ -218,20 +221,27 @@ enum ActionMessages {
         return ("Вернула \(RussianText.windows(report.moved)) из \(report.planned)", .attention)
     }
 
-    /// «Сдвигать нечего, но 3 окна не нашла» — начало фразы, когда двигать нечего, а часть окон не нашлась.
+    /// «Сдвигать нечего, но 3 окна не нашла» — начало фразы, когда двигать нечего, а часть окон не нашлась. Окна известного
+    /// неоткрытого стола найдены — в «не нашла» они не идут (только они — просто «Сдвигать нечего»).
     static func nothingToMoveHeadline(_ reasons: [PartialReason]) -> String {
-        let total = reasons.filter { $0.count > 0 }.reduce(0) { $0 + $1.count }
-        return "Сдвигать нечего, но \(RussianText.windows(total)) не нашла"
+        let total = reasons.filter { $0.count > 0 && !$0.isWaitingForDesktop }.reduce(0) { $0 + $1.count }
+        return total > 0 ? "Сдвигать нечего, но \(RussianText.windows(total)) не нашла" : "Сдвигать нечего"
     }
 
     /// То же одной строкой с причинами: «…не нашла: приложение не запущено (2), другой стол (1)». Причина одна — без числа,
-    /// оно уже стоит в начале фразы.
-    static func nothingToMove(_ reasons: [PartialReason]) -> String {
+    /// оно уже стоит в начале фразы. Окна неоткрытых столов — по столу и с тем, что делать: «…; 2 окна ждут стол 2 на левой:
+    /// встанут, когда его откроете» (по одной причине на стол, поэтому «другой стол» не повторяется).
+    static func nothingToMove(_ reasons: [PartialReason], autoRestore: Bool = false) -> String {
         let reasons = reasons.filter { $0.count > 0 }
-        let list = reasons.count == 1
-            ? reasons[0].kind.phrase
-            : reasons.map { "\($0.kind.phrase) (\($0.count))" }.joined(separator: ", ")
-        return "\(nothingToMoveHeadline(reasons)): \(list)"
+        let missed = reasons.filter { !$0.isWaitingForDesktop }
+        let waiting = reasons.filter(\.isWaitingForDesktop).map { $0.text(autoRestore: autoRestore) }
+        guard !missed.isEmpty else {
+            return waiting.isEmpty ? "Сдвигать нечего" : "Сдвигать нечего — " + waiting.joined(separator: "; ")
+        }
+        let list = missed.count == 1
+            ? missed[0].kind.phrase
+            : missed.map { "\($0.kind.phrase) (\($0.count))" }.joined(separator: ", ")
+        return (["\(nothingToMoveHeadline(missed)): \(list)"] + waiting).joined(separator: "; ")
     }
 }
 

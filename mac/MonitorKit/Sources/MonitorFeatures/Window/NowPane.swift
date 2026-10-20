@@ -143,7 +143,7 @@ struct PreviewCard: View {
                         section("Окна") {
                             // Что сказать, решает `PreviewPresenter`: отказ слоя — жёлтым, с причиной; «уже на местах» — только
                             // когда сдвигать нечего и причин нет.
-                            ForEach(PreviewPresenter.windowLines(windows)) { row in
+                            ForEach(PreviewPresenter.windowLines(windows, autoRestore: model.settings.autoRestore)) { row in
                                 line(row.text, symbol: row.symbol, tone: row.tone.palette)
                             }
                         }

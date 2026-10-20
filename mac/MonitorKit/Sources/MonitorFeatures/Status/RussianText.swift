@@ -1,4 +1,5 @@
 import Foundation
+import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Русские формы слов и коротких величин для строк состояния. Всё чистое: часовой пояс и «сейчас» передаются
@@ -23,6 +24,28 @@ public enum RussianText {
     /// «9 окон».
     public static func windows(_ number: Int) -> String {
         "\(number) \(plural(number, one: "окно", few: "окна", many: "окон"))"
+    }
+
+    /// Где: «на левой», «на средней», «на правой», «на ноутбуке» (и с номером: «на левой 2»); экран с другим именем — «на экране
+    /// «Dell U2723»». Имена мест назначает слой экранов (`Identity.baseName`).
+    public static func onScreen(_ slot: SlotID) -> String {
+        let raw = slot.rawValue
+        var base = raw
+        var suffix = ""
+        if let space = raw.lastIndex(of: " "), Int(raw[raw.index(after: space)...]) != nil {
+            base = String(raw[..<space])
+            suffix = String(raw[space...])
+        }
+        let place: String? = switch base {
+        case "левая": "левой"
+        case "средняя": "средней"
+        case "правая": "правой"
+        case "ноутбук": "ноутбуке"
+        case "экран": "экране"
+        default: nil
+        }
+        guard let place else { return "на экране «\(raw)»" }
+        return "на \(place)\(suffix)"
     }
 
     /// «3 из 4» — две величины без единицы.

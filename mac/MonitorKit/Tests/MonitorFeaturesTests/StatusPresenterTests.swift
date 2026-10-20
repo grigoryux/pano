@@ -64,6 +64,17 @@ struct StatusPresenterTests {
         #expect(StatusPresenter.present(.paused, now: now, misplacedWindows: 2).title == "Само не возвращаю", "другие состояния — как были")
     }
 
+    @Test("Вернула не все: окна неоткрытого стола названы по столу, а что делать — по «Возвращать само»")
+    func partialWithDesktop() {
+        let reasons = [PartialReason(.otherSpace, 2, desktop: DesktopRef(number: 2, slot: "левая")), PartialReason(.appNotRunning, 1)]
+        let shadow = present(.partial(placed: 6, total: 9, reasons: reasons), autoRestore: false)
+        #expect(shadow.subtitle == "2 окна ждут стол 2 на левой: откройте его и нажмите «Вернуть»; 1 окно: приложение не запущено")
+        let auto = present(.partial(placed: 6, total: 9, reasons: reasons), autoRestore: true)
+        #expect(auto.subtitle == "2 окна ждут стол 2 на левой: встанут, когда его откроете; 1 окно: приложение не запущено")
+        #expect(present(.partial(placed: 7, total: 9, reasons: [PartialReason(.otherSpace, 1)])).subtitle == "1 окно: другой стол",
+                "стол неизвестен — прежний текст")
+    }
+
     @Test("Не на своих местах считаются только окна открытых столов: до окон неоткрытого «Вернуть» не дотянется")
     func misplacedCountsOpenDesktopsOnly() {
         var desks = MonitorFixtures.desks()

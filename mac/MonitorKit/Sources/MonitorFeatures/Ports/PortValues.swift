@@ -581,8 +581,25 @@ public struct PartialReason: Sendable, Equatable, Hashable {
         self.desktop = desktop
     }
 
-    /// «2 окна: приложение не запущено».
-    public var text: String { "\(RussianText.windows(count)): \(kind.phrase)" }
+    /// «2 окна: приложение не запущено»; окна неоткрытого стола с известным номером — «2 окна ждут стол 2 на левой».
+    public var text: String {
+        if isWaitingForDesktop, let desktop {
+            let verb = RussianText.plural(count, one: "ждёт", few: "ждут", many: "ждут")
+            return "\(RussianText.windows(count)) \(verb) стол \(desktop.number) \(RussianText.onScreen(desktop.slot))"
+        }
+        return "\(RussianText.windows(count)): \(kind.phrase)"
+    }
+
+    /// Окна найдены, но стоят на известном неоткрытом столе (номер знает только точный источник столов).
+    public var isWaitingForDesktop: Bool { kind == .otherSpace && desktop != nil }
+
+    /// То же, что `text`, и что делать с окнами неоткрытого стола: с «Возвращать само» они встанут сами, когда стол откроют; в
+    /// режиме тени повтор отложенных сухой — стол нужно открыть и нажать «Вернуть».
+    public func text(autoRestore: Bool) -> String {
+        guard isWaitingForDesktop else { return text }
+        let verb = RussianText.plural(count, one: "встанет", few: "встанут", many: "встанут")
+        return autoRestore ? "\(text): \(verb), когда его откроете" : "\(text): откройте его и нажмите «Вернуть»"
+    }
 }
 
 /// Рабочий стол, на котором ждут окна: номер по порядку на экране (как «Рабочий стол 3» в Mission Control) и место экрана.

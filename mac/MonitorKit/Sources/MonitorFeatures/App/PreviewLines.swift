@@ -32,7 +32,8 @@ enum PreviewPresenter {
         }
     }
 
-    static func windowLines(_ report: WindowRestoreReport) -> [PreviewLine] {
+    /// `autoRestore` — что сказать про окна неоткрытых столов: встанут сами или «откройте стол и нажмите «Вернуть»».
+    static func windowLines(_ report: WindowRestoreReport, autoRestore: Bool = false) -> [PreviewLine] {
         var texts: [(String, StatusTone, String)] = []
         if let refusal = report.refusal {
             // Прогон не состоялся (нет права, экраны не подтверждены, окна не записаны…): причина словами.
@@ -46,7 +47,7 @@ enum PreviewPresenter {
             } else {
                 texts.append((ActionMessages.nothingToMoveHeadline(missed), .attention, "exclamationmark.triangle.fill"))
             }
-            for reason in missed { texts.append((reason.text, .attention, "exclamationmark.circle")) }
+            for reason in missed { texts.append((reason.text(autoRestore: autoRestore), .attention, "exclamationmark.circle")) }
         }
         return texts.enumerated().map { PreviewLine(id: $0.offset, text: $0.element.0, tone: $0.element.1, symbol: $0.element.2) }
     }
