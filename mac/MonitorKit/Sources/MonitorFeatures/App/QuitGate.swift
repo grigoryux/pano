@@ -14,8 +14,10 @@ public enum QuitGate {
         model.activity == .checkingWrite
     }
 
-    /// Ждёт, пока проверка закончится (она сама возвращает экраны). `limit` — страховка от зависания: вышел срок — выходим как есть.
-    public static func waitUntilSafe(model: AppModel, limit: Duration = .seconds(90), poll: Duration = .milliseconds(200)) async {
+    /// Ждёт, пока проверка закончится (она сама возвращает экраны: около 25 секунд). `limit` — страховка от зависания: вышел срок —
+    /// выходим как есть. Срок короче, чем у помощника перезапуска (он ждёт выхода программы 60 секунд, `Relaunch.defaultTicks`):
+    /// иначе при зависшей проверке «Перезапустить» молча не открыл бы программу снова.
+    public static func waitUntilSafe(model: AppModel, limit: Duration = .seconds(50), poll: Duration = .milliseconds(200)) async {
         let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: limit)
         while mustWait(model), clock.now < deadline {

@@ -72,6 +72,22 @@ struct DisplayControlAdapterTests {
         #expect(later.kind == .done, "\(later)")
     }
 
+    @Test("Пока идёт проверка записи, «Сохранить» отказывает: экраны сдвинуты нарочно, сохранить их как раскладку нельзя")
+    func saveRefusedDuringWriteCheck() async throws {
+        let h = try await savedHarness()
+        let check = Task { await h.adapter.checkWrite(.swapNeighbors) }
+        await h.drive(3)  // сдвиг записан, идёт выдержка
+        let early = await h.adapter.saveCurrentLayout()
+        #expect(early.kind == .refused && early.message?.contains("проверка записи") == true, "\(early)")
+        #expect(await h.store.current().profiles.count == 1, "раскладка осталась прежней")
+        await h.drive(30)
+        let result = await check.value
+        #expect(result.kind == .done, "\(result)")
+        await h.drive(8)
+        let later = await h.call { await h.adapter.saveCurrentLayout() }
+        #expect(later.kind == .done, "после проверки сохранять можно: \(later)")
+    }
+
     @Test("Время «расстановка возвращена» не ползёт вперёд, когда окно просит перечитать то же состояние (после «Сохранить», «Удалить»)")
     func appliedTimeDoesNotCreep() async throws {
         let h = try await savedHarness()

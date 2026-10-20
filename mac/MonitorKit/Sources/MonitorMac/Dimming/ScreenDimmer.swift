@@ -85,12 +85,22 @@ public final class ScreenDimmer {
             overlays[number] = nil
         }
         for (number, target) in wanted {
-            let window = overlays[number] ?? makeWindow()
+            let existing = overlays[number]
+            let window = existing ?? makeWindow()
             overlays[number] = window
-            if window.frame != target.screen.frame { window.setFrame(target.screen.frame, display: true) }
+            // Пересборка идёт часто (модель зовёт её при каждом перечитывании экранов, то есть примерно раз в две секунды): окно
+            // трогаем только когда что-то изменилось, а «на передний план» просим только новое или скрытое окно.
+            var changed = existing == nil
+            if window.frame != target.screen.frame {
+                window.setFrame(target.screen.frame, display: true)
+                changed = true
+            }
             let color = NSColor.black.withAlphaComponent(CGFloat(target.percent) / 100)
-            if window.backgroundColor != color { window.backgroundColor = color }
-            window.orderFrontRegardless()
+            if window.backgroundColor != color {
+                window.backgroundColor = color
+                changed = true
+            }
+            if changed || !window.isVisible { window.orderFrontRegardless() }
         }
     }
 

@@ -533,7 +533,8 @@ public enum Stabilizer {
             }
             if state.attempt < 2 {
                 effects.append(log("apply.retry", ["entries": .int(diff.entries.count), "missing": .int(diff.missing.count)]))
-                state.forceApply = true
+                // Просьбу «применить сейчас» повтор не поднимает: она живёт с самого начала цикла (и снимается отзывом). Поднятая здесь,
+                // она пустила бы вторую запись в обход режима тени, когда владелец за эти 1,5 секунды выключил переключатель.
                 evaluate(profile, snapshot: snapshot)
             } else {
                 degrade("overridden_by_macos", status: .failed(.overriddenByMacOS), fields: ["entries": .int(diff.entries.count)])

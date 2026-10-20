@@ -187,6 +187,9 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     /// Для тестов и интерфейса: нынешнее состояние стабилизатора.
     public var currentState: StabilizerState { state }
 
+    /// Идёт проверка записи (или строится её план): экраны сдвинуты или вот-вот сдвинутся, снимать их как раскладку нельзя.
+    public var isChecking: Bool { checking || checkPlanning }
+
     // MARK: - Ход событий
 
     func handle(_ event: StabilizerEvent) {

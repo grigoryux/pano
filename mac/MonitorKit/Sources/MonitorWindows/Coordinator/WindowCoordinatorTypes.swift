@@ -115,11 +115,15 @@ public struct WindowStatus: Sendable, Equatable {
     public var canUndo: Bool
     /// Идёт возврат окон: `done` из `total` перемещений (публикуется при каждом перемещении); `nil` — возврат не идёт.
     public var restoring: RestoreProgress?
+    /// Отпечаток подтверждённого набора экранов (тот же ключ, что у профилей); `nil`, пока набор не подтверждён. Номер эпохи для
+    /// «тот же ли это набор» не годится: он растёт на каждое подтверждение, в том числе повторное подтверждение того же набора.
+    public var fingerprint: String?
 
     public init(
         mode: WindowMode = .shadow, permission: Bool = false, epoch: Int? = nil, capture: CaptureState = .closed([.displaysUnknown]),
         profileRecords: Int = 0, hasPinned: Bool = false, pendingCount: Int = 0, lastRestore: RestoreSummary? = nil, storeReadOnly: Bool = false,
-        seenWindows: Int? = nil, knownWindows: Int? = nil, canUndo: Bool = false, restoring: RestoreProgress? = nil
+        seenWindows: Int? = nil, knownWindows: Int? = nil, canUndo: Bool = false, restoring: RestoreProgress? = nil,
+        fingerprint: String? = nil
     ) {
         self.mode = mode
         self.permission = permission
@@ -134,6 +138,7 @@ public struct WindowStatus: Sendable, Equatable {
         self.knownWindows = knownWindows
         self.canUndo = canUndo
         self.restoring = restoring
+        self.fingerprint = fingerprint
     }
 }
 

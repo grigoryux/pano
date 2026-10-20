@@ -39,8 +39,9 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         var pump: Task<Void, Never>?
         /// Последний проход, в котором что-то произошло (см. `WindowMapping.isEventful`).
         var lastReal: RestoreSummary?
-        /// В какой эпохе набора экранов этот проход случился (`nil` — эпоха ещё не была подтверждена).
-        var lastRealEpoch: Int?
+        /// Какому набору экранов принадлежит этот проход (отпечаток набора). Пустая строка — набор тогда не был известен: такой итог
+        /// скрывается при первом же подтверждённом наборе (лучше скрыть, чем показать итог про неизвестно какой набор).
+        var lastRealSet: String?
         var current = WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false)
     }
 
@@ -105,13 +106,14 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         let state = book.withLock { book -> WindowLayerState in
             if let last = status.lastRestore, WindowMapping.isEventful(last), last.at != book.lastReal?.at {
                 book.lastReal = last
-                book.lastRealEpoch = status.epoch
+                book.lastRealSet = status.fingerprint ?? ""
             }
-            // Итог принадлежит набору экранов, в котором окна возвращали. Подтвердилась другая эпоха (подключили другой набор, экраны
-            // переподключились), а нового возврата ещё нет — прежний итог не показываем: «вернула 7 из 9» про набор, которого уже
-            // нет, перекрывал бы призыв «сохранить» и вводил бы в заблуждение. Пока экраны меняются (эпохи нет), итог остаётся.
+            // Итог принадлежит набору экранов, в котором окна возвращали. Подтвердился другой набор, а нового возврата ещё нет —
+            // прежний итог не показываем: «вернула 7 из 9» про набор, которого уже нет, перекрывал бы призыв «сохранить» и вводил бы
+            // в заблуждение. Повторное подтверждение ТОГО ЖЕ набора (сон, помеха) итог не прячет. Пока экраны меняются (набор не
+            // подтверждён), итог остаётся.
             var shown = book.lastReal
-            if let epoch = status.epoch, let boundTo = book.lastRealEpoch, epoch != boundTo { shown = nil }
+            if let set = status.fingerprint, let boundTo = book.lastRealSet, set != boundTo { shown = nil }
             let state = WindowMapping.layerState(status, lastReal: shown)
             book.current = state
             return state

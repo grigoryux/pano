@@ -41,6 +41,9 @@ struct MonitorApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Выход отложен до итога проверки записи (см. `applicationShouldTerminate`).
+    private var waitingForQuit = false
+
     /// Программа живёт в строке меню: закрытие последнего окна её не завершает.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
@@ -55,9 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let model = LiveFactory.model()
         guard QuitGate.mustWait(model) else { return .terminateNow }
-        Task { @MainActor in
-            await QuitGate.waitUntilSafe(model: model)
-            sender.reply(toApplicationShouldTerminate: true)
+        // Повторная просьба выйти, пока ждём, второго ответа системе не заводит: ответ один.
+        if !waitingForQuit {
+            waitingForQuit = true
+            Task { @MainActor in
+                await QuitGate.waitUntilSafe(model: model)
+                sender.reply(toApplicationShouldTerminate: true)
+            }
         }
         return .terminateLater
     }

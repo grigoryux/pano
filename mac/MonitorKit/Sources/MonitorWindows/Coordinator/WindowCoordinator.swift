@@ -246,7 +246,8 @@ public actor WindowCoordinator {
             seenWindows: lastScanCounts?.seen,
             knownWindows: lastScanCounts?.known,
             canUndo: !undoJournal.isEmpty && undoEpoch == epoch?.number,
-            restoring: restoreProgress
+            restoring: restoreProgress,
+            fingerprint: epoch?.fingerprint
         )
     }
 

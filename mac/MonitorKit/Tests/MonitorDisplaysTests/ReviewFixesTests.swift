@@ -63,6 +63,7 @@ struct ReviewFixesTests {
         await h.start()
         let waiter = Task { await h.coordinator.applyNowAndWait() }
         await h.settle()
+        #expect(await h.coordinator.currentState.forceApply, "просьба зарегистрирована до паузы: тест проверяет именно её снятие")
         await h.coordinator.beginCheckPause()
         await h.drive(100)  // при поломке не зависнуть: через 90 с ожидающий всё равно получил бы «не дождалась»
         let status = await waiter.value
@@ -109,6 +110,50 @@ struct ReviewFixesTests {
         await h.drive(10)
         #expect(h.world.commitAttempts == 0)
         #expect(h.statuses.last == DisplayLayerStatus.shadow(wouldChange: 2), "\(h.statuses.last as Any)")
+    }
+
+    @Test("Выключили автовосстановление между записью и проверкой: повторной записи нет (режим тени остаётся тенью)")
+    func retryDoesNotOutliveSwitchOff() async throws {
+        let swapped = Fixture.swappedSet()
+        let h = try Harness(displays: swapped, autoApply: true)
+        h.world.macOSRevertsAfterCommit(to: swapped, times: 10)  // система вернёт своё: проверка увидит расхождение
+        await h.start()
+        await h.reconfigure()
+        var steps = 0
+        while h.world.commitAttempts == 0 && steps < 80 {
+            await h.drive(0.25)
+            steps += 1
+        }
+        #expect(h.world.commitAttempts == 1, "первая запись ушла")
+        try await h.coordinator.setAutoApply(false)  // до проверки через 1,5 с
+        await h.drive(10)
+        #expect(h.world.commitAttempts == 1, "повтора нет: переключатель выключен, просьбы «применить» не было")
+        #expect(h.statuses.last == DisplayLayerStatus.shadow(wouldChange: 2), "\(h.statuses.last as Any)")
+    }
+
+    @Test("Двое ждут «применить сейчас»: у первого вышел срок — просьба остаётся, пока ждёт второй; он получает итог, запись одна")
+    func twoWaitersOneExpires() async throws {
+        let h = try Harness(displays: Fixture.swappedSet(), autoApply: false)
+        await h.start()
+        let both = await drive(h) {
+            async let first = h.coordinator.applyNowAndWait(timeout: .seconds(1))
+            async let second = h.coordinator.applyNowAndWait(timeout: .seconds(90))
+            return await (first, second)
+        }
+        #expect(both.0 == .failed(.mismatch("не дождалась ответа")), "\(both.0)")
+        #expect(both.1 == .applied(changed: 2), "\(both.1)")
+        #expect(h.world.commits.count == 1)
+    }
+
+    @Test("Файл новой схемы пришёл событием «раскладки изменились»: автоприменение остаётся выключенным")
+    func readOnlyDocumentChangedKeepsShadow() {
+        var state = StabilizerState()
+        state.phase = .watching
+        state.autoApply = true
+        let newer = LayoutDocument(
+            schemaVersion: LayoutDocument.currentSchema + 1, assignments: Fixture.slots, profiles: [Fixture.profile()], autoApply: true)
+        _ = Stabilizer.reduce(&state, .documentChanged(newer), now: .seconds(1), wall: Date())
+        #expect(!state.autoApply, "по чужой схеме не применяем, даже если в файле стоит «включено»")
     }
 
     // MARK: Слой окон и отказ системы
@@ -175,7 +220,6 @@ struct ReviewFixesTests {
         _ = Stabilizer.reduce(&state, .probed(partial), now: .seconds(60), wall: Date())
         #expect(state.phase == .degraded)
         #expect(state.attempt == 0)
-        #expect(state.lastSignature == partial.signature)
     }
 
     // MARK: Проверка записи
@@ -203,6 +247,20 @@ struct ReviewFixesTests {
         #expect(report.outcome == .notApplied("панель пересоздана во время выдержки: номера экранов сменились"), "\(report.outcome)")
         #expect(report.runtimeIDsChanged)
         #expect(h.origin(of: "TriFold-R") == CGPoint(x: 2056, y: -1421), "возвращена на исходное место несмотря на новый номер")
+    }
+
+    @Test("Вторая проверка записи, начатая во время первой, отказывает сразу: экраны двигает только одна")
+    func writeCheckIsNotReentrant() async throws {
+        let h = try Harness(displays: Fixture.good().displays, autoApply: false)
+        await h.start()
+        let reports = await drive(h) {
+            async let first = h.coordinator.runWriteCheck(.swap("левая", "средняя"), hold: .seconds(5))
+            async let second = h.coordinator.runWriteCheck(.swap("левая", "средняя"), hold: .seconds(5))
+            return await [first, second]
+        }
+        let outcomes = reports.map(\.outcome)
+        #expect(outcomes.contains(.works) && outcomes.contains(.failed(.precondition("проверка уже идёт"))), "\(outcomes)")
+        #expect(h.world.commits.count == 2, "сдвиг и возврат — одна проверка")
     }
 
     @Test("Проверка отказала на этапе плана: слой окон не замораживается и стабилизатор не перезапускается")

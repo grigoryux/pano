@@ -16,10 +16,10 @@ import Synchronization
 //   • данные и журнал лежат во ВРЕМЕННОЙ папке, настоящие раскладки владельца не читаются и не пишутся.
 // Шаги: набор собрался и «раскладки нет» → «Сохранить» (во временную папку) → «всё на месте», холст, список, разница пуста,
 // «Применить сейчас» говорит «менять нечего» → право → «Сохранить окна» и сухой прогон «сдвинула бы N».
-// Код 0 — всё сошлось; 1 — нет; 75 — проверять нечего (нет сессии пользователя) или нечего записывать из окон (на живом рабочем
-// столе владельца Accessibility не видит ни одного окна для профиля: экран заблокирован, всё на других столах) — экраны проверены,
-// окна пропущены.
-// В гейт не входит (идёт десятки секунд): запускается руками перед выдачей сборки.
+// Код 0 — всё сошлось; 1 — нет; 75 — проверять нечего: нет сессии пользователя, либо окна проверить нельзя (экран заблокирован — тогда
+// Accessibility не отдаёт окон, или у процесса нет права «Универсальный доступ») — экраны проверены, окна пропущены. Пропуск не
+// скрывает провал: если экран не заблокирован и право есть, пустой рабочий стол — красный.
+// Идёт в гейте последним шагом (десятки секунд, под общим замком) и руками перед выдачей сборки.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 private struct RefusingApplier: LayoutApplier {
@@ -157,36 +157,36 @@ enum RuntimeSmoke {
             print("        окна не проверены: экран заблокирован, Accessibility не отдаёт окна (проверить нельзя, это не вина программы)")
             windowsSkipped = true
         } else if state == .granted {
-            let verified = await wait(20) { windowState.value != nil }
-            check("слой окон отвечает", verified)
+            // Слой окон видит право (его собственное состояние, а не «поток отдал первое значение»).
+            var trusted = false
+            let deadline = Date().addingTimeInterval(20)
+            while Date() < deadline, !trusted {
+                trusted = await windowCoordinator.status().permission
+                if !trusted { try? await Task.sleep(for: .milliseconds(200)) }
+            }
+            check("слой окон отвечает: право видит", trusted)
             var save = await windowAdapter.saveWindows(pinned: true)
             for _ in 0..<10 where save.kind == .refused {
                 try? await Task.sleep(for: .milliseconds(500))
                 save = await windowAdapter.saveWindows(pinned: true)
             }
-            // На живом рабочем столе владельца окон для профиля может не быть (экран заблокирован, всё на других столах): это не
-            // поломка сборки, а «проверять нечего». Отличаем по слою окон: он сам говорит «записывать нечего».
-            if save.kind == .refused, await windowCoordinator.saveNow(pinned: true).outcome == .nothingToSave {
-                print("        окна не проверены: Accessibility сейчас не видит ни одного окна для профиля (экран заблокирован или все окна на других столах)")
-                windowsSkipped = true
-            } else {
-                check("«Сохранить окна для этого набора»", save.kind == .done, "\(save.kind), окон \(save.count ?? 0)\(save.message.map { ", \($0)" } ?? "")")
-                let dry = await windowAdapter.restoreNow(dryRun: true)
-                check("«Применить окна» (сухой прогон): сказала, что сдвинула бы", dry.refusal == nil && dry.dryRun,
-                      "сдвинула бы \(dry.planned)\(dry.refusal.map { ", отказ: \($0)" } ?? "")")
-                let after = windowState.value
-                check("слой окон: записи есть", after?.hasProfile == true, "записей \(after?.counts.saved ?? 0)")
-                let counts = after?.counts ?? .zero
-                check("слой окон: «видно N из M»", counts.seen > 0 && counts.known >= counts.seen, "видно \(counts.seen) из \(counts.known)")
-                // Раскладка и окна одного набора склеиваются в одну строку списка по общему отпечатку набора.
-                let infos = await windowAdapter.profileInfo()
-                let layoutKey = (await displayAdapter.profiles()).first?.id
-                check("профили: окна записаны под тем же ключом, что раскладка набора",
-                      infos.count == 1 && infos.first?.setID == layoutKey && infos.first?.pinnedCount == save.count,
-                      "окон в списке \(infos.first?.pinnedCount ?? -1), ключи \(infos.first?.setID == layoutKey ? "совпали" : "РАЗОШЛИСЬ")")
-            }
+            check("«Сохранить окна для этого набора»", save.kind == .done, "\(save.kind), окон \(save.count ?? 0)\(save.message.map { ", \($0)" } ?? "")")
+            let dry = await windowAdapter.restoreNow(dryRun: true)
+            check("«Применить окна» (сухой прогон): сказала, что сдвинула бы", dry.refusal == nil && dry.dryRun,
+                  "сдвинула бы \(dry.planned)\(dry.refusal.map { ", отказ: \($0)" } ?? "")")
+            let after = windowState.value
+            check("слой окон: записи есть", after?.hasProfile == true, "записей \(after?.counts.saved ?? 0)")
+            let counts = after?.counts ?? .zero
+            check("слой окон: «видно N из M»", counts.seen > 0 && counts.known >= counts.seen, "видно \(counts.seen) из \(counts.known)")
+            // Раскладка и окна одного набора склеиваются в одну строку списка по общему отпечатку набора.
+            let infos = await windowAdapter.profileInfo()
+            let layoutKey = (await displayAdapter.profiles()).first?.id
+            check("профили: окна записаны под тем же ключом, что раскладка набора",
+                  infos.count == 1 && infos.first?.setID == layoutKey && infos.first?.pinnedCount == save.count,
+                  "окон в списке \(infos.first?.pinnedCount ?? -1), ключи \(infos.first?.setID == layoutKey ? "совпали" : "РАЗОШЛИСЬ")")
         } else {
             print("        окна не проверены: у процесса нет права (для процесса из оболочки оно часто не наследуется)")
+            windowsSkipped = true
         }
 
         // 6. Проверка записи: какие панели выбраны на настоящем наборе — видно по отказу применителя («запрещена»); пока панелей
