@@ -1,0 +1,291 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Порты слоя окон. Чистая логика видит мир только через них; настоящие реализации (Accessibility, CoreGraphics,
+// NSWorkspace) живут в MonitorMac/Windows/, в тестах стоят подделки. Всё `Sendable`.
+//
+// ⛔ Писать в окна чужих программ можно только через `WindowMover`, и единственная настоящая его реализация лежит
+// в MonitorMac/Windows/ (за этим следит scripts/lint.sh). Тесты и гейт настоящий `WindowMover` не вызывают.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Непрозрачный указатель на живое окно. Остаётся тем же между опросами, пока окно живо (слой Accessibility
+/// опознаёт окно сравнением элементов), поэтому по нему можно следить за одним и тем же окном.
+public struct WindowHandle: Hashable, Sendable, Codable, CustomStringConvertible {
+    public var pid: Int32
+    public var token: UInt64
+
+    public init(pid: Int32, token: UInt64) {
+        self.pid = pid
+        self.token = token
+    }
+
+    public var description: String { "\(pid):\(token)" }
+}
+
+/// Значения роли и подроли Accessibility, по которым окно считается обычным.
+public enum WindowRole {
+    public static let window = "AXWindow"
+    public static let standardSubrole = "AXStandardWindow"
+}
+
+/// Окно, которое видит Accessibility.
+public struct LiveWindow: Sendable, Equatable {
+    /// Окна меньше этого не отслеживаются (плашки, подсказки, служебные).
+    public static let minimumTrackedSize = CGSize(width: 120, height: 80)
+
+    public var handle: WindowHandle
+    public var bundleID: String
+    /// Заголовок из Accessibility (из оконного сервера заголовки не читаются никогда).
+    public var title: String
+    public var role: String
+    public var subrole: String
+    public var docURL: String?
+    /// Рамка в общих координатах CG (левый верхний угол главного экрана, Y вниз).
+    public var frame: CGRect
+    public var isMinimized: Bool
+    public var isFullScreen: Bool
+    /// Порядковый номер среди окон этого приложения (в порядке Accessibility).
+    public var ordinal: Int
+
+    public init(
+        handle: WindowHandle,
+        bundleID: String,
+        title: String = "",
+        role: String = WindowRole.window,
+        subrole: String = WindowRole.standardSubrole,
+        docURL: String? = nil,
+        frame: CGRect,
+        isMinimized: Bool = false,
+        isFullScreen: Bool = false,
+        ordinal: Int = 0
+    ) {
+        self.handle = handle
+        self.bundleID = bundleID
+        self.title = title
+        self.role = role
+        self.subrole = subrole
+        self.docURL = docURL
+        self.frame = frame
+        self.isMinimized = isMinimized
+        self.isFullScreen = isFullScreen
+        self.ordinal = ordinal
+    }
+
+    /// Обычное окно (не диалог, не панель, не плавающее).
+    public var isStandard: Bool {
+        role == WindowRole.window && subrole == WindowRole.standardSubrole
+    }
+
+    /// Окно, которое попадает в профили: обычное и не меньше 120×80 пт.
+    public var isTracked: Bool {
+        isStandard && frame.width >= Self.minimumTrackedSize.width && frame.height >= Self.minimumTrackedSize.height
+    }
+}
+
+/// Почему окно известно оконному серверу, но не видно Accessibility.
+public enum CGOnlyClassification: String, Sendable, Codable, CaseIterable {
+    /// Лежит на другом рабочем столе (Space).
+    case otherSpace
+    /// Свёрнуто в Dock.
+    case minimized
+    /// Приложение скрыто (⌘H).
+    case hidden
+    /// Служебное: не обычное окно или приложение, окна которого мы не опрашиваем.
+    case nonStandard
+    /// На экране есть, а Accessibility его не отдаёт (приложение не отвечает или не поддерживает Accessibility).
+    case notExposed
+}
+
+/// Окно, которое знает только оконный сервер.
+public struct CGOnlyWindow: Sendable, Equatable {
+    public var number: Int
+    public var pid: Int32
+    public var bundleID: String?
+    public var bounds: CGRect
+    public var classification: CGOnlyClassification
+
+    public init(number: Int, pid: Int32, bundleID: String?, bounds: CGRect, classification: CGOnlyClassification) {
+        self.number = number
+        self.pid = pid
+        self.bundleID = bundleID
+        self.bounds = bounds
+        self.classification = classification
+    }
+}
+
+/// Итог одного опроса окон.
+public struct WindowScan: Sendable, Equatable {
+    /// Окна, видимые Accessibility (в том числе необычные: фильтр по `isStandard` делает вызывающий).
+    public var windows: [LiveWindow]
+    /// Окна, видимые только оконному серверу, с классификацией.
+    public var cgOnly: [CGOnlyWindow]
+    /// Приложения, которые сейчас запущены (по bundle id): без этого не отличить «окна нет» от «приложение не запущено».
+    public var runningBundleIDs: Set<String>
+    /// Приложения, которые не ответили в срок или признаны не отвечающими.
+    public var unresponsiveBundleIDs: Set<String>
+    public var appsScanned: Int
+    /// Сколько окон (≥ 100 пт, слой 0) знает оконный сервер.
+    public var windowServerCount: Int
+    /// Опрос оборван по дедлайну: часть приложений не успела.
+    public var deadlineHit: Bool
+
+    public init(
+        windows: [LiveWindow] = [],
+        cgOnly: [CGOnlyWindow] = [],
+        runningBundleIDs: Set<String> = [],
+        unresponsiveBundleIDs: Set<String> = [],
+        appsScanned: Int = 0,
+        windowServerCount: Int = 0,
+        deadlineHit: Bool = false
+    ) {
+        self.windows = windows
+        self.cgOnly = cgOnly
+        self.runningBundleIDs = runningBundleIDs
+        self.unresponsiveBundleIDs = unresponsiveBundleIDs
+        self.appsScanned = appsScanned
+        self.windowServerCount = windowServerCount
+        self.deadlineHit = deadlineHit
+    }
+
+    /// Обычные окна, которые попадают в профили.
+    public var trackedWindows: [LiveWindow] {
+        windows.filter(\.isTracked)
+    }
+}
+
+/// Окно в дешёвом снимке оконного сервера: номер, владелец, границы. Заголовков нет.
+public struct CGWindowEntry: Sendable, Equatable, Hashable {
+    public var number: Int
+    public var pid: Int32
+    public var bounds: CGRect
+
+    public init(number: Int, pid: Int32, bounds: CGRect) {
+        self.number = number
+        self.pid = pid
+        self.bounds = bounds
+    }
+}
+
+/// Дешёвый снимок: окна слоя 0 на экране, без Accessibility и без заголовков. Раз в 2 секунды сравнивается
+/// с прежним — так видно, что окна двигались, не дёргая приложения.
+public struct CGWindowSnapshot: Sendable, Equatable {
+    public var entries: [CGWindowEntry]
+
+    public init(entries: [CGWindowEntry] = []) {
+        self.entries = entries
+    }
+
+    /// Сводка снимка (FNV-1a по отсортированным номерам и целым границам). Одинаковые окна на одних местах —
+    /// одинаковая сводка, порядок записей не важен.
+    public var digest: UInt64 {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        func mix(_ value: Int64) {
+            var bits = UInt64(bitPattern: value)
+            for _ in 0..<8 {
+                hash ^= bits & 0xff
+                hash = hash &* 0x0000_0100_0000_01b3
+                bits >>= 8
+            }
+        }
+        for entry in entries.sorted(by: { $0.number < $1.number }) {
+            mix(Int64(entry.number))
+            mix(Int64(entry.pid))
+            mix(Int64(entry.bounds.minX.rounded()))
+            mix(Int64(entry.bounds.minY.rounded()))
+            mix(Int64(entry.bounds.width.rounded()))
+            mix(Int64(entry.bounds.height.rounded()))
+        }
+        return hash
+    }
+}
+
+/// Живая опись окон.
+public protocol WindowSource: Sendable {
+    /// Дешёвый снимок оконного сервера (без Accessibility, без заголовков).
+    func cgSnapshot() async -> CGWindowSnapshot
+    /// Полный опрос через Accessibility с классификацией того, чего Accessibility не видит. Сам держит дедлайн
+    /// и ограничение числа приложений параллельно; зависшее приложение не задерживает остальные.
+    func scan() async -> WindowScan
+}
+
+/// Просьба поставить окно.
+public struct MoveRequest: Sendable, Equatable {
+    public var handle: WindowHandle
+    public var target: CGRect
+
+    public init(handle: WindowHandle, target: CGRect) {
+        self.handle = handle
+        self.target = target
+    }
+}
+
+public enum MoveOutcome: String, Sendable, Codable, Equatable {
+    /// Окно встало в допуск цели (положение ±2 пт, размер ±3 пт или 1 %).
+    case moved
+    /// Окно сдвинулось, но приложение или система ограничили его (минимальный размер, край экрана).
+    case clamped
+    /// Приложение отказалось: ничего не изменилось или окно исчезло.
+    case refused
+    /// Приложение не отвечает.
+    case appUnresponsive
+}
+
+public struct MoveResult: Sendable, Equatable {
+    public var outcome: MoveOutcome
+    /// Рамка окна по последнему чтению; `nil`, если прочитать не удалось.
+    public var finalFrame: CGRect?
+    /// Сколько проходов понадобилось (до трёх).
+    public var passes: Int
+
+    public init(outcome: MoveOutcome, finalFrame: CGRect? = nil, passes: Int = 1) {
+        self.outcome = outcome
+        self.finalFrame = finalFrame
+        self.passes = passes
+    }
+}
+
+/// Единственный путь записи в окна чужих программ. Настоящая реализация — только в MonitorMac/Windows/.
+public protocol WindowMover: Sendable {
+    /// Ставит окно: положение, размер, положение; читает результат и при необходимости повторяет.
+    func move(_ request: MoveRequest) async -> MoveResult
+}
+
+/// Настоящая проба права Accessibility: читает окна Finder, а не полагается на `AXIsProcessTrusted()` одну
+/// (право может «залипнуть»: переключатель включён, а программа не доверена).
+public protocol PermissionProbe: Sendable {
+    func isTrusted() async -> Bool
+}
+
+/// Сколько секунд прошло с последнего перетаскивания мышью; пока кнопка зажата — 0. Чистый код сам
+/// `CGEventSource` не вызывает.
+public protocol DragProbe: Sendable {
+    func secondsSinceLastDrag() -> Double
+}
+
+/// Видимые области экранов (без строки меню и Dock) для набора, который подтвердил слой экранов.
+public protocol DisplayAreaProvider: Sendable {
+    func areas(for epoch: DisplayEpoch) async -> [SlotID: DisplayArea]
+}
+
+/// Запасной вариант без `NSScreen`: видимая область равна границам экрана.
+public struct BoundsDisplayAreas: DisplayAreaProvider {
+    public init() {}
+
+    public func areas(for epoch: DisplayEpoch) async -> [SlotID: DisplayArea] {
+        epoch.slots.mapValues { DisplayArea(bounds: $0.bounds) }
+    }
+}
+
+/// События, по которым слой окон повторяет отложенное или меняет условия снимка. Их подают живые наблюдатели.
+public enum WindowTrigger: Sendable, Equatable {
+    /// Сменился рабочий стол (Space): окна нового стола стали видны Accessibility.
+    case activeSpaceChanged
+    /// Запущено приложение: его окна могут понадобиться отложенным записям.
+    case appLaunched(bundleID: String)
+    /// Система засыпает: снимки окон замораживаются.
+    case willSleep
+    /// Система проснулась.
+    case wake
+}
