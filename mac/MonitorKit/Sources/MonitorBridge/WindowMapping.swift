@@ -7,7 +7,10 @@ import MonitorWindows
 //
 // Имя `WindowStatus` есть и у слоя окон, и у окна программы, поэтому тут оно всегда с именем модуля:
 // `MonitorWindows.WindowStatus` — что говорит слой, `MonitorFeatures.WindowStatus` — что видит владелец.
-// ⛔ Ни в одном значении нет имён приложений и заголовков окон: только числа и причины словами.
+// ⛔ Ни в одном значении нет имён приложений и заголовков окон: только числа и причины словами. Единственное исключение —
+// идентификатор пакета приложения у призрака окна (и у «приложений по экранам»): он нужен окну, чтобы взять у системы значок,
+// и живёт в памяти. В журнал и в тексты он не попадает (файл окон `windows.json` хранит его в записях окон с самого начала —
+// это файл самого слоя).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 enum WindowMapping {
@@ -41,14 +44,16 @@ enum WindowMapping {
             canUndo: status.canUndo)
     }
 
-    /// «Призрак» окна на холсте по записи слоя окон. Номер записи непрозрачный: имени приложения и заголовка в нём нет.
+    /// «Призрак» окна на холсте по записи слоя окон. Номер записи непрозрачный: имени приложения и заголовка в нём нет;
+    /// идентификатор пакета приложения идёт только в значок.
     static func ghost(_ record: GhostRecord) -> WindowGhost {
         let state: WindowGhost.State = switch record.state {
         case .inPlace: .inPlace
         case .willMove: .willMove
         case .waiting: .waiting
         }
-        return WindowGhost(id: record.id, slot: record.slot, fraction: record.frac, state: state, isPinned: record.isPinned)
+        return WindowGhost(
+            id: record.id, slot: record.slot, fraction: record.frac, state: state, isPinned: record.isPinned, bundleID: record.bundleID)
     }
 
     /// Причины, по которым окна итога не вернулись, по числам слоя окон.

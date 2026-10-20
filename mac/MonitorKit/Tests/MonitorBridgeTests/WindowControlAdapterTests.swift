@@ -128,20 +128,20 @@ struct WindowControlAdapterTests {
         #expect(infos == [WindowProfileInfo(setID: "set-1", pinnedCount: 1, pinnedAt: t0)])
     }
 
-    @Test("Призраки: записи слоя окон становятся призраками холста — те же номера, экраны, доли, закрепление и состояние")
+    @Test("Призраки: записи слоя окон становятся призраками холста — те же номера, экраны, доли, закрепление, состояние и приложение (для значка)")
     func ghostsMapping() async throws {
         let backend = FakeWindowBackend()
         let first = UUID(), second = UUID(), third = UUID()
         backend.set(ghosts: [
-            GhostRecord(id: first.uuidString, slot: "правая", frac: CGRect(x: 0, y: 0, width: 0.5, height: 0.49), isPinned: true, state: .inPlace),
-            GhostRecord(id: second.uuidString, slot: "средняя", frac: CGRect(x: 0.7, y: 0.1, width: 0.26, height: 0.5), isPinned: true, state: .willMove),
-            GhostRecord(id: third.uuidString, slot: "левая", frac: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), isPinned: false, state: .waiting),
+            GhostRecord(id: first.uuidString, slot: "правая", frac: CGRect(x: 0, y: 0, width: 0.5, height: 0.49), isPinned: true, state: .inPlace, bundleID: "com.example.mail"),
+            GhostRecord(id: second.uuidString, slot: "средняя", frac: CGRect(x: 0.7, y: 0.1, width: 0.26, height: 0.5), isPinned: true, state: .willMove, bundleID: "com.example.chat"),
+            GhostRecord(id: third.uuidString, slot: "левая", frac: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), isPinned: false, state: .waiting, bundleID: "com.example.notes"),
         ])
         let ghosts = await WindowControlAdapter(backend: backend).ghosts()
         #expect(ghosts == [
-            WindowGhost(id: first.uuidString, slot: "правая", fraction: CGRect(x: 0, y: 0, width: 0.5, height: 0.49), state: .inPlace, isPinned: true),
-            WindowGhost(id: second.uuidString, slot: "средняя", fraction: CGRect(x: 0.7, y: 0.1, width: 0.26, height: 0.5), state: .willMove, isPinned: true),
-            WindowGhost(id: third.uuidString, slot: "левая", fraction: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), state: .waiting, isPinned: false),
+            WindowGhost(id: first.uuidString, slot: "правая", fraction: CGRect(x: 0, y: 0, width: 0.5, height: 0.49), state: .inPlace, isPinned: true, bundleID: "com.example.mail"),
+            WindowGhost(id: second.uuidString, slot: "средняя", fraction: CGRect(x: 0.7, y: 0.1, width: 0.26, height: 0.5), state: .willMove, isPinned: true, bundleID: "com.example.chat"),
+            WindowGhost(id: third.uuidString, slot: "левая", fraction: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), state: .waiting, isPinned: false, bundleID: "com.example.notes"),
         ])
         #expect(await WindowControlAdapter(backend: FakeWindowBackend()).ghosts().isEmpty, "записей нет — призраков нет")
     }

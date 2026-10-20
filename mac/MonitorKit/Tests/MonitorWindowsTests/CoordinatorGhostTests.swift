@@ -123,6 +123,29 @@ struct CoordinatorGhostTests {
         #expect(await h.coordinator.ghostStateCount == 0, "памяти о записях закреплённого слоя, которого больше нет, не осталось")
     }
 
+    @Test("У каждого призрака — идентификатор пакета приложения его записи (по нему окно берёт значок): из закреплённого слоя, после снятия закрепления — из последнего хорошего")
+    func ghostsCarryTheBundleID() async throws {
+        let mail = "com.example.mail", chat = "com.example.chat", notes = "com.example.notes"
+        func record(_ bundleID: String, _ slot: SlotID) -> WindowRecord {
+            Fixture.record(bundleID, title: bundleID, slot: slot, frame: Fixture.frame(on: slot, x: 40, y: 80, width: 600, height: 400))
+        }
+        let lastGood = [record(mail, Fixture.left), record(chat, Fixture.middle)]
+        let pinned = [record(notes, Fixture.right)]
+        let h = try Harness(mode: .shadow, document: Scenario.document(lastGood: lastGood, pinned: pinned), windows: [])
+        await h.verify()
+
+        let pinnedGhosts = await h.coordinator.ghosts()
+        #expect(pinnedGhosts.map(\.bundleID) == [notes], "слой закреплённого: приложение закреплённой записи")
+
+        #expect(await h.coordinator.clearPinned())
+        let goodGhosts = await h.coordinator.ghosts()
+        // По номеру записи, а не по порядку: у каждого призрака приложение именно его записи.
+        let expected = Dictionary(uniqueKeysWithValues: lastGood.map { ($0.id.uuidString, $0.bundleID) })
+        let actual = Dictionary(uniqueKeysWithValues: goodGhosts.map { ($0.id, $0.bundleID) })
+        #expect(actual == expected, "\(actual)")
+        #expect(Set(goodGhosts.map(\.bundleID)).count == 2, "приложения разные: призраки не делят один идентификатор на всех")
+    }
+
     @Test("Повтор отложенных охватывает часть записей: состояния остальных не теряются")
     func partialPlanKeepsTheOtherStates() async throws {
         let late = "com.example.late"

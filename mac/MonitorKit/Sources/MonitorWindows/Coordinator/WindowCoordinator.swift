@@ -482,7 +482,7 @@ public actor WindowCoordinator {
         return profile.activeRecords.map { record in
             GhostRecord(
                 id: record.id.uuidString, slot: record.placement.slot, frac: record.placement.frac,
-                isPinned: isPinned, state: ghostStates[record.id] ?? .waiting
+                isPinned: isPinned, state: ghostStates[record.id] ?? .waiting, bundleID: record.bundleID
             )
         }
     }

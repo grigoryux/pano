@@ -155,8 +155,8 @@ public enum GhostState: String, Sendable, Equatable, CaseIterable {
     case waiting
 }
 
-/// Запись активного слоя профиля текущего набора экранов — «призрак» окна на холсте. Только числа и перечисления:
-/// ни имени приложения, ни заголовка окна.
+/// Запись активного слоя профиля текущего набора экранов — «призрак» окна на холсте. Числа, перечисления и идентификатор пакета
+/// приложения (по нему окно программы берёт у системы значок): ни имени приложения, ни заголовка окна.
 public struct GhostRecord: Sendable, Equatable, Identifiable {
     /// Номер записи (`WindowRecord.id` строкой): им же окно просит перенести призрака (`movePlacement`).
     public var id: String
@@ -166,13 +166,17 @@ public struct GhostRecord: Sendable, Equatable, Identifiable {
     /// Запись из закреплённого снимка (иначе из «последнего хорошего»).
     public var isPinned: Bool
     public var state: GhostState
+    /// Идентификатор пакета приложения записи (`WindowRecord.bundleID`). Нужен только значку в окне программы и живёт в памяти:
+    /// в журнал, статус и новые файлы он не попадает.
+    public var bundleID: String
 
-    public init(id: String, slot: SlotID, frac: CGRect, isPinned: Bool, state: GhostState) {
+    public init(id: String, slot: SlotID, frac: CGRect, isPinned: Bool, state: GhostState, bundleID: String) {
         self.id = id
         self.slot = slot
         self.frac = frac
         self.isPinned = isPinned
         self.state = state
+        self.bundleID = bundleID
     }
 }
 

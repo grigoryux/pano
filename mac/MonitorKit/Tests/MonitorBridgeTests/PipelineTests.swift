@@ -326,6 +326,7 @@ struct PipelineTests {
         #expect(ghosts.count == 3 && Set(ghosts.map(\.slot)) == ["левая", "средняя", "правая"], "\(ghosts)")
         #expect(ghosts.allSatisfy { $0.isPinned }, "окна закреплены кнопкой")
         #expect(ghosts.allSatisfy { $0.state == .inPlace }, "окна стоят там, где записаны: \(ghosts.map(\.state))")
+        #expect(ghosts.allSatisfy { $0.bundleID == PipelineDesktop.app }, "у каждого призрака — приложение окна (для значка): \(ghosts.map(\.bundleID))")
 
         // Владелец перетащил призрак левой панели на правую.
         let moved = try #require(ghosts.first { $0.slot == "левая" })
@@ -335,6 +336,7 @@ struct PipelineTests {
         let after = await p.windowAdapter.ghosts()
         let changed = try #require(after.first { $0.id == moved.id })
         #expect(changed.slot == "правая" && changed.fraction == target.fraction, "\(changed)")
+        #expect(changed.bundleID == PipelineDesktop.app, "перенос призрака не отнимает у него значок: \(changed.bundleID as Any)")
         #expect(changed.state == .willMove, "окно стоит на прежнем месте, не на новом: \(changed.state)")
         #expect(after.count == 3)
 

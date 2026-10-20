@@ -77,6 +77,22 @@ struct WindowMappingTests {
         #expect(state.status == .unavailable(reason: "файл окон записан более новой версией программы"))
     }
 
+    // MARK: Призраки
+
+    @Test("Призрак окна несёт всё, что записал слой, и идентификатор пакета приложения (для значка); три состояния переводятся один в один")
+    func ghostCarriesTheBundleID() {
+        let frac = CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4)
+        let cases: [(layer: GhostState, shown: WindowGhost.State)] = [(.inPlace, .inPlace), (.willMove, .willMove), (.waiting, .waiting)]
+        for (index, item) in cases.enumerated() {
+            let bundleID = "com.example.app\(index)"
+            let record = GhostRecord(id: "запись-\(index)", slot: "правая", frac: frac, isPinned: index.isMultiple(of: 2), state: item.layer, bundleID: bundleID)
+            let ghost = WindowMapping.ghost(record)
+            #expect(ghost == WindowGhost(
+                id: "запись-\(index)", slot: "правая", fraction: frac, state: item.shown, isPinned: index.isMultiple(of: 2), bundleID: bundleID), "\(ghost)")
+            #expect(ghost.bundleID == bundleID)
+        }
+    }
+
     // MARK: Профили окон
 
     @Test("Профили окон по наборам: закреплённое и «последнее удачное» — числа и время; пустое не считается записанным")
