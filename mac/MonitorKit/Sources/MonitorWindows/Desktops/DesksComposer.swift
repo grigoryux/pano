@@ -65,14 +65,17 @@ public struct DeskWindowEntry: Sendable, Equatable {
     public var bundleID: String?
     /// Порядок наложения на экране: 0 — самое переднее.
     public var order: Int
+    /// Запись профиля (номер призрака), которая хочет это окно в другом месте: последний план сдвинул бы его (оранжевая рамка).
+    public var misplacedGhostID: String?
 
-    public init(number: Int, slot: SlotID, frame: CGRect, desktopID: String?, bundleID: String?, order: Int) {
+    public init(number: Int, slot: SlotID, frame: CGRect, desktopID: String?, bundleID: String?, order: Int, misplacedGhostID: String? = nil) {
         self.number = number
         self.slot = slot
         self.frame = frame
         self.desktopID = desktopID
         self.bundleID = bundleID
         self.order = order
+        self.misplacedGhostID = misplacedGhostID
     }
 }
 

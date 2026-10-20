@@ -38,11 +38,13 @@ public struct LiveWindowLayer: Sendable {
     public let coordinator: WindowCoordinator
     public let triggers: WorkspaceTriggers
 
+    /// - Parameter screenSlots: места подключённых экранов, пока набор не подтверждён (для показа столов; знает слой экранов).
     public static func make(
         paths: MonitorPaths,
         events: any EventSink,
         mode: WindowMode = .shadow,
-        settings: WindowSettings = WindowSettings()
+        settings: WindowSettings = WindowSettings(),
+        screenSlots: any ScreenSlotsSource = NoScreenSlots()
     ) -> LiveWindowLayer {
         let ports = LiveWindowPorts()
         let coordinator = WindowCoordinator(
@@ -52,6 +54,7 @@ public struct LiveWindowLayer: Sendable {
             drag: ports.drag,
             areas: ports.areas,
             desktops: ports.desktops,
+            screenSlots: screenSlots,
             store: WindowsStore(url: paths.windowsFile),
             events: events,
             clock: ContinuousClock(),

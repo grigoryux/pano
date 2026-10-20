@@ -75,24 +75,11 @@ enum DisplayMapping {
         let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
         // Для призраков берём профиль, которого ждём (он больше подходящего), иначе подходящий.
         let profile = candidates.partial?.profile ?? candidates.complete
-
-        let active = snapshot.active
-        let inactive = snapshot.displays.filter { !$0.isActive }
-        var resolved: [UInt32: SlotID] = [:]
-        for resolution in IdentityResolver.resolve(displays: active, assignments: document.assignments, overrides: document.overrides) {
-            if let slot = resolution.slot { resolved[resolution.runtimeID] = slot }
-        }
-        for display in inactive {
-            let single = IdentityResolver.resolve(displays: [display], assignments: document.assignments, overrides: document.overrides)
-            if let slot = single.first?.slot { resolved[display.runtimeID] = slot }
-        }
-        // Экранам без места (незнакомый монитор, телевизор) предлагаем места, не занимая чужие.
-        let unresolved = snapshot.displays.filter { resolved[$0.runtimeID] == nil }
-        let proposals = SlotNamer.proposals(for: unresolved, taken: Set(document.assignments.map(\.slot)).union(resolved.values))
+        let slots = slotsByDisplay(snapshot: snapshot, document: document)
 
         var monitors: [CanvasMonitor] = []
         for display in snapshot.displays {
-            guard let slot = resolved[display.runtimeID] ?? proposals[display.runtimeID] else { continue }
+            guard let slot = slots[display.runtimeID] else { continue }
             if display.isActive {
                 monitors.append(CanvasMonitor(
                     slot: slot, name: label(for: display), bounds: display.bounds, presence: .active, isBuiltIn: display.evidence.isBuiltin))
@@ -115,6 +102,34 @@ enum DisplayMapping {
         }
         monitors.sort { ($0.bounds.minX, $0.bounds.minY, $0.slot) < ($1.bounds.minX, $1.bounds.minY, $1.slot) }
         return MonitorsCanvasModel(monitors: monitors, ghosts: [])
+    }
+
+    /// Места экранов, как их видит окно на холсте: назначенные владельцем, а экранам без места (незнакомый монитор, телевизор, набор
+    /// без сохранённой раскладки) — предложенные по имени, не занимая чужих. Ключ — номер экрана системы.
+    static func slotsByDisplay(snapshot: DisplaySnapshot, document: LayoutDocument) -> [UInt32: SlotID] {
+        var resolved: [UInt32: SlotID] = [:]
+        for resolution in IdentityResolver.resolve(displays: snapshot.active, assignments: document.assignments, overrides: document.overrides) {
+            if let slot = resolution.slot { resolved[resolution.runtimeID] = slot }
+        }
+        for display in snapshot.displays where !display.isActive {
+            let single = IdentityResolver.resolve(displays: [display], assignments: document.assignments, overrides: document.overrides)
+            if let slot = single.first?.slot { resolved[display.runtimeID] = slot }
+        }
+        let unresolved = snapshot.displays.filter { resolved[$0.runtimeID] == nil }
+        let proposals = SlotNamer.proposals(for: unresolved, taken: Set(document.assignments.map(\.slot)).union(resolved.values))
+        return resolved.merging(proposals) { assigned, _ in assigned }
+    }
+
+    /// Места ПОДКЛЮЧЁННЫХ (активных) экранов с границами — те же, что на холсте: по ним слой окон показывает рабочие столы, пока набор
+    /// экранов не подтверждён.
+    static func activeSlots(snapshot: DisplaySnapshot, document: LayoutDocument) -> [SlotID: DisplayGeometry] {
+        let slots = slotsByDisplay(snapshot: snapshot, document: document)
+        var result: [SlotID: DisplayGeometry] = [:]
+        for display in snapshot.active {
+            guard let slot = slots[display.runtimeID], result[slot] == nil else { continue }
+            result[slot] = DisplayGeometry(runtimeID: display.runtimeID, bounds: display.bounds)
+        }
+        return result
     }
 
     // MARK: Разница

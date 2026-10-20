@@ -93,3 +93,22 @@ enum DesksFixture {
             bundleID: bundleID, isOnScreen: onScreen)
     }
 }
+
+/// Подставные места подключённых экранов (как их видит холст окна), пока набор не подтверждён; считает вопросы.
+final class FakeScreenSlots: ScreenSlotsSource, @unchecked Sendable {
+    private let state: Mutex<(slots: [SlotID: DisplayGeometry], calls: Int)>
+
+    init(_ slots: [SlotID: DisplayGeometry] = Fixture.epoch().slots) {
+        state = Mutex((slots, 0))
+    }
+
+    func set(_ slots: [SlotID: DisplayGeometry]) { state.withLock { $0.slots = slots } }
+    var calls: Int { state.withLock { $0.calls } }
+
+    func connectedSlots() async -> [SlotID: DisplayGeometry] {
+        state.withLock { state in
+            state.calls += 1
+            return state.slots
+        }
+    }
+}

@@ -10,7 +10,31 @@ import MonitorCore
 // Совпадение документа (`docURL`) побеждает всё. Назначение оптимальное (венгерский алгоритм), порог 0,35, при
 // равенстве баллов — тем, у кого путь короче. Запись без пары становится отложенной; живое окно без пары не
 // трогается. Чужие приложения друг с другом не сопоставляются никогда.
+//
+// Запрет пары по рабочим столам (`DesktopRules`, только по надёжным столам опроса) — жёсткий, ДО порога, и в балл не входит
+// (порог откалиброван тестами сопоставления и плана): запись одного стола не берёт окно другого стола ТОГО ЖЕ экрана, иначе
+// двойник того же приложения и размера с открытого стола уехал бы на место окна неоткрытого стола.
 // ═══════════════════════════════════════════════════════════════════════════════
+
+/// Когда запись и окно разных рабочих столов в пару не идут. Строится только по надёжным столам опроса
+/// (`WindowScan.reliableLayout`): источник точный, открытые столы за время опроса не менялись.
+public struct DesktopRules: Sendable, Equatable {
+    /// Раскладка столов опроса: по ней видно, существует ли ещё стол записи.
+    public var layout: DesktopLayout
+    /// Окна, которые мы сами поставили для записи в этом запуске (номер записи → окно): возвращённое с переподключения окно встаёт
+    /// на открытый стол панели, а не на стол записи, и проверка через 3 с без этого исключения разорвала бы пару навсегда.
+    public var placed: [UUID: WindowHandle]
+
+    public init(layout: DesktopLayout, placed: [UUID: WindowHandle] = [:]) {
+        self.layout = layout
+        self.placed = placed
+    }
+
+    /// Правила для опроса: только при надёжных столах; иначе запретов нет (`nil`).
+    public static func of(_ scan: WindowScan, placed: [UUID: WindowHandle] = [:]) -> DesktopRules? {
+        scan.reliableLayout.map { DesktopRules(layout: $0, placed: placed) }
+    }
+}
 
 /// Сходство заголовков: 1 — одинаковые (без учёта регистра и лишних пробелов), иначе доля общих слов, не выше 0,9.
 /// Пустой заголовок ничего не говорит о окне: 0.
@@ -62,10 +86,33 @@ struct WindowMatcher: Sendable {
     /// Экраны, по которым определяется «на каком экране окно сейчас» и куда запись хочет попасть.
     let areas: [SlotID: DisplayArea]
     private let slotBounds: [SlotID: CGRect]
+    /// Запрет пары по рабочим столам; `nil` — столы опроса неизвестны или ненадёжны, запретов нет.
+    let desktops: DesktopRules?
 
-    init(areas: [SlotID: DisplayArea]) {
+    init(areas: [SlotID: DisplayArea], desktops: DesktopRules? = nil) {
         self.areas = areas
         self.slotBounds = areas.mapValues(\.bounds)
+        self.desktops = desktops
+    }
+
+    /// Запись и окно разных столов одного экрана: пары нет. Запрещает, только если ВСЁ сходится:
+    ///   • столы опроса надёжны; у записи есть стол, и он есть в раскладке (удалённый стол не запрещает);
+    ///   • окно сейчас на другом столе (`.on`); «на всех столах», «ни на одном» и «неизвестно» не запрещают;
+    ///   • ни запись, ни окно не свёрнуты и не во весь экран;
+    ///   • окно на экране записи. Сравниваются места, а НЕ то, какому экрану принадлежат столы: после отключения macOS может
+    ///     слить столы панелей в ноутбук, и запрет по владельцу стола сломал бы возврат после переподключения;
+    ///   • это не тот же документ;
+    ///   • окно не поставлено нами для этой записи в этом запуске.
+    func forbids(record: WindowRecord, live: LiveWindow) -> Bool {
+        guard let rules = desktops,
+              let recordDesktop = record.desktopID, rules.layout.contains(recordDesktop),
+              case .on(let windowDesktop) = live.desktop, windowDesktop != recordDesktop,
+              !record.isMinimized, !record.isFullScreen, !live.isMinimized, !live.isFullScreen,
+              currentSlot(of: live) == record.placement.slot,
+              !Self.sameDocument(record, live),
+              rules.placed[record.id] != live.handle
+        else { return false }
+        return true
     }
 
     /// Составляющие балла (каждая 0…1) — отдельно, чтобы тесты могли проверить их по одной.
@@ -133,6 +180,7 @@ struct WindowMatcher: Sendable {
                 let target = self.target(of: record)
                 for (column, liveIndex) in liveIndexes.enumerated() {
                     let window = live[liveIndex]
+                    if forbids(record: record, live: window) { continue }  // запись и окно разных столов экрана: пары нет
                     let score = components(record: record, live: window).total
                     let byDocument = Self.sameDocument(record, window)
                     scores[row][column] = score

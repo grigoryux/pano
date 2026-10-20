@@ -104,6 +104,20 @@ public protocol DesktopSource: Sendable {
     func desktops(of windows: [Int]) async -> [Int: [String]]
 }
 
+/// Места подключённых экранов для ПОКАЗА рабочих столов, пока набор экранов не подтверждён (незнакомый набор при первом запуске,
+/// неполный набор): те же места, что окно программы рисует на холсте (назначенные владельцем, незнакомым экранам — предложенные по
+/// имени). Решений по ним слой окон не принимает: запрет пары, «Запомнить» по столам, «на столе N» и рамки — только на
+/// подтверждённом наборе.
+public protocol ScreenSlotsSource: Sendable {
+    func connectedSlots() async -> [SlotID: DisplayGeometry]
+}
+
+/// Мест без подтверждённого набора не знает никто (подставные стенды).
+public struct NoScreenSlots: ScreenSlotsSource {
+    public init() {}
+    public func connectedSlots() async -> [SlotID: DisplayGeometry] { [:] }
+}
+
 /// Источник по умолчанию: столов не знает (подставные стенды и тесты, которым столы не нужны).
 public struct NoDesktops: DesktopSource {
     public init() {}

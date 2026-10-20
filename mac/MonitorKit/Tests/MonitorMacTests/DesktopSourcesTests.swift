@@ -142,3 +142,73 @@ struct DryRunDesksTests {
         #expect(tally.onOpen == 2 && tally.elsewhere == 2 && tally.everywhere == 0 && tally.unknown == 0, "\(tally)")
     }
 }
+
+/// Окна для решений по столам без экрана: двойник на открытом столе (его видит Accessibility) и окно второго стола (его знает только
+/// сервер).
+private struct TwinSource: WindowSource {
+    static let chat = "com.example.chat"
+    static let elsewhere = CGRect(x: 3000, y: -900, width: 1280, height: 785)
+    static let target = CGRect(x: 2106, y: -1321, width: 1280, height: 785)
+
+    func cgSnapshot() async -> CGWindowSnapshot { CGWindowSnapshot() }
+    func scan() async -> WindowScan {
+        let twin = LiveWindow(handle: WindowHandle(pid: 300, token: 1), bundleID: Self.chat, title: "Чат", frame: Self.elsewhere, windowNumber: 1)
+        let second = CGOnlyWindow(number: 50, pid: 300, bundleID: Self.chat, bounds: Self.target, classification: .otherSpace)
+        return WindowScan(
+            windows: [twin], cgOnly: [second], runningBundleIDs: [Self.chat], runningPIDs: [300], appsScanned: 1, windowServerCount: 2,
+            onScreenNumbers: [1])
+    }
+}
+
+@Suite("Сухой прогон решает по рабочим столам так же, как живой слой", .timeLimit(.minutes(1)))
+struct DryRunDesktopDecisionsTests {
+    private let epoch = DisplayEpoch(number: 1, fingerprint: "набор", isComplete: true, slots: [
+        "правая": DisplayGeometry(runtimeID: 10, bounds: CGRect(x: 2056, y: -1421, width: 2560, height: 1600)),
+    ])
+    private let desktops = ScriptedDesktops(
+        layout: DesktopReading(source: .exact, monitors: [
+            MonitorDesktops(display: DisplayRef(runtimeID: 10), spaces: [SpaceEntry(uuid: "r1"), SpaceEntry(uuid: "r2")], current: "r1"),
+        ]),
+        answers: [1: ["r1"], 50: ["r2"]])
+
+    @Test("Двойник с открытого стола не сдвинут ни в сухом прогоне, ни в живом плане; запись ждёт стол 2 правой — планы совпадают")
+    func dryRunAndLivePlanAgreeOnDesktops() async throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "monitor-mac-desk-plan-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var record = WindowRecord(
+            bundleID: TwinSource.chat, title: "Чат", titleVolatile: true, ordinal: 0,
+            placement: Placement(frame: TwinSource.target, slot: "правая", displayBounds: CGRect(x: 2056, y: -1421, width: 2560, height: 1600)),
+            lastSeen: Date(timeIntervalSince1970: 1_760_000_000))
+        record.desktopID = "r2"
+        var document = WindowsDocument()
+        document.withProfile(for: epoch.fingerprint) { $0.pin([record], at: Date(timeIntervalSince1970: 1_760_000_000)) }
+        let store = WindowsStore(url: dir.appending(path: "windows.json"))
+        try store.save(document)
+
+        let dry = await LiveWindowDryRun.run(
+            store: store, epoch: epoch, areas: BoundsDisplayAreas(), source: TwinSource(), permission: Trusted(), desktops: desktops)
+        guard case .plan(let dryPlan) = dry else {
+            Issue.record("план не построен: \(dry)")
+            return
+        }
+        #expect(dryPlan.moves.isEmpty, "двойник не едет")
+        #expect(dryPlan.pending.map(\.reason) == [.otherDesktop])
+        #expect(dryPlan.pending.first?.desktop == PendingDesktop(slot: "правая", number: 2, id: "r2"))
+
+        let coordinator = WindowCoordinator(
+            source: TwinSource(), mover: NoMoves(), permission: Trusted(), drag: StillDrag(), areas: BoundsDisplayAreas(), desktops: desktops,
+            store: store, clock: ManualClock(), mode: .shadow)
+        let (phases, phaseSink) = AsyncStream<DisplayPhase>.makeStream()
+        let (triggers, triggerSink) = AsyncStream<WindowTrigger>.makeStream()
+        let runner = Task { await coordinator.run(phases: phases, triggers: triggers) }
+        phaseSink.yield(.verified(epoch))
+        for await status in coordinator.statuses where status.epoch == epoch.number { break }
+        let live = await coordinator.restoreNow(dryRun: true)
+        phaseSink.finish()
+        triggerSink.finish()
+        await runner.value
+        #expect(live.plan == dryPlan, "сухой прогон разошёлся с живым планом")
+    }
+}
+

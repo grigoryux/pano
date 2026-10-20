@@ -81,7 +81,8 @@ enum RuntimeSmoke {
         let ports = LiveWindowPorts()
         let windowCoordinator = WindowCoordinator(
             source: ports.source, mover: RefusingMover(), permission: ports.permission, drag: ports.drag, areas: ports.areas,
-            desktops: ports.desktops, store: WindowsStore(url: paths.windowsFile), events: log, clock: ContinuousClock(), mode: .shadow)
+            desktops: ports.desktops, screenSlots: ScreenSlotsAdapter(probe: probe, store: store), store: WindowsStore(url: paths.windowsFile),
+            events: log, clock: ContinuousClock(), mode: .shadow)
         let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
             coordinator: displayCoordinator, store: store, probe: probe, sink: log,
@@ -132,6 +133,22 @@ enum RuntimeSmoke {
             print("        \(monitor.slot): «\(monitor.name)» \(Int(monitor.bounds.width))×\(Int(monitor.bounds.height)) в (\(Int(monitor.bounds.minX)), \(Int(monitor.bounds.minY)))\(monitor.isBuiltIn ? " [встроенный]" : "")")
         }
         check("холст: у внешних экранов есть имена из паспорта", canvas.monitors.filter { !$0.isBuiltIn }.allSatisfy { !$0.name.isEmpty })
+
+        // 2б. Рабочие столы ДО сохранения раскладки (как при первом запуске: набор незнакомый, не подтверждён): окно всё равно видит
+        // столы подключённых экранов — на тех же местах, что плитки холста. Только показ; печатаются числа.
+        await windowAdapter.setDesksWatched(true)
+        let connectedBeforeSave = Set(canvas.monitors.filter { $0.presence == .active }.map(\.slot))
+        var firstDesks = await windowAdapter.desks()
+        let firstDeadline = Date().addingTimeInterval(10)
+        while Date() < firstDeadline, Set(firstDesks.screens.filter { !$0.desktops.isEmpty }.map(\.slot)) != connectedBeforeSave {
+            try? await Task.sleep(for: .milliseconds(200))
+            firstDesks = await windowAdapter.desks()
+        }
+        let firstWithDesktops = firstDesks.screens.filter { !$0.desktops.isEmpty }.count
+        check("столы до сохранения раскладки (набор незнакомый): у каждого подключённого экрана есть столы",
+              Set(firstDesks.screens.filter { !$0.desktops.isEmpty }.map(\.slot)) == connectedBeforeSave,
+              "экранов \(connectedBeforeSave.count), со столами \(firstWithDesktops), окон для холста \(firstDesks.windows.count)")
+        await windowAdapter.setDesksWatched(false)
 
         // 3. «Сохранить текущую раскладку» (во временную папку); имя экрана могло прийти позже границ — несколько попыток.
         var saved = await displayAdapter.saveCurrentLayout()

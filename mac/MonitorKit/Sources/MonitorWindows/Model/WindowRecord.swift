@@ -70,6 +70,9 @@ public struct WindowRecord: Codable, Sendable, Equatable, Identifiable {
     public var placement: Placement
     /// Когда окно видели в последний раз (для вытеснения давно пропавших записей).
     public var lastSeen: Date
+    /// Рабочий стол окна (ключ стола, uuid); `nil` — неизвестен (старая запись, стол не определился, окно на всех столах). Пишется
+    /// только по надёжным столам опроса (точный источник, столы не менялись); хранится только в файле окон.
+    public var desktopID: String?
 
     public init(
         id: UUID = UUID(),
@@ -81,7 +84,8 @@ public struct WindowRecord: Codable, Sendable, Equatable, Identifiable {
         isMinimized: Bool = false,
         isFullScreen: Bool = false,
         placement: Placement,
-        lastSeen: Date = Date(timeIntervalSince1970: 0)
+        lastSeen: Date = Date(timeIntervalSince1970: 0),
+        desktopID: String? = nil
     ) {
         self.id = id
         self.bundleID = bundleID
@@ -93,10 +97,11 @@ public struct WindowRecord: Codable, Sendable, Equatable, Identifiable {
         self.isFullScreen = isFullScreen
         self.placement = placement
         self.lastSeen = lastSeen
+        self.desktopID = desktopID
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, bundleID, title, titleVolatile, docURL, ordinal, isMinimized, isFullScreen, placement, lastSeen
+        case id, bundleID, title, titleVolatile, docURL, ordinal, isMinimized, isFullScreen, placement, lastSeen, desktopID
     }
 
     /// Необязательные поля читаются с запасными значениями: файл, записанный более поздней сборкой той же
@@ -113,5 +118,6 @@ public struct WindowRecord: Codable, Sendable, Equatable, Identifiable {
         isFullScreen = try container.decodeIfPresent(Bool.self, forKey: .isFullScreen) ?? false
         placement = try container.decode(Placement.self, forKey: .placement)
         lastSeen = try container.decodeIfPresent(Date.self, forKey: .lastSeen) ?? Date(timeIntervalSince1970: 0)
+        desktopID = try container.decodeIfPresent(String.self, forKey: .desktopID)  // старые файлы стола не знают
     }
 }

@@ -17,8 +17,11 @@ import MonitorCore
 //     где появилось.
 //
 // Связь «живое окно ↔ запись» держится в памяти по `WindowHandle` и восстанавливается сопоставлением (тот же
-// `WindowMatcher`, что и при возвращении). Когда условия снимка закрываются, `invalidateBaseline()` сбрасывает
-// память о прежних МЕСТАХ: следующий опрос лишь запоминает их, не записывая.
+// `WindowMatcher` с тем же запретом пары по рабочим столам, что и при возвращении). Когда условия снимка закрываются,
+// `invalidateBaseline()` сбрасывает память о прежних МЕСТАХ: следующий опрос лишь запоминает их, не записывая.
+//
+// Стол записи (`desktopID`) следует за своим окном, когда стол окна известен по надёжным столам опроса; опрос, где стол
+// неизвестен, стол записи не стирает.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ProfileUpdater: Sendable, Equatable {
@@ -80,12 +83,14 @@ struct ProfileUpdater: Sendable, Equatable {
 
     /// - Parameter alivePIDs: процессы, которые сейчас запущены; привязки окон завершённых процессов забываются.
     ///   `nil` — не известно, ничего не забываем по этому признаку.
+    ///   `desktops` — запрет пары по рабочим столам при перепривязке записей (по надёжным столам опроса; `nil` — запретов нет).
     mutating func update(
         records current: [WindowRecord],
         scan: [LiveWindow],
         areas: [SlotID: DisplayArea],
         alivePIDs: Set<Int32>? = nil,
-        at date: Date
+        at date: Date,
+        desktops: DesktopRules? = nil
     ) -> (records: [WindowRecord], summary: Summary) {
         var summary = Summary()
         let slotBounds = areas.mapValues(\.bounds)
@@ -152,7 +157,7 @@ struct ProfileUpdater: Sendable, Equatable {
         let freeIndexes = records.indices.filter { !taken.contains(records[$0].id) }
         if !unbound.isEmpty, !freeIndexes.isEmpty {
             let freeRecords = freeIndexes.map { records[$0] }
-            let result = WindowMatcher(areas: areas).match(records: freeRecords, live: unbound)
+            let result = WindowMatcher(areas: areas, desktops: desktops).match(records: freeRecords, live: unbound)
             for pair in result.pairs {
                 let window = unbound[pair.live]
                 let index = freeIndexes[pair.record]
@@ -257,6 +262,12 @@ struct ProfileUpdater: Sendable, Equatable {
         record.ordinal = window.ordinal
         record.isMinimized = window.isMinimized
         record.isFullScreen = window.isFullScreen
+        // Стол записи следует за окном; «на всех столах» — у записи стола нет; неизвестный стол прежний не стирает.
+        switch window.desktop {
+        case .on(let id): record.desktopID = id
+        case .all: record.desktopID = nil
+        case .none, .unknown: break
+        }
         if date.timeIntervalSince(record.lastSeen) >= policy.lastSeenRefresh { record.lastSeen = date }
     }
 
@@ -274,7 +285,14 @@ struct ProfileUpdater: Sendable, Equatable {
             isMinimized: window.isMinimized,
             isFullScreen: window.isFullScreen,
             placement: Placement(frame: window.frame, slot: slot, displayBounds: bounds),
-            lastSeen: date
+            lastSeen: date,
+            desktopID: desktopID(of: window)
         )
+    }
+
+    /// Стол новой записи — стол окна, если он известен и один.
+    static func desktopID(of window: LiveWindow) -> String? {
+        if case .on(let id) = window.desktop { return id }
+        return nil
     }
 }

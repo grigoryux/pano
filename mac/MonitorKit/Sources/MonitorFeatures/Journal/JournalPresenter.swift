@@ -135,6 +135,7 @@ public enum JournalPresenter {
         "window.store_error": ("Файл окон не записан", "macwindow", .bad),
         "window.store_readonly": ("Файл окон только для чтения", "macwindow", .attention),
         "window.desktops": ("Рабочие столы: откуда программа их знает", "macwindow.on.rectangle", .neutral),
+        "window.save_aborted": ("Окна не запомнены: рабочий стол сменился во время записи", "macwindow", .attention),
         // Устаревшие виды (первые наброски; `screens.*` писались без `power.`)
         "screens.sleep": ("Экраны уснули", "display", .neutral),
         "screens.wake": ("Экраны проснулись", "display", .neutral),
@@ -177,7 +178,7 @@ public enum JournalPresenter {
         "failed": "не удалось", "aborted": "прервано", "trusted": "доверено", "error": "ошибка", "slots": "мест",
         "step": "шаг", "code": "код", "screens": "экраны", "dy": "сдвиг", "win": "окон на экранах", "win_all": "окон всего",
         "found": "версия файла", "current": "набор подключён сейчас",
-        "source": "источник",
+        "source": "источник", "carried": "перенесено с неоткрытых столов", "filled": "добавлено из последнего удачного",
     ]
 
     /// Единицы у чисел: число и единица стоят вместе («заняло: 25031 мс»).
@@ -226,7 +227,10 @@ public enum JournalPresenter {
         "option": ["permanently": "постоянно", "forSession": "на сеанс"],
         "mode": ["shadow": "только записываю", "active": "возвращаю"],
         "origin": ["verified": "после подтверждения", "pending": "повтор отложенных", "verification": "проверка", "manual": "по кнопке"],
-        "why": ["phase_changed": "экраны сменились", "gate_closed": "условия закрылись", "layout_changed": "окна сдвинулись"],
+        "why": [
+            "phase_changed": "экраны сменились", "gate_closed": "условия закрылись", "layout_changed": "окна сдвинулись",
+            "desktop_changed": "открытый рабочий стол сменился",
+        ],
         "state": [
             "fresh": "первый запуск", "loaded": "прочитаны", "recovered_from_backup": "взяты из копии",
             "corrupt_moved_aside": "файл повреждён, отложен", "read_only_newer_schema": "файл от новой версии",

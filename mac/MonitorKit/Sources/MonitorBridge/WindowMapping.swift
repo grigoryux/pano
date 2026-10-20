@@ -54,7 +54,8 @@ enum WindowMapping {
         case .waiting: .waiting
         }
         return WindowGhost(
-            id: record.id, slot: record.slot, fraction: record.frac, state: state, isPinned: record.isPinned, bundleID: record.bundleID)
+            id: record.id, slot: record.slot, fraction: record.frac, state: state, isPinned: record.isPinned, bundleID: record.bundleID,
+            desktopID: record.desktopID)
     }
 
     // MARK: Рабочие столы
@@ -84,7 +85,7 @@ enum WindowMapping {
         let windows = report.windows.map { window in
             DeskWindow(
                 id: String(window.number), slot: window.slot, frame: window.frame, desktopID: window.desktopID, bundleID: window.bundleID,
-                order: window.order)
+                order: window.order, misplacedGhostID: window.misplacedGhostID)
         }
         return DesksSnapshot(source: source, screens: screens, windows: windows)
     }
@@ -95,7 +96,9 @@ enum WindowMapping {
 
     /// Причины, по которым окна итога не вернулись, по числам слоя окон.
     static func reasons(of summary: RestoreSummary) -> [PartialReason] {
-        reasons(pending: summary.pendingReasons, skipped: summary.skippedReasons, refused: summary.refused, unresponsive: summary.unresponsive)
+        reasons(
+            pending: summary.pendingReasons, skipped: summary.skippedReasons, refused: summary.refused, unresponsive: summary.unresponsive,
+            desktops: summary.pendingDesktops)
     }
 
     // MARK: Профили окон
@@ -109,8 +112,15 @@ enum WindowMapping {
                 pinnedCount: profile.pinned.map(\.count),
                 pinnedAt: profile.pinned == nil ? nil : profile.pinnedAt,
                 lastGoodCount: profile.lastGood.isEmpty ? nil : profile.lastGood.count,
-                lastGoodAt: profile.lastGood.isEmpty ? nil : profile.lastGoodAt)
+                lastGoodAt: profile.lastGood.isEmpty ? nil : profile.lastGoodAt,
+                pinnedDesktops: desktopCount(profile.pinned ?? []))
         }.sorted { $0.setID < $1.setID }
+    }
+
+    /// На скольких разных рабочих столах лежат записи («9 окон на 3 столах»); `nil` — ни у одной записи стол не известен.
+    static func desktopCount(_ records: [WindowRecord]) -> Int? {
+        let desktops = Set(records.compactMap(\.desktopID))
+        return desktops.isEmpty ? nil : desktops.count
     }
 
     // MARK: Отчёты
@@ -137,15 +147,25 @@ enum WindowMapping {
     /// Причины по плану и итогу перемещений: что не вернулось и почему.
     static func reasons(plan: RestorePlan?, refused: Int, unresponsive: Int) -> [PartialReason] {
         var pending: [PendingReason: Int] = [:]
-        for record in plan?.pending ?? [] { pending[record.reason, default: 0] += 1 }
+        var desktops: [PendingDesktop: Int] = [:]
+        for record in plan?.pending ?? [] {
+            pending[record.reason, default: 0] += 1
+            if record.reason == .otherDesktop, let desktop = record.desktop { desktops[desktop, default: 0] += 1 }
+        }
         var skipped: [PlanSkipReason: Int] = [:]
         for skip in plan?.skipped ?? [] { skipped[skip.reason, default: 0] += 1 }
-        return reasons(pending: pending, skipped: skipped, refused: refused, unresponsive: unresponsive)
+        return reasons(pending: pending, skipped: skipped, refused: refused, unresponsive: unresponsive, desktops: desktops)
     }
 
-    static func reasons(pending: [PendingReason: Int], skipped: [PlanSkipReason: Int], refused: Int, unresponsive: Int) -> [PartialReason] {
+    /// Окна неоткрытых столов («на столе N», только у точного источника) — по одной причине на стол, с номером стола и местом экрана,
+    /// которому стол принадлежит сейчас; в общий «другой стол» они не попадают (без двойной причины).
+    static func reasons(
+        pending: [PendingReason: Int], skipped: [PlanSkipReason: Int], refused: Int, unresponsive: Int, desktops: [PendingDesktop: Int] = [:]
+    ) -> [PartialReason] {
         var counts: [PartialReason.Kind: Int] = [:]
-        for (reason, count) in pending { counts[kind(of: reason), default: 0] += count }
+        for (reason, count) in pending where reason != .otherDesktop { counts[kind(of: reason), default: 0] += count }
+        let orphaned = (pending[.otherDesktop] ?? 0) - desktops.values.reduce(0, +)
+        if orphaned > 0 { counts[.otherSpace, default: 0] += orphaned }  // стол не назван — прежний «другой стол»
         for (reason, count) in skipped {
             switch reason {
             case .minimized, .fullScreen: counts[.minimizedOrFullscreen, default: 0] += count
@@ -155,13 +175,21 @@ enum WindowMapping {
         }
         if refused > 0 { counts[.couldNotMove, default: 0] += refused }
         if unresponsive > 0 { counts[.appNotResponding, default: 0] += unresponsive }
-        return PartialReason.Kind.allCases.compactMap { kind in counts[kind].map { PartialReason(kind, $0) } }
+        let perDesktop = desktops
+            .sorted { ($0.key.slot, $0.key.number, $0.key.id) < ($1.key.slot, $1.key.number, $1.key.id) }
+            .map { PartialReason(.otherSpace, $0.value, desktop: DesktopRef(number: $0.key.number, slot: $0.key.slot)) }
+        var result: [PartialReason] = []
+        for kind in PartialReason.Kind.allCases {
+            if let count = counts[kind] { result.append(PartialReason(kind, count)) }
+            if kind == .otherSpace { result += perDesktop }
+        }
+        return result
     }
 
     static func kind(of reason: PendingReason) -> PartialReason.Kind {
         switch reason {
         case .appNotRunning: .appNotRunning
-        case .windowNotVisible: .otherSpace
+        case .windowNotVisible, .otherDesktop: .otherSpace
         case .noMatch: .windowNotFound
         case .appUnresponsive: .appNotResponding
         case .displayMissing: .displayMissing
@@ -177,6 +205,8 @@ enum WindowMapping {
         case .displaysNotVerified: .refused("экраны ещё не подтверждены — подождите несколько секунд")
         case .captureClosed: .refused("сейчас запись окон закрыта: экраны или окна ещё приходят в порядок")
         case .readOnlyStore: .failed("файл окон записан более новой версией программы")
+        case .aborted where report.desktopChanged:
+            .failed("рабочий стол сменился, пока окна запоминались — нажмите «Запомнить» ещё раз")
         case .aborted: .failed("экраны изменились во время записи — повторите")
         }
     }

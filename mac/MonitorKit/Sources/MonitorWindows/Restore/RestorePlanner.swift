@@ -107,6 +107,8 @@ public struct PlanOptions: Sendable, Equatable {
     /// Если задано — планируются только эти записи (повтор отложенных).
     public var onlyRecords: Set<UUID>?
     public var tolerance: FrameTolerance
+    /// Окна, которые мы сами поставили для записи в этом запуске: запрет пары по столам их не касается (`DesktopRules.placed`).
+    public var placedHandles: [UUID: WindowHandle]
 
     public init(
         minimumSizes: [String: CGSize] = [:],
@@ -114,7 +116,8 @@ public struct PlanOptions: Sendable, Equatable {
         maximumAttempts: Int = 3,
         overridden: Set<UUID> = [],
         onlyRecords: Set<UUID>? = nil,
-        tolerance: FrameTolerance = .standard
+        tolerance: FrameTolerance = .standard,
+        placedHandles: [UUID: WindowHandle] = [:]
     ) {
         self.minimumSizes = minimumSizes
         self.attempts = attempts
@@ -122,6 +125,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.overridden = overridden
         self.onlyRecords = onlyRecords
         self.tolerance = tolerance
+        self.placedHandles = placedHandles
     }
 }
 
@@ -139,7 +143,7 @@ public enum RestorePlanner {
         // возвращённой записи могло бы достаться отложенной (то же приложение, тот же размер) и уехать с места.
         // `onlyRecords` лишь ограничивает, о каких записях строится план.
         let live = scan.windows.filter(\.isTracked)
-        let matcher = WindowMatcher(areas: areas)
+        let matcher = WindowMatcher(areas: areas, desktops: DesktopRules.of(scan, placed: options.placedHandles))
         let result = matcher.match(records: records, live: live)
         func isPlanned(_ index: Int) -> Bool {
             options.onlyRecords.map { $0.contains(records[index].id) } ?? true
@@ -203,7 +207,8 @@ public enum RestorePlanner {
 
         for index in result.unmatchedRecords where isPlanned(index) {
             let record = records[index]
-            plan.pending.append(PendingRecord(recordID: record.id, bundleID: record.bundleID, reason: pendingReason(for: record, scan: scan, areas: areas)))
+            let (reason, desktop) = pendingReason(for: record, scan: scan, areas: areas)
+            plan.pending.append(PendingRecord(recordID: record.id, bundleID: record.bundleID, reason: reason, desktop: desktop))
         }
         return plan
     }
@@ -234,11 +239,25 @@ public enum RestorePlanner {
         abs(a.minX - b.minX) < 0.5 && abs(a.minY - b.minY) < 0.5 && abs(a.width - b.width) < 0.5 && abs(a.height - b.height) < 0.5
     }
 
-    private static func pendingReason(for record: WindowRecord, scan: WindowScan, areas: [SlotID: DisplayArea]) -> PendingReason {
-        if areas[record.placement.slot] == nil { return .displayMissing }
-        if !scan.runningBundleIDs.contains(record.bundleID) { return .appNotRunning }
-        if scan.unresponsiveBundleIDs.contains(record.bundleID) { return .appUnresponsive }
+    /// Почему запись ждёт. Со столами опроса (точный источник, надёжно) и известным столом записи: стол существует, не открыт и на
+    /// нём сейчас есть окно этого приложения — «на столе N» (номер — среди обычных столов экрана, которому стол принадлежит СЕЙЧАС);
+    /// иначе — «окно не найдено, ждём его». Без столов — как раньше: окно знает только оконный сервер — «другой стол».
+    static func pendingReason(for record: WindowRecord, scan: WindowScan, areas: [SlotID: DisplayArea]) -> (PendingReason, PendingDesktop?) {
+        if areas[record.placement.slot] == nil { return (.displayMissing, nil) }
+        if !scan.runningBundleIDs.contains(record.bundleID) { return (.appNotRunning, nil) }
+        if scan.unresponsiveBundleIDs.contains(record.bundleID) { return (.appUnresponsive, nil) }
+        if let layout = scan.reliableLayout, let desktopID = record.desktopID {
+            guard layout.contains(desktopID), !layout.isOpen(desktopID) else { return (.noMatch, nil) }
+            let hasWindow = scan.cgOnly.contains { $0.bundleID == record.bundleID && $0.desktop == .on(desktopID) }
+                || scan.windows.contains { $0.bundleID == record.bundleID && $0.desktop == .on(desktopID) }
+            guard hasWindow else { return (.noMatch, nil) }
+            let slot = layout.owner(of: desktopID) ?? (layout.sharedAcrossScreens ? record.placement.slot : nil)
+            if let slot, let number = layout.screen(slot)?.desktops.first(where: { $0.id == desktopID })?.number {
+                return (.otherDesktop, PendingDesktop(slot: slot, number: number, id: desktopID))
+            }
+            return (.windowNotVisible, nil)  // стол программы во весь экран: номера у него нет
+        }
         let hiddenFromAccessibility = scan.cgOnly.contains { $0.bundleID == record.bundleID && $0.classification != .nonStandard }
-        return hiddenFromAccessibility ? .windowNotVisible : .noMatch
+        return (hiddenFromAccessibility ? .windowNotVisible : .noMatch, nil)
     }
 }

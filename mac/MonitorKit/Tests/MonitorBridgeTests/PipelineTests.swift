@@ -46,6 +46,7 @@ final class Pipeline: @unchecked Sendable {
             probe: world, modes: world, applier: world, store: store, sink: log, clock: clock, wallTime: { Pipeline.fixed })
         windowCoordinator = WindowCoordinator(
             source: desktop, mover: desktop, permission: desktop, drag: desktop, desktops: desktop,
+            screenSlots: ScreenSlotsAdapter(probe: world, store: store),
             store: WindowsStore(url: dir.file("windows.json")), events: log, clock: clock, mode: .shadow, startDate: Pipeline.fixed)
         let windowFile = dir.file("windows.json")
         let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: windowFile)
@@ -359,6 +360,22 @@ struct PipelineTests {
 
         await p.windowAdapter.setDesksWatched(false)
         #expect(await p.windowAdapter.desks().windows.isEmpty, "окно закрыто — окна для холста не держатся")
+    }
+
+    @Test("Первый запуск, раскладка экранов не сохранена (набор незнакомый): окно видит столы и окна подключённых экранов — на тех же местах, что плитки холста")
+    func firstLaunchShowsDesksOnTheCanvasSlots() async throws {
+        let p = Pipeline()
+        await p.start()
+        await p.drive(14)  // набор собрался, раскладки нет — «незнакомый набор»
+        #expect(p.display?.status == .noProfile, "\(p.display as Any)")
+        await p.windowAdapter.setDesksWatched(true)
+        let desks = await p.windowAdapter.desks()
+        let canvas = await p.displayAdapter.currentMonitors()
+        #expect(desks.source == .exact)
+        #expect(Set(desks.screens.map(\.slot)) == Set(canvas.monitors.filter(\.isConnected).map(\.slot)), "\(desks.screens.map(\.slot))")
+        #expect(desks.screens.allSatisfy { !$0.desktops.isEmpty && $0.current != nil })
+        #expect(desks.windows.map(\.id).sorted() == ["1", "2", "3"], "окна на экранах видны с первого запуска")
+        #expect(p.desktop.moves.isEmpty)
     }
 
     @Test("Владелец переключил стол на средней панели: столы пересчитаны сразу и ревизия выросла; заметки — на прежнем столе, почта — на открытом; остальные экраны не тронуты")

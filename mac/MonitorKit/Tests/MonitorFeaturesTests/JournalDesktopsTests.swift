@@ -33,4 +33,21 @@ struct JournalDesktopsTests {
             #expect(!detail.contains(label), "метка «\(label)» осталась непереведённой: \(detail)")
         }
     }
+
+    @Test("«Запомнить» по столам: сколько записей перенесено с неоткрытых столов и добавлено из последнего удачного — по-русски")
+    func saveCountsAreRussian() {
+        let saved = JournalPresenter.entry(
+            LogEvent("window.save", ["pinned": true, "records": 5, "carried": 2, "filled": 1], at: MonitorFixtures.referenceNow), id: 0)
+        #expect(saved.detail == "перенесено с неоткрытых столов 2 · добавлено из последнего удачного 1 · закреплено: да · записей 5", "\(saved.detail ?? "—")")
+    }
+
+    @Test("Отказ «Запомнить», когда открытый стол сменился во время записи: своя фраза без точки, причина по-русски, цвет «внимание»")
+    func saveAbortedIsRussian() {
+        let aborted = JournalPresenter.entry(LogEvent("window.save_aborted", ["why": "desktop_changed"], at: MonitorFixtures.referenceNow), id: 0)
+        #expect(JournalPresenter.hasPhrase("window.save_aborted"))
+        #expect(aborted.text == "Окна не запомнены: рабочий стол сменился во время записи" && !aborted.text.contains("."))
+        #expect(aborted.detail == "почему: открытый рабочий стол сменился")
+        #expect(aborted.tone == .attention)
+        #expect(NSImage(systemSymbolName: aborted.symbol, accessibilityDescription: nil) != nil)
+    }
 }

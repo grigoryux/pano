@@ -22,10 +22,12 @@ public enum LiveWindowDryRun {
     ///
     /// `ScreenAreaProvider` читает `NSScreen` на главном потоке, поэтому вызывающий ждёт результат, КРУТЯ главный цикл
     /// событий (`DisplaysRunLoopBridge`), а не блокируя поток.
+    /// Столы — тем же опросом со столами (`DesktopScan`), что у живого слоя: запрет пары по столам и «на столе N» в сухом прогоне те
+    /// же, что в настоящем плане.
     public static func run(store: WindowsStore, epoch: DisplayEpoch) async -> Outcome {
         await run(
             store: store, epoch: epoch, areas: liveAreas(),
-            source: AXWindowSource(registry: AXRegistry()), permission: AXPermissionProbe()
+            source: AXWindowSource(registry: AXRegistry()), permission: AXPermissionProbe(), desktops: LiveWindowPorts.liveDesktops()
         )
     }
 
@@ -52,14 +54,15 @@ public enum LiveWindowDryRun {
         epoch: DisplayEpoch,
         areas: any DisplayAreaProvider,
         source: any WindowSource,
-        permission: any PermissionProbe
+        permission: any PermissionProbe,
+        desktops: any DesktopSource = NoDesktops()
     ) async -> Outcome {
         let loaded = store.load()
         if case .newerSchema = loaded { return .newerSchema }
         let document = loaded.document
         guard let profile = document.profile(for: epoch.fingerprint), profile.activeLayer != nil else { return .noProfile }
         guard await permission.isTrusted() else { return .noPermission }
-        let scan = await source.scan()
+        let scan = await DesktopScan.scan(source: source, desktops: desktops, slots: epoch.slots)
         let displayAreas = await areas.areas(for: epoch)
         let plan = RestorePlanner.plan(
             records: profile.activeRecords,
