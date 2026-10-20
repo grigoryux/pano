@@ -168,19 +168,24 @@ public enum MonitorFixtures {
         }
         return [
             event(79, "power.wake"),
-            event(79, "screens.wake"),
+            event(79, "power.screens.wake"),
             event(78.9, "display.reconfig", ["flags": "add", "display": 2, "n": 1]),
             event(78.8, "display.reconfig", ["flags": "add,enabled", "display": 4, "n": 2]),
             event(78.7, "display.set", ["reason": "poll", "count": 2, "active": 2]),
             event(78.6, "coordinator.collecting", ["disturbances": 0, "wake": true]),
-            event(78.4, "display.set", ["reason": "poll", "count": 4, "active": 4]),
+            event(78.4, "display.set", [
+                "reason": "poll", "count": 4, "active": 4,
+                "keys": "TriFold-L|0|2|-2048,-1280,2048x1280@60;TriFold-M|0|4|0,-1280,2048x1280@60;builtin|0|1|0,0,2056x1329@120;TriFold-R|0|10|2056,-1421,2560x1600@60",
+            ]),
             event(78.2, "apply.start", ["attempt": 1, "option": "permanently", "moves": 2]),
             event(78.1, "apply.committed", ["attempt": 1]),
             event(78.0, "coordinator.verified", ["kind": "applied", "epoch": 1, "changed": 2]),
             event(77.9, "window.epoch", ["epoch": 1, "complete": true, "slots": 4]),
             event(77.5, "window.restore", ["origin": "verified", "planned": 9, "moved": 7, "pending": 2]),
             event(12, "apply.retry", ["entries": 1, "missing": 0]),
-            event(11.9, "apply.failed", ["failure": "правая панель пересоздана", "attempt": 2]),
+            event(11.9, "apply.failed", ["failure": "cg", "step": "origin:правая", "code": 1001, "attempt": 2]),
+            event(6, "write_check.start", ["kind": "nudge", "screens": "правая", "dy": 24, "hold_s": 20]),
+            event(5.6, "write_check.done", ["outcome": "lost_during_hold", "ids_changed": false, "elapsed_ms": 24_800]),
             event(2, "window.capture", ["windows": 9, "records": 9, "moved": 1]),
         ]
     }

@@ -3,8 +3,12 @@ import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Журнал для человека: строка JSONL → «что случилось». Виды событий описаны в `MonitorCore/EventLog.swift`
-// (display.*, power.*, screens.*, coordinator.*, apply.*, window.*); поля у слоёв свои, поэтому неизвестное
+// (display.*, power.*, coordinator.*, apply.*, write_check.*, layout.*, window.*); поля у слоёв свои, поэтому неизвестное
 // не прячется, а показывается как есть (вид события и поля по порядку).
+//
+// Слои пишут в журнал короткие метки (`failure: "cg"`, `outcome: "works"`), а не описания значений Swift: перевод на русский — здесь,
+// по таблицам ниже. Договор проверяют `JournalContractTests` (все виды событий из исходников слоёв имеют фразу) и сквозные
+// сценарии (никаких `cg(step: …)` в значениях).
 //
 // ⛔ В журнале нет имён приложений и заголовков окон — и здесь их не появляется: только числа, флаги и короткие метки.
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -30,10 +34,31 @@ public struct JournalEntry: Sendable, Equatable, Identifiable {
 }
 
 public enum JournalPresenter {
-    /// Записи для списка: новые сверху.
+    /// Записи для списка: новые сверху. Номер строки зависит от самого события, а не от места в прочитанном куске: когда журнал длиннее
+    /// окна и старые события уходят, остальные строки сохраняют свои номера (иначе вид перерисовывал бы весь список на каждом опросе).
     public static func entries(from events: [LogEvent]) -> [JournalEntry] {
-        Array(events.enumerated().map { entry($1, id: $0) }.reversed())
+        var seen: [String: Int] = [:]
+        var result: [JournalEntry] = []
+        result.reserveCapacity(events.count)
+        for event in events {
+            let fields = event.fields.keys.sorted().map { "\($0)=\(event.fields[$0].map { String(describing: $0) } ?? "")" }.joined(separator: ",")
+            let base = "\(Int((event.time.timeIntervalSince1970 * 1000).rounded()))|\(event.kind)|\(fields)"
+            let occurrence = seen[base, default: 0]
+            seen[base] = occurrence + 1
+            result.append(entry(event, id: stableID("\(base)|\(occurrence)")))
+        }
+        return result.reversed()
     }
+
+    /// Устойчивый номер по ключу (FNV-1a): один и тот же в каждом запуске, чтобы вид и тесты не зависели от порядка в выборке.
+    private static func stableID(_ key: String) -> Int {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in key.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01b3 }
+        return Int(truncatingIfNeeded: hash & 0x7fff_ffff_ffff_ffff)
+    }
+
+    /// Есть ли у вида события своя фраза (проверка договора со слоями: незнакомое читалось бы сырым).
+    static func hasPhrase(_ kind: String) -> Bool { phrases[kind] != nil }
 
     public static func entry(_ event: LogEvent, id: Int) -> JournalEntry {
         let (text, symbol, baseTone) = describe(kind: event.kind)
@@ -67,15 +92,15 @@ public enum JournalPresenter {
         "display.set": ("Набор экранов записан", "display.2", .neutral),
         "power.sleep": ("Mac засыпает", "moon.zzz.fill", .neutral),
         "power.wake": ("Mac проснулся", "sun.max.fill", .neutral),
-        "screens.sleep": ("Экраны уснули", "display", .neutral),
-        "screens.wake": ("Экраны проснулись", "display", .neutral),
+        "power.screens.sleep": ("Экраны уснули", "display", .neutral),
+        "power.screens.wake": ("Экраны проснулись", "display", .neutral),
         // Ожидание и применение раскладки
         "coordinator.collecting": ("Собираю набор экранов", "hourglass", .progress),
         "coordinator.verified": ("Набор экранов подтверждён", "checkmark.circle", .good),
         "coordinator.degraded": ("Набор экранов не подтверждён", "exclamationmark.triangle", .attention),
         "apply.start": ("Записываю раскладку", "rectangle.3.group", .progress),
         "apply.committed": ("Раскладка записана, проверяю", "rectangle.3.group", .progress),
-        "apply.shadow": ("Режим тени: экраны не тронуты", "rectangle.3.group", .attention),
+        "apply.shadow": ("Автовосстановление выключено: экраны не тронуты", "rectangle.3.group", .attention),
         "apply.retry": ("Повтор применения раскладки", "rectangle.3.group", .attention),
         "apply.failed": ("Раскладку применить не удалось", "rectangle.3.group", .bad),
         // Сохранённые раскладки и настройки
@@ -91,7 +116,7 @@ public enum JournalPresenter {
         "window.freeze": ("Окна замерли: экраны меняются", "snowflake", .progress),
         "window.epoch": ("Набор экранов подтверждён для окон", "macwindow", .neutral),
         "window.mode": ("Режим окон переключён", "switch.2", .neutral),
-        "window.shadow": ("Окна: режим тени, ничего не двигаю", "macwindow", .attention),
+        "window.shadow": ("Автовосстановление выключено: окна не двигаю", "macwindow", .attention),
         "window.restore": ("Окна возвращены", "macwindow", .good),
         "window.restore_skipped": ("Возврат окон пропущен", "macwindow", .attention),
         "window.restore_busy": ("Возврат окон уже идёт", "macwindow", .neutral),
@@ -107,7 +132,9 @@ public enum JournalPresenter {
         "window.store": ("Файл окон прочитан", "tray.full", .neutral),
         "window.store_error": ("Файл окон не записан", "macwindow", .bad),
         "window.store_readonly": ("Файл окон только для чтения", "macwindow", .attention),
-        // Устаревшие виды (первые наброски)
+        // Устаревшие виды (первые наброски; `screens.*` писались без `power.`)
+        "screens.sleep": ("Экраны уснули", "display", .neutral),
+        "screens.wake": ("Экраны проснулись", "display", .neutral),
         "coordinator.assembling": ("Набор экранов собирается", "hourglass", .progress),
         "coordinator.settling": ("Экраны успокаиваются", "hourglass", .progress),
         "apply.plan": ("План раскладки готов", "rectangle.3.group", .progress),
@@ -132,20 +159,42 @@ public enum JournalPresenter {
 
     private static let fieldNames: [String: String] = [
         "count": "экранов", "have": "есть", "want": "нужно", "moved": "сдвинуто", "planned": "запланировано",
-        "placed": "вернуто", "total": "всего", "ms": "мс", "reason": "причина", "complete": "набор полный", "ok": "успех",
+        "placed": "вернуто", "total": "всего", "ms": "заняло", "reason": "причина", "complete": "набор полный", "ok": "успех",
         "flags": "флаги", "windows": "окон", "pinned": "закреплено",
         "version": "версия", "build": "сборка", "macos": "система", "bundle": "пакет",
         "display": "экран №", "n": "по счёту", "active": "активных", "fp": "набор", "keys": "экраны", "main": "главный №",
-        "since_hint_ms": "после колбэка, мс", "disturbances": "помех", "wake": "после сна", "kind": "что", "epoch": "эпоха",
+        "since_hint_ms": "после сигнала системы", "disturbances": "помех", "wake": "после сна", "kind": "что", "epoch": "подтверждение №",
         "changed": "изменено", "failure": "отказ", "attempt": "попытка", "option": "запись", "moves": "сдвигов", "modes": "режимов",
         "parked": "лишних экранов", "entries": "расхождений", "missing": "не хватает", "state": "состояние", "profiles": "раскладок",
-        "displays": "экранов", "new_slots": "новых мест", "on": "включено", "hold_s": "держать, с", "outcome": "итог",
-        "ids_changed": "номера сменились", "elapsed_ms": "мс", "mode": "режим", "origin": "когда", "would_move": "сдвинула бы",
+        "displays": "экранов", "new_slots": "новых мест", "on": "включено", "hold_s": "держать", "outcome": "итог",
+        "ids_changed": "номера сменились", "elapsed_ms": "заняло", "mode": "режим", "origin": "когда", "would_move": "сдвинула бы",
         "pending": "отложено", "skipped": "пропущено", "untouched": "не тронуто", "clamped": "прижато", "refused": "отказали",
         "unresponsive": "не отвечают", "records": "записей", "added": "добавлено", "bound": "привязано", "pruned": "убрано",
-        "plan": "что сдвигаю", "partial": "частично", "why": "почему", "from_displays": "с экранов", "locked_s": "закрыто, с", "restored": "возвращено",
+        "plan": "что сдвигаю", "partial": "частично", "why": "почему", "from_displays": "с экранов", "locked_s": "закрыто", "restored": "возвращено",
         "failed": "не удалось", "aborted": "прервано", "trusted": "доверено", "error": "ошибка", "slots": "мест",
+        "step": "шаг", "code": "код", "screens": "экраны", "dy": "сдвиг", "win": "окон на экранах", "win_all": "окон всего",
+        "found": "версия файла",
     ]
+
+    /// Единицы у чисел: число и единица стоят вместе («заняло: 25031 мс»).
+    private static let units: [String: String] = [
+        "ms": "мс", "elapsed_ms": "мс", "since_hint_ms": "мс", "hold_s": "с", "locked_s": "с", "dy": "пт",
+    ]
+
+    /// Что читается первым (суть события), а что — в хвосте (технические номера); между ними — по алфавиту ключей.
+    private static let leadingKeys: [String] = ["outcome", "failure", "reason", "why", "kind", "state"]
+    private static let trailingKeys: [String] = [
+        "step", "code", "epoch", "fp", "display", "n", "main", "since_hint_ms", "ms", "elapsed_ms", "keys", "win", "win_all",
+    ]
+
+    private static func order(_ keys: [String]) -> [String] {
+        func rank(_ key: String) -> Int {
+            if let index = leadingKeys.firstIndex(of: key) { return index }
+            if let index = trailingKeys.firstIndex(of: key) { return 1_000 + index }
+            return 500
+        }
+        return keys.sorted { (rank($0), $0) < (rank($1), $1) }
+    }
 
     /// Значения некоторых полей по-русски (ключ поля → слово из журнала → как показать).
     private static let valueNames: [String: [String: String]] = [
@@ -154,12 +203,24 @@ public enum JournalPresenter {
             "rate_limited": "слишком часто", "plan_failed": "план не построен", "apply_failed": "запись не удалась",
             "no_profile_to_verify": "нет раскладки для проверки", "unstable": "экраны меняются", "degraded": "набор не подтверждён",
             "no_profile": "окна для набора не записаны", "no_permission": "нет права «Универсальный доступ»",
-            "start": "запуск", "wake": "пробуждение", "poll": "опрос", "reconfig": "колбэк системы",
+            "start": "запуск", "wake": "пробуждение", "poll": "опрос", "reconfig": "сигнал системы",
         ],
-        "kind": ["already_correct": "уже верно", "applied": "применено", "shadow": "режим тени"],
-        "outcome": ["works": "работает", "overriddenBySystem": "macOS вернула своё"],
+        "failure": [
+            "precondition": "условие не выполнено", "plan_invalid": "расстановка недопустима", "mode_unavailable": "нет нужного режима экрана",
+            "cg": "система отказала на записи", "mismatch": "получилось не то, что ждали", "overridden_by_macos": "macOS вернула своё",
+            "rate_limited": "слишком много записей за короткое время",
+        ],
+        "kind": [
+            "already_correct": "уже верно", "applied": "применено", "shadow": "автовосстановление выключено",
+            "swap": "обмен двух экранов местами", "nudge": "сдвиг одного экрана",
+        ],
+        "outcome": [
+            "works": "запись держится", "overridden_by_system": "macOS сразу вернула своё", "lost_during_hold": "macOS вернула своё до конца выдержки",
+            "not_applied": "экраны не сдвинулись", "failed": "система отказала", "revert_failed": "экраны не удалось вернуть",
+            "overriddenBySystem": "macOS вернула своё",
+        ],
         "option": ["permanently": "постоянно", "forSession": "на сеанс"],
-        "mode": ["shadow": "тень", "active": "возвращаю"],
+        "mode": ["shadow": "только записываю", "active": "возвращаю"],
         "origin": ["verified": "после подтверждения", "pending": "повтор отложенных", "verification": "проверка", "manual": "по кнопке"],
         "why": ["phase_changed": "экраны сменились", "gate_closed": "условия закрылись", "layout_changed": "окна сдвинулись"],
         "state": [
@@ -177,7 +238,7 @@ public enum JournalPresenter {
 
     private static func detail(_ fields: [String: LogValue]) -> String? {
         guard !fields.isEmpty else { return nil }
-        let parts = fields.keys.sorted().compactMap { key -> String? in
+        let parts = order(Array(fields.keys)).compactMap { key -> String? in
             guard let value = fields[key] else { return nil }
             let name = fieldNames[key] ?? key
             switch value {
@@ -185,8 +246,12 @@ public enum JournalPresenter {
                 if key == "complete" { return flag ? "набор полный" : "набор неполный" }
                 if key == "ok" { return flag ? "успешно" : "неудачно" }
                 return "\(name): \(flag ? "да" : "нет")"
-            case .int(let number): return key == "ms" ? "\(number) мс" : "\(name) \(number)"
-            case .double(let number): return key == "ms" ? "\(trimmed(number)) мс" : "\(name) \(trimmed(number))"
+            case .int(let number):
+                if let unit = units[key] { return "\(name): \(number) \(unit)" }
+                return "\(name) \(number)"
+            case .double(let number):
+                if let unit = units[key] { return "\(name): \(trimmed(number)) \(unit)" }
+                return "\(name) \(trimmed(number))"
             case .string(let text): return "\(name): \(shown(text, key: key))"
             }
         }
@@ -194,18 +259,93 @@ public enum JournalPresenter {
     }
 
     private static func shown(_ text: String, key: String) -> String {
-        if key == "flags" { return text.split(separator: ",").map { flagNames[String($0)] ?? String($0) }.joined(separator: ", ") }
-        return valueNames[key]?[text] ?? text
+        switch key {
+        case "flags": return text.split(separator: ",").map { flagNames[String($0)] ?? String($0) }.joined(separator: ", ")
+        case "keys": return screensList(text)
+        case "win": return windowsByScreen(text)
+        case "step": return stepName(text)
+        case "screens": return text.split(separator: ",").joined(separator: ", ")
+        default: return valueNames[key]?[text] ?? text
+        }
+    }
+
+    /// `имя|номер|id|x,y,WxH@hz;…` (запись набора экранов) → «TriFold-L №2: 2048×1280, угол −2048, −1280; …». Не разобралось — как есть.
+    static func screensList(_ text: String) -> String {
+        let items = text.split(separator: ";").map(String.init)
+        var shown: [String] = []
+        for item in items {
+            let parts = item.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            guard parts.count == 4 else { return text }
+            let geometry = parts[3].split(separator: "@").first.map(String.init) ?? parts[3]
+            let pieces = geometry.split(separator: ",").map(String.init)
+            guard pieces.count == 3 else { return text }
+            let name = parts[0] == "builtin" ? "Встроенный дисплей" : parts[0]
+            let twin = (Int(parts[1]) ?? 0) > 0 ? " (второй такой же)" : ""
+            let size = pieces[2].replacingOccurrences(of: "x", with: "×")
+            shown.append("\(name) №\(parts[2])\(twin): \(size), угол \(signed(pieces[0])), \(signed(pieces[1]))")
+        }
+        return shown.joined(separator: "; ")
+    }
+
+    /// `номер:число;…;off:N` (окна на экранах по оконному серверу) → «№2 — 3; №10 — 4; вне экранов — 1».
+    static func windowsByScreen(_ text: String) -> String {
+        let items = text.split(separator: ";").map(String.init)
+        var shown: [String] = []
+        for item in items {
+            let parts = item.split(separator: ":").map(String.init)
+            guard parts.count == 2 else { return text }
+            shown.append(parts[0] == "off" ? "вне экранов — \(parts[1])" : "№\(parts[0]) — \(parts[1])")
+        }
+        return shown.joined(separator: "; ")
+    }
+
+    /// Шаг записи в систему: `begin`, `mode:левая`, `origin:левая` (или `origin:#22`), `complete`.
+    static func stepName(_ text: String) -> String {
+        switch text {
+        case "begin": return "начало записи"
+        case "complete": return "завершение записи"
+        default:
+            let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return text }
+            let target = parts[1].hasPrefix("#") ? "№\(parts[1].dropFirst())" : "«\(parts[1])»"
+            switch parts[0] {
+            case "mode": return "режим экрана \(target)"
+            case "origin": return "положение экрана \(target)"
+            default: return text
+            }
+        }
+    }
+
+    private static func signed(_ number: String) -> String {
+        number.hasPrefix("-") ? "−" + number.dropFirst() : number
     }
 
     private static func trimmed(_ number: Double) -> String {
-        number == number.rounded() ? String(Int(number)) : String(format: "%.1f", number)
+        // Правленый руками файл мог принести число вне пределов целого: `Int(number)` на таком падает, а журнал обещает не ронять окно.
+        if number == number.rounded(), abs(number) < 1e15 { return String(Int(number)) }
+        return String(format: "%.1f", number)
     }
 
     // MARK: Смысл цвета
 
     private static func tone(kind: String, fields: [String: LogValue], base: StatusTone) -> StatusTone {
         if fields["ok"] == .bool(false) { return .bad }
+        switch kind {
+        case "write_check.done":
+            // Итог проверки записи окрашивает то, что нашли, а не то, что она «закончена».
+            switch fields["outcome"] {
+            case .string("works")?: return .good
+            case .string("revert_failed")?, .string("failed")?: return .bad
+            default: return .attention
+            }
+        case "window.restore":
+            // «Возвращено» зелёным только когда что-то сдвинуто и проход не прерван.
+            if fields["aborted"] == .bool(true) { return .attention }
+            if case .int(let planned)? = fields["planned"], planned > 0, fields["moved"] == .int(0) { return .attention }
+            return .good
+        default:
+            break
+        }
         let lower = kind.lowercased()
         if lower.contains("fail") || lower.contains("error") || lower.contains("corrupt") { return .bad }
         if lower.contains("retry") || lower.contains("rollback") || lower.contains("blocked") || lower.contains("timeout") { return .attention }

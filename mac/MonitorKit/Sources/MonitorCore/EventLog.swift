@@ -11,7 +11,7 @@ import Synchronization
 // Принятые виды событий (поле `kind`):
 //   display.reconfig   пришёл колбэк CoreGraphics (флаги, число экранов)
 //   display.set        снимок набора (ключи экранов, режимы, границы)
-//   power.sleep / power.wake / screens.wake / screens.sleep
+//   power.sleep / power.wake / power.screens.sleep / power.screens.wake
 //   coordinator.*      переходы стабилизатора
 //   apply.*            применение раскладки (план, итог, повтор, откат)
 //   window.*           снимки и восстановление окон (только счётчики)
