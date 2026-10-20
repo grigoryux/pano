@@ -137,7 +137,7 @@ struct PrivacyPipelineTests {
         await p.scramble()
         await p.drive(15)
         // Окно читает данные для значков и призраков, владелец правит и убирает профиль.
-        _ = await p.windowAdapter.screenApps()
+        _ = await p.windowAdapter.desks()
         let ghosts = await p.windowAdapter.ghosts()
         let first = try #require(ghosts.first)
         let moved = await p.call { await p.windowAdapter.moveGhost(first.id, to: GhostPlacement(slot: first.slot, fraction: CGRect(x: 0.1, y: 0.1, width: 0.3, height: 0.3))) }

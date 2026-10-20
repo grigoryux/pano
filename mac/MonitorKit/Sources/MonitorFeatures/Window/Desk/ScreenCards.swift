@@ -18,7 +18,7 @@ struct ScreenCards: View {
             VStack(alignment: .leading, spacing: 10) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 196, maximum: 340), spacing: 14, alignment: .top)], spacing: 14) {
                     ForEach(monitors) { monitor in
-                        ScreenCard(model: model, monitor: monitor, apps: model.canvas.apps(for: monitor.slot))
+                        ScreenCard(model: model, monitor: monitor, desktops: model.canvas.desktops(for: monitor.slot))
                     }
                 }
                 HintLine(text: "Яркость здесь — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может.")
@@ -36,7 +36,7 @@ struct ScreenCards: View {
 struct ScreenCard: View {
     let model: AppModel
     let monitor: CanvasMonitor
-    let apps: ScreenApps?
+    let desktops: ScreenDesktops?
 
     var body: some View {
         let connected = monitor.presence == .active
@@ -44,7 +44,7 @@ struct ScreenCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 header(connected: connected)
                 brightness(connected: connected)
-                AppsBlock(apps: apps, icons: model.icons, connected: connected)
+                AppsBlock(desktops: desktops, icons: model.icons, connected: connected)
             }
         }
         .accessibilityElement(children: .contain)
@@ -130,7 +130,7 @@ struct ScreenCard: View {
 
 /// Приложения экрана: значки на нынешнем столе и сводка про другие столы.
 private struct AppsBlock: View {
-    let apps: ScreenApps?
+    let desktops: ScreenDesktops?
     let icons: any AppIconProviding
     let connected: Bool
 
@@ -138,20 +138,21 @@ private struct AppsBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let apps, !apps.here.isEmpty {
+            if let desktops, !desktops.currentApps.isEmpty {
+                let here = desktops.currentApps
                 HStack(spacing: -4) {
-                    ForEach(Array(apps.here.prefix(Self.visible).enumerated()), id: \.element.id) { index, app in
+                    ForEach(Array(here.prefix(Self.visible).enumerated()), id: \.element.id) { index, app in
                         AppIconView(bundleID: app.bundleID, size: 24, icons: icons)
                             .zIndex(Double(Self.visible - index))
                     }
-                    if apps.here.count > Self.visible {
-                        Text("+\(apps.here.count - Self.visible)")
+                    if here.count > Self.visible {
+                        Text("+\(here.count - Self.visible)")
                             .font(Typo.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.leading, 10)
                     }
                 }
-                Text("На столе: \(RussianText.windows(apps.hereWindows))")
+                Text("На столе: \(RussianText.windows(desktops.currentWindows))")
                     .font(Typo.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -159,15 +160,15 @@ private struct AppsBlock: View {
                     .font(Typo.caption)
                     .foregroundStyle(.secondary)
             }
-            if let apps, !apps.otherDesktops.isEmpty {
+            if let desktops, !desktops.elsewhereApps.isEmpty {
                 HStack(spacing: 6) {
                     HStack(spacing: -3) {
-                        ForEach(Array(apps.otherDesktops.prefix(4).enumerated()), id: \.element.id) { index, app in
+                        ForEach(Array(desktops.elsewhereApps.prefix(4).enumerated()), id: \.element.id) { index, app in
                             AppIconView(bundleID: app.bundleID, size: 15, icons: icons)
                                 .zIndex(Double(4 - index))
                         }
                     }
-                    Text("На других столах: \(apps.otherDesktopsWindows)")
+                    Text("На других столах: \(desktops.elsewhereWindows)")
                         .font(Typo.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

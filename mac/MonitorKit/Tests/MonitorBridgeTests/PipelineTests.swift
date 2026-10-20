@@ -337,12 +337,10 @@ struct PipelineTests {
         try await p.prepareSavedDay()
         await p.drive(6)
         let notes = AppOnScreen(bundleID: PipelineDesktop.app, windows: 1)
-        let apps = await p.windowAdapter.screenApps()
-        #expect(apps == [
-            ScreenApps(slot: "левая", here: [notes]),
-            ScreenApps(slot: "правая", here: [notes]),
-            ScreenApps(slot: "средняя", here: [notes], otherDesktops: [AppOnScreen(bundleID: "com.example.mail", windows: 1)]),
-        ], "\(apps)")
+        let screens = await p.windowAdapter.desks().screens
+        #expect(screens.map(\.slot) == ["левая", "правая", "средняя"], "\(screens)")
+        #expect(screens.map(\.currentApps) == [[notes], [notes], [notes]], "\(screens)")
+        #expect(screens.map(\.elsewhereApps) == [[], [], [AppOnScreen(bundleID: "com.example.mail", windows: 1)]], "\(screens)")
     }
 
     @Test("Владелец переключил стол на средней панели: заметки ушли из «на виду» в «другие столы» этой панели, новое окно почты — «на виду»; остальные экраны не тронуты")
@@ -360,12 +358,10 @@ struct PipelineTests {
         let report = await p.call { await p.windowAdapter.restoreNow(dryRun: true) }  // опрос окон
         #expect(report.refusal == nil, "\(report)")
         let notes = AppOnScreen(bundleID: PipelineDesktop.app, windows: 1)
-        let apps = await p.windowAdapter.screenApps()
-        #expect(apps == [
-            ScreenApps(slot: "левая", here: [notes]),
-            ScreenApps(slot: "правая", here: [notes]),
-            ScreenApps(slot: "средняя", here: [AppOnScreen(bundleID: "com.example.mail", windows: 1)], otherDesktops: [notes]),
-        ], "\(apps)")
+        let screens = await p.windowAdapter.desks().screens
+        #expect(screens.map(\.slot) == ["левая", "правая", "средняя"], "\(screens)")
+        #expect(screens.map(\.currentApps) == [[notes], [notes], [AppOnScreen(bundleID: "com.example.mail", windows: 1)]], "\(screens)")
+        #expect(screens.map(\.elsewhereApps) == [[], [], [notes]], "\(screens)")
     }
 
     @Test("Призраки окон на холсте: после «Сохранить окна» — три призрака по местам; перенос призрака меняет запись, «Удалить окна набора» убирает профиль")

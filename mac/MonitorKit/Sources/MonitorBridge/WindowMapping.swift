@@ -56,18 +56,27 @@ enum WindowMapping {
             id: record.id, slot: record.slot, fraction: record.frac, state: state, isPinned: record.isPinned, bundleID: record.bundleID)
     }
 
-    // MARK: Приложения по экранам
+    // MARK: Рабочие столы
 
-    /// «Приложения по экранам» для окна по сводкам слоя окон. Пустые экраны не отдаются; экраны идут по месту (`SlotID`), а не по
-    /// порядку слоя. Порядок приложений внутри экрана (по убыванию числа окон) слой уже задал — переводчик его не меняет.
-    /// Идентификатор пакета идёт только в значок.
-    static func screenApps(_ summaries: [ScreenAppsSummary]) -> [ScreenApps] {
-        summaries
+    /// Рабочие столы экранов для окна по сводкам слоя окон. ПОКА слой окон не знает столов (номера появятся вместе с источником
+    /// столов), отдаётся честное «столы неизвестны»: открытый стол без номера — то, что сейчас на экране, остальное — «стол
+    /// неизвестен». Пустые экраны не отдаются; экраны идут по месту (`SlotID`), а не по порядку слоя. Порядок приложений внутри
+    /// экрана (по убыванию числа окон) слой уже задал — переводчик его не меняет. Идентификатор пакета идёт только в значок.
+    static func desks(_ summaries: [ScreenAppsSummary]) -> DesksSnapshot {
+        let screens = summaries
             .filter { !$0.isEmpty }
             .sorted { $0.slot < $1.slot }
             .map { summary in
-                ScreenApps(slot: summary.slot, here: summary.here.map(appOnScreen), otherDesktops: summary.otherDesktops.map(appOnScreen))
+                ScreenDesktops(
+                    slot: summary.slot,
+                    desktops: [DesktopOnScreen(
+                        id: "now.\(summary.slot.rawValue)", kind: .regular(number: nil), isCurrent: true,
+                        apps: summary.here.map(appOnScreen)
+                    )],
+                    unknown: summary.otherDesktops.map(appOnScreen)
+                )
             }
+        return DesksSnapshot(source: .none, screens: screens)
     }
 
     private static func appOnScreen(_ count: AppCount) -> AppOnScreen {

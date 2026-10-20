@@ -130,11 +130,14 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         await backend.ghosts().map(WindowMapping.ghost)
     }
 
-    /// Приложения по экранам: кто держит окна на каждом экране — на нынешнем столе и на других столах этого экрана (по последнему
-    /// опросу слоя окон, без нового). Идентификатор пакета нужен окну только для значка.
-    public func screenApps() async -> [ScreenApps] {
-        WindowMapping.screenApps(await backend.screenApps())
+    /// Рабочие столы экранов и приложения на них (по последнему опросу слоя окон, без нового). Идентификатор пакета нужен окну
+    /// только для значка.
+    public func desks() async -> DesksSnapshot {
+        WindowMapping.desks(await backend.screenApps())
     }
+
+    /// Окно программы открыто или закрыто. Пока слой окон не держит столы отдельно, сказать ему нечего.
+    public func setDesksWatched(_ watched: Bool) async {}
 
     public func profileInfo() async -> [WindowProfileInfo] {
         guard let windowsFile else { return [] }

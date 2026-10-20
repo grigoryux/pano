@@ -143,14 +143,21 @@ public struct WindowGhost: Sendable, Equatable, Identifiable {
     /// Идентификатор пакета приложения окна: по нему окно берёт у системы значок. Только для значка: в журнал, в файлы и в
     /// записи для слоёв он не попадает (имён приложений и заголовков окон там по-прежнему нет).
     public var bundleID: String?
+    /// На каком рабочем столе записано окно (`DesktopOnScreen.id`); `nil` — неизвестно (старая запись, стол не определён).
+    /// Холст показывает призраки только открытого стола: иначе места окон с разных столов лягут друг на друга.
+    public var desktopID: String?
 
-    public init(id: String, slot: SlotID, fraction: CGRect, state: State, isPinned: Bool = false, bundleID: String? = nil) {
+    public init(
+        id: String, slot: SlotID, fraction: CGRect, state: State, isPinned: Bool = false, bundleID: String? = nil,
+        desktopID: String? = nil
+    ) {
         self.id = id
         self.slot = slot
         self.fraction = fraction
         self.state = state
         self.isPinned = isPinned
         self.bundleID = bundleID
+        self.desktopID = desktopID
     }
 }
 
@@ -168,26 +175,161 @@ public struct AppOnScreen: Sendable, Equatable, Hashable, Identifiable {
     }
 }
 
-/// Какие приложения держат окна на экране: на нынешнем столе и на других столах ЭТОГО ЖЕ экрана (у каждого экрана macOS
-/// свои рабочие столы). Номер стола без закрытых вызовов системы узнать нельзя — известно лишь «на другом столе».
-public struct ScreenApps: Sendable, Equatable, Identifiable {
+/// Откуда программа знает рабочие столы экранов.
+public enum DesktopsSource: String, Sendable, Equatable {
+    /// Точно и сразу: столы и окна столов отвечает сама система (чтение, только по согласию владельца).
+    case exact
+    /// По файлу настроек системы: номера столов верные, но файл обновляется с задержкой (новое окно может числиться
+    /// «на неизвестном столе», открытый стол определяется по окнам на экране).
+    case approximate
+    /// Столы неизвестны: видно лишь «сейчас на экране» и «где-то ещё».
+    case none
+}
+
+/// Рабочий стол экрана (как в Mission Control) и приложения с окнами на нём.
+public struct DesktopOnScreen: Sendable, Equatable, Identifiable {
+    public enum Kind: Sendable, Equatable {
+        /// Обычный стол: номер по порядку на этом экране, как «Рабочий стол 2» в Mission Control. `nil` — номер неизвестен
+        /// (источник столов не знает их; тогда это просто «то, что сейчас на экране»).
+        case regular(number: Int?)
+        /// Стол программы во весь экран: номера у него нет, в Mission Control он подписан программой.
+        case fullScreen
+    }
+
+    /// Непрозрачный устойчивый номер стола (не имя и не заголовок): по нему холст показывает окна выбранного стола.
+    public var id: String
+    public var kind: Kind
+    /// Этот стол сейчас открыт на своём экране.
+    public var isCurrent: Bool
+    /// Приложения с окнами на этом столе (значки из системы), по убыванию числа окон.
+    public var apps: [AppOnScreen]
+
+    public init(id: String, kind: Kind, isCurrent: Bool, apps: [AppOnScreen] = []) {
+        self.id = id
+        self.kind = kind
+        self.isCurrent = isCurrent
+        self.apps = apps
+    }
+
+    public var number: Int? {
+        if case .regular(let number) = kind { return number }
+        return nil
+    }
+
+    public var windowCount: Int { apps.reduce(0) { $0 + $1.windows } }
+    public var isEmpty: Bool { apps.isEmpty }
+}
+
+/// Рабочие столы одного экрана: у каждого экрана macOS свои столы (если в настройках не выбраны общие на все экраны).
+public struct ScreenDesktops: Sendable, Equatable, Identifiable {
     public var slot: SlotID
-    /// На виду сейчас: окна нынешнего стола этого экрана (по последнему опросу), приложения по убыванию числа окон.
-    public var here: [AppOnScreen]
-    /// На других столах этого экрана (по оконному серверу: окно не на экране, не свёрнуто и не скрыто).
-    public var otherDesktops: [AppOnScreen]
+    /// Столы по порядку Mission Control (и столы программ во весь экран между ними). Пусто — столы неизвестны.
+    public var desktops: [DesktopOnScreen]
+    /// Окна, которые лежат на всех столах этого экрана сразу.
+    public var everywhere: [AppOnScreen]
+    /// Окна этого экрана, чей стол определить не удалось.
+    public var unknown: [AppOnScreen]
+    /// Столы общие на все экраны («Мониторы с отдельными рабочими пространствами» выключено): у всех экранов один набор.
+    public var sharedAcrossScreens: Bool
 
     public var id: SlotID { slot }
 
-    public init(slot: SlotID, here: [AppOnScreen] = [], otherDesktops: [AppOnScreen] = []) {
+    public init(
+        slot: SlotID, desktops: [DesktopOnScreen] = [], everywhere: [AppOnScreen] = [], unknown: [AppOnScreen] = [],
+        sharedAcrossScreens: Bool = false
+    ) {
         self.slot = slot
-        self.here = here
-        self.otherDesktops = otherDesktops
+        self.desktops = desktops
+        self.everywhere = everywhere
+        self.unknown = unknown
+        self.sharedAcrossScreens = sharedAcrossScreens
     }
 
-    public var isEmpty: Bool { here.isEmpty && otherDesktops.isEmpty }
-    public var hereWindows: Int { here.reduce(0) { $0 + $1.windows } }
-    public var otherDesktopsWindows: Int { otherDesktops.reduce(0) { $0 + $1.windows } }
+    /// Открытый сейчас стол.
+    public var current: DesktopOnScreen? { desktops.first(where: \.isCurrent) }
+    /// Обычных столов (с номерами) у экрана.
+    public var regularCount: Int { desktops.filter { if case .regular = $0.kind { true } else { false } }.count }
+    /// Окон на открытом столе.
+    public var currentWindows: Int { current?.windowCount ?? 0 }
+    /// Окон где-то ещё: на других столах этого экрана и там, где стол неизвестен.
+    public var elsewhereWindows: Int {
+        desktops.filter { !$0.isCurrent }.reduce(0) { $0 + $1.windowCount } + unknown.reduce(0) { $0 + $1.windows }
+    }
+
+    public var isEmpty: Bool { desktops.allSatisfy(\.isEmpty) && everywhere.isEmpty && unknown.isEmpty }
+
+    /// Приложения открытого стола.
+    public var currentApps: [AppOnScreen] { current?.apps ?? [] }
+
+    /// Приложения не на открытом столе: другие столы этого экрана и неизвестный стол, одной строкой (окна одного приложения
+    /// сложены). По убыванию числа окон, при равенстве — по идентификатору: порядок не прыгает между опросами.
+    public var elsewhereApps: [AppOnScreen] {
+        var windows: [String: Int] = [:]
+        for app in desktops.filter({ !$0.isCurrent }).flatMap(\.apps) + unknown {
+            windows[app.bundleID, default: 0] += app.windows
+        }
+        return windows
+            .map { AppOnScreen(bundleID: $0.key, windows: $0.value) }
+            .sorted { ($0.windows, $1.bundleID) > ($1.windows, $0.bundleID) }
+    }
+}
+
+/// Окно на экране для холста: где стоит и на каком столе. Окна всех столов: точки столов на плитке показывают и неоткрытый стол.
+public struct DeskWindow: Sendable, Equatable, Identifiable {
+    /// Непрозрачный номер окна (не заголовок и не имя приложения).
+    public var id: String
+    public var slot: SlotID
+    /// Рамка окна в общих точках (как у экранов холста: начало — левый верхний угол главного экрана, ось Y вниз).
+    public var frame: CGRect
+    /// Стол окна (`DesktopOnScreen.id`); `nil` — на всех столах сразу или стол неизвестен.
+    public var desktopID: String?
+    /// Идентификатор пакета — только для значка (в журнал и файлы не попадает).
+    public var bundleID: String?
+    /// Порядок наложения: 0 — самое переднее окно.
+    public var order: Int
+    /// Запись профиля (`WindowGhost.id`), которая хочет это окно в другом месте: окно не на своём месте (оранжевая рамка).
+    public var misplacedGhostID: String?
+
+    public init(
+        id: String, slot: SlotID, frame: CGRect, desktopID: String? = nil, bundleID: String? = nil, order: Int = 0,
+        misplacedGhostID: String? = nil
+    ) {
+        self.id = id
+        self.slot = slot
+        self.frame = frame
+        self.desktopID = desktopID
+        self.bundleID = bundleID
+        self.order = order
+        self.misplacedGhostID = misplacedGhostID
+    }
+
+    public var isMisplaced: Bool { misplacedGhostID != nil }
+}
+
+/// Рабочие столы всех экранов и окна на них — всё, что окно программы знает о столах.
+public struct DesksSnapshot: Sendable, Equatable {
+    public var source: DesktopsSource
+    public var screens: [ScreenDesktops]
+    public var windows: [DeskWindow]
+
+    public init(source: DesktopsSource = .none, screens: [ScreenDesktops] = [], windows: [DeskWindow] = []) {
+        self.source = source
+        self.screens = screens
+        self.windows = windows
+    }
+
+    public static let empty = DesksSnapshot()
+
+    public func screen(for slot: SlotID) -> ScreenDesktops? {
+        screens.first { $0.slot == slot }
+    }
+
+    /// Окна стола, сзади наперёд (как их рисовать).
+    public func windows(on slot: SlotID, desktopID: String?) -> [DeskWindow] {
+        windows
+            .filter { $0.slot == slot && ($0.desktopID == nil || $0.desktopID == desktopID) }
+            .sorted { $0.order > $1.order }
+    }
 }
 
 /// Новое сохранённое положение окна, которое владелец выбрал перетаскиванием призрака.
@@ -205,17 +347,17 @@ public struct GhostPlacement: Sendable, Equatable {
 public struct MonitorsCanvasModel: Sendable, Equatable {
     public var monitors: [CanvasMonitor]
     public var ghosts: [WindowGhost]
-    /// Приложения по экранам (карточка экрана и значки): на нынешнем столе и на других столах.
-    public var apps: [ScreenApps]
+    /// Рабочие столы экранов и окна на них (карточки экранов и плитки стола).
+    public var desks: DesksSnapshot
 
-    public init(monitors: [CanvasMonitor] = [], ghosts: [WindowGhost] = [], apps: [ScreenApps] = []) {
+    public init(monitors: [CanvasMonitor] = [], ghosts: [WindowGhost] = [], desks: DesksSnapshot = .empty) {
         self.monitors = monitors
         self.ghosts = ghosts
-        self.apps = apps
+        self.desks = desks
     }
 
-    public func apps(for slot: SlotID) -> ScreenApps? {
-        apps.first { $0.slot == slot }
+    public func desktops(for slot: SlotID) -> ScreenDesktops? {
+        desks.screen(for: slot)
     }
 
     public static let empty = MonitorsCanvasModel()
@@ -419,14 +561,29 @@ public struct PartialReason: Sendable, Equatable, Hashable {
 
     public var kind: Kind
     public var count: Int
+    /// Для «другой стол»: на каком столе ждут окна (номер стола и экран). `nil` — стол неизвестен или причина другая.
+    /// Номер — среди обычных столов экрана, которому стол принадлежит сейчас; знает его только точный источник столов.
+    public var desktop: DesktopRef?
 
-    public init(_ kind: Kind, _ count: Int) {
+    public init(_ kind: Kind, _ count: Int, desktop: DesktopRef? = nil) {
         self.kind = kind
         self.count = count
+        self.desktop = desktop
     }
 
     /// «2 окна: приложение не запущено».
     public var text: String { "\(RussianText.windows(count)): \(kind.phrase)" }
+}
+
+/// Рабочий стол, на котором ждут окна: номер по порядку на экране (как «Рабочий стол 3» в Mission Control) и место экрана.
+public struct DesktopRef: Sendable, Equatable, Hashable {
+    public var number: Int
+    public var slot: SlotID
+
+    public init(number: Int, slot: SlotID) {
+        self.number = number
+        self.slot = slot
+    }
 }
 
 /// Что говорит слой окон о себе.
@@ -467,12 +624,16 @@ public struct WindowLayerState: Sendable, Equatable {
     public var hasProfile: Bool
     /// Есть что отменять (журнал отмены последнего восстановления).
     public var canUndo: Bool
+    /// Растёт, когда меняются рабочие столы или окна на них (смена стола, новое окно, перестановка столов): окно программы
+    /// перечитывает столы по этому числу, а не по часам.
+    public var desksRevision: Int
 
-    public init(status: WindowStatus, counts: WindowCounts, hasProfile: Bool, canUndo: Bool) {
+    public init(status: WindowStatus, counts: WindowCounts, hasProfile: Bool, canUndo: Bool, desksRevision: Int = 0) {
         self.status = status
         self.counts = counts
         self.hasProfile = hasProfile
         self.canUndo = canUndo
+        self.desksRevision = desksRevision
     }
 
     public static func unavailable(_ reason: String) -> WindowLayerState {
@@ -509,13 +670,19 @@ public struct WindowProfileInfo: Sendable, Equatable {
     /// «Последний хороший» (обновляется только по условиям записи).
     public var lastGoodCount: Int?
     public var lastGoodAt: Date?
+    /// На скольких рабочих столах лежат закреплённые окна («9 окон на 3 столах»); `nil` — столы записей неизвестны.
+    public var pinnedDesktops: Int?
 
-    public init(setID: String, pinnedCount: Int? = nil, pinnedAt: Date? = nil, lastGoodCount: Int? = nil, lastGoodAt: Date? = nil) {
+    public init(
+        setID: String, pinnedCount: Int? = nil, pinnedAt: Date? = nil, lastGoodCount: Int? = nil, lastGoodAt: Date? = nil,
+        pinnedDesktops: Int? = nil
+    ) {
         self.setID = setID
         self.pinnedCount = pinnedCount
         self.pinnedAt = pinnedAt
         self.lastGoodCount = lastGoodCount
         self.lastGoodAt = lastGoodAt
+        self.pinnedDesktops = pinnedDesktops
     }
 }
 

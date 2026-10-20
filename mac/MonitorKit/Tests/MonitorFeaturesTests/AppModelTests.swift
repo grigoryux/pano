@@ -637,24 +637,26 @@ struct AppModelTests {
         rig.model.windowAppeared()
         #expect(await eventually { rig.model.backgroundTasks.isEmpty }, "первичное перечитывание при появлении окна закончилось")
         await rig.waitForSleepers()
-        let original = rig.model.canvas.apps
+        let original = rig.model.canvas.desks
 
-        let changed = [ScreenApps(slot: MonitorFixtures.middle, here: [AppOnScreen(bundleID: "com.apple.Notes", windows: 5)])]
+        let changed = DesksSnapshot(source: .exact, screens: [ScreenDesktops(slot: MonitorFixtures.middle, desktops: [
+            DesktopOnScreen(id: "9", kind: .regular(number: 1), isCurrent: true, apps: [AppOnScreen(bundleID: "com.apple.Notes", windows: 5)]),
+        ])])
         #expect(changed != original)
-        rig.windows.appsList = changed
+        rig.windows.desksSnapshot = changed
         await rig.time.advance(2)
         await rig.waitForSleepers()
-        #expect(rig.model.canvas.apps == original, "через 2 с читался только журнал: стол ещё прежний")
+        #expect(rig.model.canvas.desks == original, "через 2 с читался только журнал: стол ещё прежний")
         await rig.time.advance(2)
-        #expect(await eventually { rig.model.canvas.apps == changed }, "через 4 с стол перечитан: новые приложения на карточке экрана")
+        #expect(await eventually { rig.model.canvas.desks == changed }, "через 4 с стол перечитан: новые приложения на карточке экрана")
         await rig.waitForSleepers()
         #expect(rig.time.clock.sleeperCount == 1, "опрос один: и журнал, и стол")
 
         rig.model.windowDisappeared()
         try? await Task.sleep(for: .milliseconds(150))
-        rig.windows.appsList = original
+        rig.windows.desksSnapshot = original
         await rig.time.advance(10)
-        #expect(rig.model.canvas.apps == changed, "окно закрыто — стол не перечитывается")
+        #expect(rig.model.canvas.desks == changed, "окно закрыто — стол не перечитывается")
         rig.model.stop()
     }
 }

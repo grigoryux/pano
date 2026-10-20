@@ -179,11 +179,11 @@ enum RuntimeSmoke {
             let counts = after?.counts ?? .zero
             check("слой окон: «видно N из M»", counts.seen > 0 && counts.known >= counts.seen, "видно \(counts.seen) из \(counts.known)")
             // Приложения по экранам (значки на карточках экранов): на виду не больше окон, чем видит Accessibility. Печатаются только числа.
-            let screenApps = await windowAdapter.screenApps()
-            let hereTotal = screenApps.reduce(0) { $0 + $1.hereWindows }
-            let elsewhereTotal = screenApps.reduce(0) { $0 + $1.otherDesktopsWindows }
+            let desks = await windowAdapter.desks()
+            let hereTotal = desks.screens.reduce(0) { $0 + $1.currentWindows }
+            let elsewhereTotal = desks.screens.reduce(0) { $0 + $1.elsewhereWindows }
             check("слой окон: приложения по экранам согласованы с «видно N»", hereTotal <= counts.seen,
-                  "на виду \(hereTotal) (Accessibility видит \(counts.seen)), на других столах \(elsewhereTotal), экранов со сводкой \(screenApps.count)")
+                  "на виду \(hereTotal) (Accessibility видит \(counts.seen)), на других столах \(elsewhereTotal), экранов со сводкой \(desks.screens.count)")
             // Раскладка и окна одного набора склеиваются в одну строку списка по общему отпечатку набора.
             let infos = await windowAdapter.profileInfo()
             let layoutKey = (await displayAdapter.profiles()).first?.id

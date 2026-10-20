@@ -310,11 +310,11 @@ public final class AppModel {
     func reloadCanvas() async {
         async let monitors = displays.currentMonitors()
         async let ghosts = windows.ghosts()
-        async let apps = windows.screenApps()
-        let (shown, ghostList, appList) = await (monitors, ghosts, apps)
+        async let desks = windows.desks()
+        let (shown, ghostList, deskList) = await (monitors, ghosts, desks)
         guard !Task.isCancelled else { return }
         // Не менять значение, когда оно то же: опрос раз в 4 с иначе перерисовывал бы страницу впустую.
-        let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, apps: appList)
+        let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList)
         if fresh != canvas { canvas = fresh }
         dropStalePreview()
         applyDimming()

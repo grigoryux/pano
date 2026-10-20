@@ -172,7 +172,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
 
     private struct Config {
         var ghosts: [WindowGhost]
-        var apps: [ScreenApps] = MonitorFixtures.screenApps()
+        var desks: DesksSnapshot = MonitorFixtures.desks()
         var info: [WindowProfileInfo]
         var saveResult: ActionResult = .done(count: 9)
         var undoResult: ActionResult = .done(count: 9)
@@ -181,6 +181,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         var dryRunReport = WindowRestoreReport(dryRun: true, planned: 9, moved: 0)
         var restoreReport = WindowRestoreReport(dryRun: false, planned: 9, moved: 9)
         var calls: [Call] = []
+        var watchChanges: [Bool] = []
     }
 
     private let broadcast: StateBroadcast<WindowLayerState>
@@ -203,9 +204,9 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         set { config.withLock { $0.ghosts = newValue } }
     }
 
-    public var appsList: [ScreenApps] {
-        get { config.withLock { $0.apps } }
-        set { config.withLock { $0.apps = newValue } }
+    public var desksSnapshot: DesksSnapshot {
+        get { config.withLock { $0.desks } }
+        set { config.withLock { $0.desks = newValue } }
     }
 
     public var infoList: [WindowProfileInfo] {
@@ -250,7 +251,10 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     // WindowControlling
     public func stateUpdates() -> AsyncStream<WindowLayerState> { broadcast.stream() }
     public func ghosts() async -> [WindowGhost] { ghostList }
-    public func screenApps() async -> [ScreenApps] { appsList }
+    public func desks() async -> DesksSnapshot { desksSnapshot }
+    /// Окно программы сказало «открыто/закрыто» (отдельно от `calls`: это не действие владельца).
+    public var desksWatchChanges: [Bool] { config.withLock { $0.watchChanges } }
+    public func setDesksWatched(_ watched: Bool) async { config.withLock { $0.watchChanges.append(watched) } }
     public func profileInfo() async -> [WindowProfileInfo] { infoList }
 
     public func saveWindows(pinned: Bool) async -> ActionResult {

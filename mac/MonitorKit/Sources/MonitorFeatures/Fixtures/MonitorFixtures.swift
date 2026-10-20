@@ -68,15 +68,15 @@ public enum MonitorFixtures {
         let cellHeight = 785.0 / 1600.0
         // Идентификаторы пакетов — системные программы, которые есть на каждом Mac: листы получают настоящие значки.
         return [
-            WindowGhost(id: "w1", slot: right, fraction: CGRect(x: 0, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.messages),
-            WindowGhost(id: "w2", slot: right, fraction: CGRect(x: 0.5, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.messages),
-            WindowGhost(id: "w3", slot: right, fraction: CGRect(x: 0, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.notes),
-            WindowGhost(id: "w4", slot: right, fraction: CGRect(x: 0.5, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.mail),
-            WindowGhost(id: "w5", slot: middle, fraction: CGRect(x: 0.05, y: 0.08, width: 0.62, height: 0.84), state: .inPlace, isPinned: true, bundleID: Apps.safari),
-            WindowGhost(id: "w6", slot: middle, fraction: CGRect(x: 0.70, y: 0.08, width: 0.26, height: 0.5), state: .willMove, isPinned: true, bundleID: Apps.calendar),
-            WindowGhost(id: "w7", slot: left, fraction: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), state: .inPlace, isPinned: true, bundleID: Apps.terminal),
-            WindowGhost(id: "w8", slot: left, fraction: CGRect(x: 0.66, y: 0.06, width: 0.30, height: 0.6), state: .willMove, isPinned: true, bundleID: Apps.preview),
-            WindowGhost(id: "w9", slot: laptop, fraction: CGRect(x: 0.12, y: 0.1, width: 0.7, height: 0.78), state: .inPlace, isPinned: true, bundleID: Apps.finder),
+            WindowGhost(id: "w1", slot: right, fraction: CGRect(x: 0, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.messages, desktopID: Desks.right1),
+            WindowGhost(id: "w2", slot: right, fraction: CGRect(x: 0.5, y: 0, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.messages, desktopID: Desks.right1),
+            WindowGhost(id: "w3", slot: right, fraction: CGRect(x: 0, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.notes, desktopID: Desks.right1),
+            WindowGhost(id: "w4", slot: right, fraction: CGRect(x: 0.5, y: cellHeight, width: 0.5, height: cellHeight), state: rightState, isPinned: true, bundleID: Apps.mail, desktopID: Desks.right1),
+            WindowGhost(id: "w5", slot: middle, fraction: CGRect(x: 0.05, y: 0.08, width: 0.62, height: 0.84), state: .inPlace, isPinned: true, bundleID: Apps.safari, desktopID: Desks.middle1),
+            WindowGhost(id: "w6", slot: middle, fraction: CGRect(x: 0.70, y: 0.08, width: 0.26, height: 0.5), state: .willMove, isPinned: true, bundleID: Apps.calendar, desktopID: Desks.middle1),
+            WindowGhost(id: "w7", slot: left, fraction: CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), state: .inPlace, isPinned: true, bundleID: Apps.terminal, desktopID: Desks.left1),
+            WindowGhost(id: "w8", slot: left, fraction: CGRect(x: 0.66, y: 0.06, width: 0.30, height: 0.6), state: .willMove, isPinned: true, bundleID: Apps.preview, desktopID: Desks.left1),
+            WindowGhost(id: "w9", slot: laptop, fraction: CGRect(x: 0.12, y: 0.1, width: 0.7, height: 0.78), state: .inPlace, isPinned: true, bundleID: Apps.finder, desktopID: Desks.laptop1),
         ]
     }
 
@@ -94,28 +94,108 @@ public enum MonitorFixtures {
         public static let textEdit = "com.apple.TextEdit"
     }
 
-    /// Приложения по экранам: что на нынешнем столе и что на других столах этого же экрана.
-    public static func screenApps() -> [ScreenApps] {
-        [
-            ScreenApps(
-                slot: left,
-                here: [AppOnScreen(bundleID: Apps.terminal), AppOnScreen(bundleID: Apps.preview)],
-                otherDesktops: [AppOnScreen(bundleID: Apps.textEdit, windows: 2)]),
-            ScreenApps(
-                slot: middle,
-                here: [AppOnScreen(bundleID: Apps.safari), AppOnScreen(bundleID: Apps.calendar)],
-                otherDesktops: [AppOnScreen(bundleID: Apps.safari, windows: 2), AppOnScreen(bundleID: Apps.music)]),
-            ScreenApps(
-                slot: right,
-                here: [AppOnScreen(bundleID: Apps.messages, windows: 2), AppOnScreen(bundleID: Apps.notes), AppOnScreen(bundleID: Apps.mail)],
-                otherDesktops: []),
-            ScreenApps(slot: laptop, here: [AppOnScreen(bundleID: Apps.finder)], otherDesktops: []),
+    /// Непрозрачные номера рабочих столов заготовок (как номера столов системы: ни имён, ни заголовков).
+    public enum Desks {
+        public static let left1 = "101"
+        public static let left2 = "102"
+        public static let middle1 = "201"
+        public static let middle2 = "202"
+        public static let middle3 = "203"
+        public static let right1 = "301"
+        public static let right2 = "302"
+        public static let laptop1 = "401"
+        public static let laptop2 = "402"
+        public static let laptop3 = "403"
+        public static let laptopFullScreen = "404"
+    }
+
+    /// Рамка в общих точках по долям экрана.
+    static func frame(_ bounds: CGRect, _ fraction: CGRect) -> CGRect {
+        CGRect(
+            x: bounds.minX + fraction.minX * bounds.width, y: bounds.minY + fraction.minY * bounds.height,
+            width: fraction.width * bounds.width, height: fraction.height * bounds.height
+        )
+    }
+
+    /// Рабочие столы владельца, как их видит система: у каждой панели свои столы, у встроенного — четыре (третий пуст,
+    /// четвёртый — программа во весь экран). Открыты первые. Два окна стоят не на своих местах (Календарь на средней,
+    /// Просмотр на левой) — их записи (`w6`, `w8`) хотят их в другом месте.
+    public static func desks(source: DesktopsSource = .exact) -> DesksSnapshot {
+        let cellHeight = 785.0 / 1600.0
+        let screens = [
+            ScreenDesktops(slot: left, desktops: [
+                DesktopOnScreen(id: Desks.left1, kind: .regular(number: 1), isCurrent: true,
+                                apps: [AppOnScreen(bundleID: Apps.terminal), AppOnScreen(bundleID: Apps.preview)]),
+                DesktopOnScreen(id: Desks.left2, kind: .regular(number: 2), isCurrent: false,
+                                apps: [AppOnScreen(bundleID: Apps.textEdit, windows: 2)]),
+            ]),
+            ScreenDesktops(slot: middle, desktops: [
+                DesktopOnScreen(id: Desks.middle1, kind: .regular(number: 1), isCurrent: true,
+                                apps: [AppOnScreen(bundleID: Apps.safari), AppOnScreen(bundleID: Apps.calendar)]),
+                DesktopOnScreen(id: Desks.middle2, kind: .regular(number: 2), isCurrent: false,
+                                apps: [AppOnScreen(bundleID: Apps.safari, windows: 2)]),
+                DesktopOnScreen(id: Desks.middle3, kind: .regular(number: 3), isCurrent: false,
+                                apps: [AppOnScreen(bundleID: Apps.music)]),
+            ]),
+            ScreenDesktops(slot: right, desktops: [
+                DesktopOnScreen(id: Desks.right1, kind: .regular(number: 1), isCurrent: true, apps: [
+                    AppOnScreen(bundleID: Apps.messages, windows: 2), AppOnScreen(bundleID: Apps.notes), AppOnScreen(bundleID: Apps.mail),
+                ]),
+                DesktopOnScreen(id: Desks.right2, kind: .regular(number: 2), isCurrent: false),
+            ]),
+            ScreenDesktops(slot: laptop, desktops: [
+                DesktopOnScreen(id: Desks.laptop1, kind: .regular(number: 1), isCurrent: true, apps: [AppOnScreen(bundleID: Apps.finder)]),
+                DesktopOnScreen(id: Desks.laptop2, kind: .regular(number: 2), isCurrent: false, apps: [AppOnScreen(bundleID: Apps.notes)]),
+                DesktopOnScreen(id: Desks.laptop3, kind: .regular(number: 3), isCurrent: false),
+                DesktopOnScreen(id: Desks.laptopFullScreen, kind: .fullScreen, isCurrent: false, apps: [AppOnScreen(bundleID: Apps.safari)]),
+            ]),
         ]
+        let windows = [
+            // Левая, стол 1: Терминал на месте, Просмотр сдвинут (запись w8 хочет его правее и выше).
+            DeskWindow(id: "9007", slot: left, frame: frame(leftBounds, CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88)),
+                       desktopID: Desks.left1, bundleID: Apps.terminal, order: 1),
+            DeskWindow(id: "9008", slot: left, frame: frame(leftBounds, CGRect(x: 0.56, y: 0.30, width: 0.30, height: 0.6)),
+                       desktopID: Desks.left1, bundleID: Apps.preview, order: 0, misplacedGhostID: "w8"),
+            // Левая, стол 2: два окна TextEdit.
+            DeskWindow(id: "9011", slot: left, frame: frame(leftBounds, CGRect(x: 0.08, y: 0.1, width: 0.42, height: 0.7)),
+                       desktopID: Desks.left2, bundleID: Apps.textEdit, order: 1),
+            DeskWindow(id: "9012", slot: left, frame: frame(leftBounds, CGRect(x: 0.52, y: 0.14, width: 0.42, height: 0.7)),
+                       desktopID: Desks.left2, bundleID: Apps.textEdit, order: 0),
+            // Средняя, стол 1: Safari на месте, Календарь не там (запись w6 хочет его справа сверху).
+            DeskWindow(id: "9005", slot: middle, frame: frame(middleBounds, CGRect(x: 0.05, y: 0.08, width: 0.62, height: 0.84)),
+                       desktopID: Desks.middle1, bundleID: Apps.safari, order: 1),
+            DeskWindow(id: "9006", slot: middle, frame: frame(middleBounds, CGRect(x: 0.52, y: 0.42, width: 0.26, height: 0.5)),
+                       desktopID: Desks.middle1, bundleID: Apps.calendar, order: 0, misplacedGhostID: "w6"),
+            // Средняя, столы 2 и 3.
+            DeskWindow(id: "9021", slot: middle, frame: frame(middleBounds, CGRect(x: 0.04, y: 0.05, width: 0.46, height: 0.9)),
+                       desktopID: Desks.middle2, bundleID: Apps.safari, order: 1),
+            DeskWindow(id: "9022", slot: middle, frame: frame(middleBounds, CGRect(x: 0.5, y: 0.05, width: 0.46, height: 0.9)),
+                       desktopID: Desks.middle2, bundleID: Apps.safari, order: 0),
+            DeskWindow(id: "9031", slot: middle, frame: frame(middleBounds, CGRect(x: 0.2, y: 0.15, width: 0.6, height: 0.7)),
+                       desktopID: Desks.middle3, bundleID: Apps.music, order: 0),
+            // Правая, стол 1: сетка 2×2.
+            DeskWindow(id: "9001", slot: right, frame: frame(rightBounds, CGRect(x: 0, y: 0, width: 0.5, height: cellHeight)),
+                       desktopID: Desks.right1, bundleID: Apps.messages, order: 0),
+            DeskWindow(id: "9002", slot: right, frame: frame(rightBounds, CGRect(x: 0.5, y: 0, width: 0.5, height: cellHeight)),
+                       desktopID: Desks.right1, bundleID: Apps.messages, order: 1),
+            DeskWindow(id: "9003", slot: right, frame: frame(rightBounds, CGRect(x: 0, y: cellHeight, width: 0.5, height: cellHeight)),
+                       desktopID: Desks.right1, bundleID: Apps.notes, order: 2),
+            DeskWindow(id: "9004", slot: right, frame: frame(rightBounds, CGRect(x: 0.5, y: cellHeight, width: 0.5, height: cellHeight)),
+                       desktopID: Desks.right1, bundleID: Apps.mail, order: 3),
+            // Встроенный: Finder на столе 1, Заметки на столе 2, Safari во весь экран.
+            DeskWindow(id: "9009", slot: laptop, frame: frame(laptopBounds, CGRect(x: 0.12, y: 0.1, width: 0.7, height: 0.78)),
+                       desktopID: Desks.laptop1, bundleID: Apps.finder, order: 0),
+            DeskWindow(id: "9041", slot: laptop, frame: frame(laptopBounds, CGRect(x: 0.18, y: 0.12, width: 0.5, height: 0.7)),
+                       desktopID: Desks.laptop2, bundleID: Apps.notes, order: 0),
+            DeskWindow(id: "9051", slot: laptop, frame: laptopBounds,
+                       desktopID: Desks.laptopFullScreen, bundleID: Apps.safari, order: 0),
+        ]
+        return DesksSnapshot(source: source, screens: screens, windows: windows)
     }
 
     /// Полный набор и все девять призраков окон.
     public static var withWindows: MonitorsCanvasModel {
-        MonitorsCanvasModel(monitors: monitors(), ghosts: windowGhosts(), apps: screenApps())
+        MonitorsCanvasModel(monitors: monitors(), ghosts: windowGhosts(), desks: desks())
     }
 
     /// Правой нет, её четыре окна ждут на пунктирном экране.

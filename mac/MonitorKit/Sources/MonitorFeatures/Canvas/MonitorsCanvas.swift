@@ -126,7 +126,7 @@ struct MonitorsCanvas: View {
                 ScreenOverlay(
                     monitor: monitor, rect: transform.canvasRect(monitor.bounds), now: now, icons: icons,
                     dimming: dimming[monitor.slot.rawValue] ?? 0,
-                    otherDesktops: compact ? [] : (canvas.apps(for: monitor.slot)?.otherDesktops ?? []), compact: compact
+                    otherDesktops: compact ? [] : (canvas.desktops(for: monitor.slot)?.elsewhereApps ?? []), compact: compact
                 )
                 .allowsHitTesting(false)
             }
