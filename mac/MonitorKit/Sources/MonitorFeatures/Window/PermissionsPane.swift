@@ -56,9 +56,7 @@ private struct PermissionRowView: View {
                 if !row.actions.isEmpty {
                     HStack(spacing: 8) {
                         ForEach(row.actions, id: \.self) { action in
-                            Button(action.title) { model.perform(action.command) }
-                                .buttonStyle(GlassButtonStyle(action == row.primary ? .prominent : .regular))
-                                .registerFrame("permission.\(action.command.testName)")
+                            permissionButton(action, primary: action == row.primary)
                         }
                     }
                     .padding(.top, 2)
@@ -68,6 +66,17 @@ private struct PermissionRowView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private func permissionButton(_ action: PermissionAction, primary: Bool) -> some View {
+        let button = Button(action.title) { model.perform(action.command) }
+            .registerFrame("permission.\(action.command.testName)")
+        if primary {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
+        }
     }
 
     @ViewBuilder

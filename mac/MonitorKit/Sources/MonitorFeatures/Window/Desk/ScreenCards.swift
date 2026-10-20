@@ -3,10 +3,11 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Карточки экранов: у каждого экрана своё имя, размер, яркость и приложения. Яркость — затемнение картинки поверх экрана:
-// настоящей подсветкой панелей программа управлять не может (они не отвечают на команды, правая идёт через DisplayLink).
-// Приложения — значки из системы: на нынешнем столе этого экрана и на других столах (номер стола без закрытых вызовов системы
-// неизвестен, известно лишь «на другом»).
+// Карточки экранов: имя, место и размер; яркость (системный ползунок с солнцами, как в «Системных настройках → Дисплеи»); рабочие
+// столы ЭТОГО экрана по порядку Mission Control — у каждого экрана macOS свои столы — со значками приложений из системы.
+// Открытый стол отмечен, строка стола показывает его окна на плитке экрана (повторное нажатие — вернуться к открытому).
+// Яркость — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может (они не отвечают на
+// команды, правая идёт через DisplayLink).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ScreenCards: View {
@@ -16,7 +17,7 @@ struct ScreenCards: View {
         let monitors = Self.ordered(model.canvas.monitors)
         if !monitors.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 196, maximum: 340), spacing: 14, alignment: .top)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 214, maximum: 380), spacing: 14, alignment: .top)], spacing: 14) {
                     ForEach(monitors) { monitor in
                         ScreenCard(model: model, monitor: monitor, desktops: model.canvas.desktops(for: monitor.slot))
                     }
@@ -33,90 +34,75 @@ struct ScreenCards: View {
     }
 }
 
-struct ScreenCard: View {
+/// Карточка одного экрана. Открыта наружу для листов состояний: они рисуют карточки с разными столами по отдельности.
+public struct ScreenCard: View {
     let model: AppModel
     let monitor: CanvasMonitor
     let desktops: ScreenDesktops?
 
-    var body: some View {
-        let connected = monitor.presence == .active
-        Card(padding: 14, radius: 18) {
-            VStack(alignment: .leading, spacing: 12) {
-                header(connected: connected)
-                brightness(connected: connected)
-                AppsBlock(desktops: desktops, icons: model.icons, connected: connected)
+    public init(model: AppModel, monitor: CanvasMonitor, desktops: ScreenDesktops?) {
+        self.model = model
+        self.monitor = monitor
+        self.desktops = desktops
+    }
+
+    public var body: some View {
+        // Выключенный и неподключённый экран — только шапка: «не подключён» уже сказано подписью под именем.
+        Card(padding: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                if monitor.presence == .active {
+                    brightness
+                    DesktopList(model: model, slot: monitor.slot, desktops: desktops)
+                }
             }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func header(connected: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 7) {
-                marker
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: monitor.isBuiltIn ? PanoIcon.builtInDisplay : PanoIcon.externalDisplay)
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(monitor.isGhost ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(monitor.name)
-                    .font(Typo.title)
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-            }
-            HStack(spacing: 6) {
-                Text(monitor.slot.rawValue)
-                    .font(Typo.caption)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(Palette.chip))
                 Text(subtitle)
-                    .font(Typo.number(11, weight: .regular))
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            Spacer(minLength: 0)
         }
     }
 
+    /// «левая · 2048 × 1280», «правая · ждём».
     private var subtitle: String {
-        switch monitor.presence {
+        let state: String = switch monitor.presence {
         case .active: RussianText.size(Int(monitor.bounds.width.rounded()), Int(monitor.bounds.height.rounded()))
         case .inactive: "выключен"
         case .ghost(let waiting): waiting == nil ? "не подключён" : "ждём"
         }
+        return "\(monitor.slot.rawValue) · \(state)"
     }
 
-    @ViewBuilder
-    private var marker: some View {
-        switch monitor.presence {
-        case .active: StateDot(Palette.green)
-        case .inactive: StateDot(Palette.neutral)
-        case .ghost(let waiting):
-            Circle()
-                .strokeBorder(
-                    waiting == nil ? AnyShapeStyle(Palette.neutral) : AnyShapeStyle(Palette.orange),
-                    style: StrokeStyle(lineWidth: 1.5, dash: [2, 2])
-                )
-                .frame(width: 8, height: 8)
-        }
-    }
-
-    private func brightness(connected: Bool) -> some View {
+    /// Только у подключённого экрана: затемнять нечего, а ползунок, который нельзя двинуть, — лишний шум.
+    private var brightness: some View {
         let slot = monitor.slot
         let value = model.brightness(for: slot)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .lastTextBaseline) {
-                BigNumber("\(value)", unit: "%", size: 34)
-                Spacer(minLength: 4)
-                Text("Яркость")
-                    .font(Typo.caption)
-                    .foregroundStyle(.secondary)
-            }
-            GlassSlider(
+        return HStack(spacing: 10) {
+            PanoSlider(
                 value: Binding(
                     get: { Double(model.brightness(for: slot)) },
                     set: { model.setBrightness(Int($0.rounded()), for: slot, persist: false) }
                 ),
                 in: Double(AppModel.minimumBrightness)...100,
                 step: Double(DimmingRules.step),
-                tint: Palette.blue,
-                isEnabled: connected,
+                showsSuns: true,
                 accessibilityLabel: "Яркость экрана \(monitor.name)",
                 valueText: { "\(Int($0.rounded())) процентов" },
                 onEditingChanged: { editing in
@@ -124,59 +110,185 @@ struct ScreenCard: View {
                 }
             )
             .registerFrame("brightness.\(slot.rawValue)")
+            Text("\(value) %")
+                .font(Typo.number(12, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 42, alignment: .trailing)
+                .contentTransition(.numericText())
         }
     }
 }
 
-/// Приложения экрана: значки на нынешнем столе и сводка про другие столы.
-private struct AppsBlock: View {
+/// Рабочие столы экрана по порядку: номер (открытый — залит цветом акцента), значки приложений, «пусто». Строка показывает
+/// окна этого стола на плитке. Ниже — окна «на всех столах» и те, чей стол неизвестен.
+struct DesktopList: View {
+    let model: AppModel
+    let slot: SlotID
     let desktops: ScreenDesktops?
-    let icons: any AppIconProviding
-    let connected: Bool
 
-    private static let visible = 6
+    private static let maxRows = 6
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let desktops, !desktops.currentApps.isEmpty {
-                let here = desktops.currentApps
-                HStack(spacing: -4) {
-                    ForEach(Array(here.prefix(Self.visible).enumerated()), id: \.element.id) { index, app in
-                        AppIconView(bundleID: app.bundleID, size: 24, icons: icons)
-                            .zIndex(Double(Self.visible - index))
-                    }
-                    if here.count > Self.visible {
-                        Text("+\(here.count - Self.visible)")
-                            .font(Typo.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.leading, 10)
-                    }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 2)
+            if let desktops, !desktops.desktops.isEmpty {
+                ForEach(desktops.desktops.prefix(Self.maxRows)) { desktop in
+                    row(desktop)
                 }
-                Text("На столе: \(RussianText.windows(desktops.currentWindows))")
-                    .font(Typo.caption)
-                    .foregroundStyle(.secondary)
+                if desktops.desktops.count > Self.maxRows {
+                    Text("и ещё \(desktops.desktops.count - Self.maxRows) \(RussianText.plural(desktops.desktops.count - Self.maxRows, one: "стол", few: "стола", many: "столов"))")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 30)
+                }
+                if !desktops.everywhere.isEmpty {
+                    extraRow("На всех столах", apps: desktops.everywhere)
+                }
+                if !desktops.unknown.isEmpty {
+                    extraRow(desktops.desktops.contains(where: { $0.number != nil }) ? "Стол неизвестен" : "Где-то ещё", apps: desktops.unknown)
+                }
+            } else if let desktops, !desktops.unknown.isEmpty || !desktops.everywhere.isEmpty {
+                extraRow("Где-то ещё", apps: desktops.unknown + desktops.everywhere)
             } else {
-                Text(connected ? "Окон на столе не видно" : "Окон нет")
-                    .font(Typo.caption)
+                Text("Окон не видно")
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
-            if let desktops, !desktops.elsewhereApps.isEmpty {
-                HStack(spacing: 6) {
-                    HStack(spacing: -3) {
-                        ForEach(Array(desktops.elsewhereApps.prefix(4).enumerated()), id: \.element.id) { index, app in
-                            AppIconView(bundleID: app.bundleID, size: 15, icons: icons)
-                                .zIndex(Double(4 - index))
-                        }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var title: String {
+        guard let desktops, desktops.desktops.contains(where: { $0.number != nil || $0.kind == .fullScreen }) else { return "Сейчас на экране" }
+        return desktops.sharedAcrossScreens ? "Рабочие столы (общие для всех экранов)" : "Рабочие столы"
+    }
+
+    @ViewBuilder
+    private func row(_ desktop: DesktopOnScreen) -> some View {
+        if desktop.number != nil || desktop.kind == .fullScreen {
+            let viewed = model.viewedDesktops[slot] == desktop.id
+            Button {
+                model.viewDesktop(desktop.id, on: slot)
+            } label: {
+                HStack(spacing: 8) {
+                    DesktopBadge(desktop: desktop, viewed: viewed)
+                    AppIconRow(apps: desktop.apps, icons: model.icons, size: 18, limit: 5, empty: "пусто")
+                    Spacer(minLength: 4)
+                    if desktop.isCurrent {
+                        Text("открыт")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    } else if viewed {
+                        Text("показан")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(Palette.orange)
                     }
-                    Text("На других столах: \(desktops.elsewhereWindows)")
-                        .font(Typo.caption)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(viewed ? 0.07 : 0)))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Показать на плитке экрана окна: \(DesktopNames.long(desktop))")
+            .accessibilityLabel(accessibility(desktop))
+            .registerFrame("desk.row.\(slot.rawValue).\(desktop.id)")
+        } else {
+            // Стол без номера (столов не знаем): просто окна на экране сейчас. Не кнопка — показывать на плитке нечего другого,
+            // а выключенная кнопка рисовала бы значки бледными, как будто окна недоступны.
+            HStack(spacing: 8) {
+                AppIconRow(apps: desktop.apps, icons: model.icons, size: 18, limit: 5, empty: "окон не видно")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(desktop.isEmpty ? "Сейчас на экране окон не видно" : "Сейчас на экране: \(RussianText.windows(desktop.windowCount))")
+            .registerFrame("desk.row.\(slot.rawValue).\(desktop.id)")
+        }
+    }
+
+    private func extraRow(_ title: String, apps: [AppOnScreen]) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            AppIconRow(apps: apps, icons: model.icons, size: 16, limit: 5, empty: "")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(RussianText.windows(apps.reduce(0) { $0 + $1.windows }))")
+    }
+
+    private func accessibility(_ desktop: DesktopOnScreen) -> String {
+        var text = DesktopNames.long(desktop).capitalizedFirst
+        if desktop.isCurrent { text += ", открыт" }
+        text += desktop.isEmpty ? ", пусто" : ", \(RussianText.windows(desktop.windowCount))"
+        return text
+    }
+}
+
+/// Номер стола в скруглённом квадрате; у стола во весь экран — знак «во весь экран». Открытый стол залит цветом акцента.
+private struct DesktopBadge: View {
+    let desktop: DesktopOnScreen
+    let viewed: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        ZStack {
+            shape.fill(desktop.isCurrent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.08)))
+            if viewed, !desktop.isCurrent {
+                shape.strokeBorder(Palette.orange, lineWidth: 1.5)
+            }
+            switch desktop.kind {
+            case .regular(let number):
+                Text(number.map(String.init) ?? "•")
+                    .font(Typo.number(11, weight: .semibold))
+                    .foregroundStyle(desktop.isCurrent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+            case .fullScreen:
+                Image(systemName: PanoIcon.fullScreen)
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(desktop.isCurrent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+            }
+        }
+        .frame(width: 20, height: 20)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Значки приложений в строку (не внахлёст: внахлёст они читались как один размытый значок), «+N», если не поместились.
+struct AppIconRow: View {
+    let apps: [AppOnScreen]
+    let icons: any AppIconProviding
+    var size: CGFloat = 18
+    var limit = 5
+    var empty = ""
+
+    var body: some View {
+        if apps.isEmpty {
+            if !empty.isEmpty {
+                Text(empty)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+            }
+        } else {
+            HStack(spacing: 3) {
+                ForEach(apps.prefix(limit)) { app in
+                    AppIconView(bundleID: app.bundleID, size: size, icons: icons)
+                }
+                if apps.count > limit {
+                    Text("+\(apps.count - limit)")
+                        .font(Typo.number(11, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
+                        .padding(.leading, 2)
                 }
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-        .accessibilityElement(children: .combine)
     }
 }

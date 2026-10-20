@@ -8,7 +8,8 @@ import SwiftUI
 // рисует система (скругление, тень, подложка).
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// Рамка панели из строки меню для листов: подложка, скругление, тень.
+/// Рамка панели из строки меню для листов: системную стеклянную подложку панели рисует macOS, листу она не видна — здесь её
+/// имитация (полупрозрачная, как стекло над «рабочим столом»), скругление и тень.
 public struct PopoverMock<Content: View>: View {
     private let content: Content
     @Environment(\.colorScheme) private var scheme
@@ -18,10 +19,11 @@ public struct PopoverMock<Content: View>: View {
     }
 
     public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         content
-            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(scheme == .dark ? Color(hex: 0x1F2024) : Color(hex: 0xF6F6F8)))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
-            .shadow(color: .black.opacity(0.30), radius: 16, y: 7)
+            .background(shape.fill(scheme == .dark ? Color(hex: 0x26282D).opacity(0.92) : Color(hex: 0xF4F5F7).opacity(0.90)))
+            .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 1))
+            .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.20), radius: 18, y: 8)
     }
 }
 

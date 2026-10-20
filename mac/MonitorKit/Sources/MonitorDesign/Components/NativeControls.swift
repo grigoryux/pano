@@ -1,0 +1,222 @@
+import SwiftUI
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Системные элементы macOS 26 — переключатель и ползунок. В программе это настоящие системные элементы: macOS сама
+// рисует их в новом виде, анимирует и озвучивает. На листе состояний (`staticRender`) вместо них — рисованные двойники:
+// `ImageRenderer` рисует системные «запрещающим знаком» (замер 20.10: переключатель и ползунок дают жёлтый знак,
+// а обычные кнопки `.bordered` и `.borderedProminent` рисуются как есть — им двойники не нужны).
+//
+// ⚠️ В невидимом окне тестов системный переключатель и ползунок НЕЛЬЗЯ нажимать синтетическим событием мыши: на нажатии у
+// AppKit свой цикл слежения, он ждёт отпускания из очереди и вешает процесс тестов (замер 20.10). Тесты проверяют их
+// иначе: элемент под точкой (`hitTest`) и действие самого элемента (`performClick`, значение + `sendAction`).
+//
+// Стекло (`.glassEffect`, кнопки `.glass`) на листе пропадает целиком, вместе с надписью: его здесь нет — оно живёт только в
+// плавающих элементах (`FloatingGlass`).
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Переключатель: системный `.switch` в программе, рисованный двойник на листе.
+public struct PanoSwitchStyle: ToggleStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        PanoSwitchBody(configuration: configuration)
+    }
+}
+
+private struct PanoSwitchBody: View {
+    let configuration: ToggleStyleConfiguration
+    @Environment(\.staticRender) private var staticRender
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.labelsVisibility) private var labelsVisibility
+
+    var body: some View {
+        if staticRender {
+            HStack(spacing: 10) {
+                // Подпись скрыта (`.labelsHidden()`) — как у системного: только сам переключатель.
+                if labelsVisibility != .hidden {
+                    configuration.label
+                }
+                track
+            }
+            .opacity(isEnabled ? 1 : 0.45)
+        } else {
+            Toggle(configuration)
+                .toggleStyle(.switch)
+        }
+    }
+
+    /// Двойник системного переключателя macOS 26: капсула цвета акцента, белый ползунок.
+    private var track: some View {
+        let small = controlSize == .small || controlSize == .mini
+        let width: CGFloat = small ? 32 : 40
+        let height: CGFloat = small ? 18 : 22
+        return ZStack {
+            Capsule().fill(configuration.isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Palette.track))
+            Circle()
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.22), radius: 1, y: 0.5)
+                .padding(2)
+                .offset(x: configuration.isOn ? (width - height) / 2 : -(width - height) / 2)
+        }
+        .frame(width: width, height: height)
+    }
+}
+
+/// Ползунок: системный `Slider` в программе (с солнцами по краям, если это яркость), рисованный двойник на листе.
+/// Значение округляется до шага в самой привязке, а не через `step` ползунка: с шагом macOS рисует засечки под дорожкой.
+public struct PanoSlider: View {
+    @Binding private var value: Double
+    private let range: ClosedRange<Double>
+    private let step: Double
+    private let showsSuns: Bool
+    private let accessibilityLabel: String
+    private let valueText: (Double) -> String
+    private let onEditingChanged: (Bool) -> Void
+    @Environment(\.staticRender) private var staticRender
+    @Environment(\.isEnabled) private var isEnabled
+
+    public init(
+        value: Binding<Double>,
+        in range: ClosedRange<Double>,
+        step: Double,
+        showsSuns: Bool = false,
+        accessibilityLabel: String,
+        valueText: @escaping (Double) -> String = { "\(Int($0.rounded()))" },
+        onEditingChanged: @escaping (Bool) -> Void = { _ in }
+    ) {
+        self._value = value
+        self.range = range
+        self.step = step
+        self.showsSuns = showsSuns
+        self.accessibilityLabel = accessibilityLabel
+        self.valueText = valueText
+        self.onEditingChanged = onEditingChanged
+    }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            if showsSuns {
+                Image(systemName: PanoIcon.brightnessLow)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            if staticRender {
+                DrawnSlider(fraction: fraction(value), isEnabled: isEnabled)
+            } else {
+                Slider(value: quantized, in: range, onEditingChanged: onEditingChanged) {
+                    Text(accessibilityLabel)
+                }
+                .labelsHidden()
+                .accessibilityValue(valueText(value))
+            }
+            if showsSuns {
+                Image(systemName: PanoIcon.brightnessHigh)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// Значение кратно шагу и в пределах.
+    private var quantized: Binding<Double> {
+        Binding(
+            get: { value },
+            set: { raw in
+                let snapped = (raw / step).rounded() * step
+                let next = min(max(snapped, range.lowerBound), range.upperBound)
+                if next != value { value = next }
+            }
+        )
+    }
+
+    private func fraction(_ number: Double) -> Double {
+        let span = range.upperBound - range.lowerBound
+        guard span > 0 else { return 0 }
+        return min(max((number - range.lowerBound) / span, 0), 1)
+    }
+}
+
+/// Двойник системного ползунка macOS 26 для листа: тонкая дорожка, залитая цветом акцента до ползунка, белый ползунок.
+private struct DrawnSlider: View {
+    let fraction: Double
+    let isEnabled: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let knob: CGFloat = 20
+            let travel = max(1, proxy.size.width - knob)
+            let x = knob / 2 + travel * fraction
+            ZStack(alignment: .leading) {
+                Capsule().fill(Palette.track).frame(height: 5)
+                Capsule().fill(Color.accentColor).frame(width: max(5, x), height: 5).opacity(isEnabled ? 1 : 0.4)
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: knob + 6, height: knob)
+                    .shadow(color: .black.opacity(0.22), radius: 1.5, y: 0.5)
+                    .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5))
+                    .position(x: x, y: proxy.size.height / 2)
+            }
+        }
+        .frame(height: 22)
+    }
+}
+
+/// Кнопка-значок без рамки (углы панелей, крестики): мягкая подложка при наведении и нажатии. Своя, а не `.borderless`:
+/// системная на листе рисуется «запрещающим знаком».
+public struct QuietIconButtonStyle: ButtonStyle {
+    private let size: CGFloat
+
+    public init(size: CGFloat = 28) {
+        self.size = size
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        QuietIconBody(configuration: configuration, size: size)
+    }
+}
+
+private struct QuietIconBody: View {
+    let configuration: ButtonStyleConfiguration
+    let size: CGFloat
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(.secondary)
+            .frame(width: size, height: size)
+            .background(Circle().fill(Color.primary.opacity(configuration.isPressed ? 0.14 : (hovering ? 0.08 : 0))))
+            .contentShape(Circle())
+            .opacity(isEnabled ? 1 : 0.4)
+            .onHover { hovering = $0 }
+    }
+}
+
+/// Кнопка-ссылка (тихая, без рамки): «Весь журнал», «Что изменится». Своя по той же причине, что и `QuietIconButtonStyle`.
+public struct QuietLinkButtonStyle: ButtonStyle {
+    public init() {}
+
+    public func makeBody(configuration: Configuration) -> some View {
+        QuietLinkBody(configuration: configuration)
+    }
+}
+
+private struct QuietLinkBody: View {
+    let configuration: ButtonStyleConfiguration
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        configuration.label
+            .foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.10 : 0)))
+            .contentShape(Rectangle())
+            .opacity(isEnabled ? 1 : 0.4)
+            .onHover { hovering = $0 }
+    }
+}

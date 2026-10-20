@@ -1,6 +1,7 @@
 import Foundation
+import MonitorDesign
 
-/// Панели единственного окна программы. Отдельной сцены `Settings` нет: настройки — одна из панелей.
+/// Панели единственного окна программы: главная страница и четыре панели справа. Отдельной сцены `Settings` нет.
 public enum Pane: String, CaseIterable, Sendable, Identifiable {
     case now
     case profiles
@@ -20,14 +21,14 @@ public enum Pane: String, CaseIterable, Sendable, Identifiable {
         }
     }
 
-    /// Значок панели (SF Symbols).
+    /// Значок панели — из общего словаря значков (`PanoIcon`), по смыслу.
     public var symbol: String {
         switch self {
         case .now: "display.2"
-        case .profiles: "rectangle.stack"
-        case .permissions: "hand.raised"
-        case .journal: "list.bullet.rectangle"
-        case .settings: "gearshape"
+        case .profiles: PanoIcon.profiles
+        case .permissions: PanoIcon.access
+        case .journal: PanoIcon.journal
+        case .settings: PanoIcon.settings
         }
     }
 }

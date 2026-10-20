@@ -1,0 +1,54 @@
+import Foundation
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Значки программы — одним словарём, по СМЫСЛУ действия, а не по картинке. Один знак — одно значение: у «Вернуть» и
+// «Отменить» разные стрелки (раньше это была одна и та же стрелка под двумя именами), «Права» — знак Универсального доступа,
+// как в Системных настройках, «Профили» — сгруппированные окна (раскладки наборов экранов). `display.2` остаётся только
+// значком в строке меню и состоянием «ждём экраны». Что каждый знак есть в системе, проверяет тест.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+public enum PanoIcon {
+    /// «Запомнить»: сохранить, как стоят экраны и окна.
+    public static let remember = "square.and.arrow.down"
+    /// «Вернуть»: вернуть экраны и окна, как запомнено.
+    public static let restore = "arrow.counterclockwise"
+    /// «Отменить»: отменить последний возврат окон (обычная стрелка отмены).
+    public static let undo = "arrow.uturn.backward"
+    /// «Что изменится»: показать разницу, ничего не меняя.
+    public static let preview = "eye"
+    public static let previewHide = "eye.slash"
+    /// «Профили»: раскладки экранов и окон по наборам.
+    public static let profiles = "rectangle.3.group"
+    /// «Журнал»: что происходило.
+    public static let journal = "clock.arrow.circlepath"
+    /// «Настройки».
+    public static let settings = "gearshape"
+    /// «Права»: Универсальный доступ (знак Системных настроек).
+    public static let access = "accessibility"
+    /// «Открыть окно».
+    public static let openWindow = "macwindow"
+    /// «Выйти».
+    public static let quit = "power"
+    /// Яркость: меньше и больше.
+    public static let brightnessLow = "sun.min"
+    public static let brightnessHigh = "sun.max"
+    /// Встроенный экран и внешний.
+    public static let builtInDisplay = "laptopcomputer"
+    public static let externalDisplay = "display"
+    /// Стол программы во весь экран.
+    public static let fullScreen = "arrow.up.left.and.arrow.down.right"
+    /// «Перезапустить» (поверх стоит новая сборка).
+    public static let relaunch = "arrow.clockwise.circle.fill"
+    /// Закрыть панель или сообщение.
+    public static let close = "xmark.circle.fill"
+    /// Окно (запасной знак, когда у приложения нет значка).
+    public static let window = "macwindow"
+    /// Действие идёт.
+    public static let busy = "ellipsis"
+
+    /// Все значки словаря — для проверки, что каждый есть в системе.
+    public static let all: [String] = [
+        remember, restore, undo, preview, previewHide, profiles, journal, settings, access, openWindow, quit,
+        brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy,
+    ]
+}

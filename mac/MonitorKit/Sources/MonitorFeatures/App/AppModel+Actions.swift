@@ -53,16 +53,6 @@ extension AppModel {
         }
     }
 
-    /// «Обновить» (значок в углу окна): перечитать экраны, окна, профили, журнал и право по просьбе владельца.
-    public func refresh() {
-        spawn { model in
-            await model.reloadCanvas()
-            await model.reloadProfiles()
-            await model.reloadJournal()
-            await model.recheckPermission()
-        }
-    }
-
     /// Запускает действие задачей, которую можно дождаться (`waitForActions`).
     func spawn(_ body: @escaping @MainActor (AppModel) async -> Void) {
         let id = UUID()
@@ -265,6 +255,11 @@ extension AppModel {
         let result = await windows.moveGhost(id, to: placement)
         if result.isSuccess {
             await reloadCanvas()
+            // Призраки видны только в «Что изменится»: после переноса прежний сухой прогон устарел — считаем заново, чтобы
+            // карточка и холст говорили про новое место.
+            if preview != nil, availability.previewChanges, activity == nil {
+                await exclusive(.previewing, if: true) { await self.previewChanges() }
+            }
         } else {
             canvas = before
             show((ActionMessages.text(for: result, subject: .windows).text, .bad))
@@ -504,9 +499,9 @@ extension AppModel {
     /// запуске программы; выход на передний план — замыкание оболочки.
     func openWindow(_ pane: Pane?) {
         // Открывалки нет — окно открыть нечем, и программа не выходит вперёд без окна.
-        guard let windowOpener else { return }
+        guard let opener = windowOpenerOverride ?? windowOpener else { return }
         if let pane { selectedPane = pane }
-        windowOpener()
+        opener()
         activateApp()
     }
 

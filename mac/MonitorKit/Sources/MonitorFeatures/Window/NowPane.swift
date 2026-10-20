@@ -3,29 +3,34 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Карточки главной страницы, которые живут отдельно от неё: «Экраны на столе» (холст с легендой, нужен и листам состояний) и «Что
-// изменится» (разница экранов и окон, способ записи). Сама страница — `Desk/`.
+// Карточки главной страницы, которые живут отдельно от неё: «Экраны на столе» (холст с легендой, нужен листам состояний и тестам)
+// и «Что изменится» (разница экранов и окон, способ записи; места окон при этом видны на столе). Сама страница — `Desk/`.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // MARK: - Холст
 
-/// Карточка «Экраны на столе»: холст мониторов с подписями и пояснением цветов. Открыта наружу: лист состояний
-/// рисует ровно её, а не копию.
+/// Карточка «Экраны на столе»: холст мониторов с подписями и пояснением цветов. Открыта наружу: листы состояний и тесты рисуют
+/// ровно её, а не копию.
 public struct CanvasCard: View {
     private let canvas: MonitorsCanvasModel
     private let now: Date
     private let icons: any AppIconProviding
     private let dimming: [String: Int]
+    private let viewedDesktops: [SlotID: String]
+    private let showsGhosts: Bool
     private let onDropGhost: (String, GhostPlacement) -> Void
 
     public init(
         canvas: MonitorsCanvasModel, now: Date, icons: any AppIconProviding = NoAppIcons.shared, dimming: [String: Int] = [:],
+        viewedDesktops: [SlotID: String] = [:], showsGhosts: Bool = false,
         onDropGhost: @escaping (String, GhostPlacement) -> Void = { _, _ in }
     ) {
         self.canvas = canvas
         self.now = now
         self.icons = icons
         self.dimming = dimming
+        self.viewedDesktops = viewedDesktops
+        self.showsGhosts = showsGhosts
         self.onDropGhost = onDropGhost
     }
 
@@ -36,11 +41,15 @@ public struct CanvasCard: View {
                     text: "Экраны на столе",
                     trailing: canvas.monitors.isEmpty ? nil : "Подключено \(canvas.connectedCount) из \(canvas.monitors.count)"
                 )
-                MonitorsCanvas(canvas: canvas, now: now, icons: icons, dimming: dimming, onDropGhost: onDropGhost)
+                MonitorsCanvas(
+                    canvas: canvas, now: now, icons: icons, dimming: dimming, viewedDesktops: viewedDesktops,
+                    showsGhosts: showsGhosts, onDropGhost: onDropGhost
+                )
                 if !canvas.monitors.isEmpty {
                     CanvasLegend(
                         showsWaiting: canvas.monitors.contains { if case .ghost(let since) = $0.presence { since != nil } else { false } },
-                        showsWindows: !canvas.ghosts.isEmpty
+                        showsMisplaced: canvas.desks.windows.contains(where: \.isMisplaced),
+                        showsGhosts: showsGhosts
                     )
                 }
             }
@@ -48,26 +57,31 @@ public struct CanvasCard: View {
     }
 }
 
-/// Что значат цвета на холсте.
+/// Что значат знаки на столе.
 private struct CanvasLegend: View {
     let showsWaiting: Bool
-    let showsWindows: Bool
+    let showsMisplaced: Bool
+    let showsGhosts: Bool
 
     var body: some View {
         FlowLayout(spacing: 14, lineSpacing: 4) {
-            item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.primary.opacity(0.1))
-                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.primary.opacity(0.3), lineWidth: 1))), "экран подключён")
+            item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(DeskTones.screen)
+                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(DeskTones.bezel, lineWidth: 1))), "экран")
+            item(AnyView(RoundedRectangle(cornerRadius: 2, style: .continuous).fill(DeskTones.window)
+                .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(DeskTones.windowEdge, lineWidth: 1))), "окно")
+            if showsMisplaced {
+                item(AnyView(RoundedRectangle(cornerRadius: 2, style: .continuous).fill(Palette.orange.opacity(0.12))
+                    .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(Palette.orange, lineWidth: 1.5))), "окно не на месте")
+            }
+            if showsGhosts {
+                item(AnyView(RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .strokeBorder(Palette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "куда встанет окно")
+            }
             item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .strokeBorder(Palette.neutral, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "экрана нет")
             if showsWaiting {
                 item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .strokeBorder(Palette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "ждём экран")
-            }
-            if showsWindows {
-                item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.blue.opacity(0.2))
-                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.blue.opacity(0.75), lineWidth: 1))), "окно на месте")
-                item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Palette.orange.opacity(0.2))
-                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.orange.opacity(0.75), lineWidth: 1))), "окно вернётся сюда")
             }
         }
         .accessibilityHidden(true)
@@ -100,11 +114,10 @@ struct PreviewCard: View {
                     Button {
                         model.dismissPreview()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 14))
-                            .foregroundStyle(.secondary)
+                        Image(systemName: PanoIcon.close)
+                            .font(.system(size: 15))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(QuietIconButtonStyle(size: 24))
                     .accessibilityLabel("Закрыть")
                     .registerFrame("preview.close")
                 }

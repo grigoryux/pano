@@ -2,15 +2,20 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Единственное окно программы — одна страница, как у DeskOS: сверху имя и капсула значков, ниже стол с двумя главными кнопками,
-// карточки экранов (яркость и приложения), окна и события. Профили, журнал, настройки и права открываются справа поверх страницы
-// (значки в углу), а не уводят с неё. Окно открывается только действием владельца (пункт меню или повторный запуск программы).
-// Внизу сообщение об итоге действия, сверху — полоса «Перезапустить», если поверх открытой программы поставили новую сборку.
+// Единственное окно программы — одна страница, как у DeskOS, но родная для macOS 26: стекло окна до самого верха, шапка —
+// системная полоса инструментов в строке светофора (слово «pano» и значки), правая панель — системная боковая (`.inspector`).
+// Профили, журнал, настройки и права открываются справа по значкам шапки и не уводят со страницы. Внизу — сообщение об итоге
+// действия. Окно открывается только действием владельца (пункт панели из строки меню или повторный запуск программы).
+//
+// На листе состояний (`staticRender`) системные полоса, боковая панель и стекло не рисуются — их место занимают рисованные копии
+// (`WindowHeaderRow`, `StaticInspectorColumn`, `StaticWindowGlass`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public struct MainWindow: View {
     /// Идентификатор сцены окна.
     public static let sceneID = "main"
+    /// Наименьшая ширина страницы (без правой панели): стол и четыре карточки экранов ещё читаются.
+    public static let pageMinWidth: CGFloat = 660
 
     private let model: AppModel
     @Environment(\.staticRender) private var staticRender
@@ -20,47 +25,61 @@ public struct MainWindow: View {
     }
 
     public var body: some View {
-        VStack(spacing: 0) {
-            if let update = model.installedUpdate {
-                UpdateBar(update: update, relaunching: model.relaunching) { model.perform(.relaunch) }
-            }
-            DeskHeader(model: model)
-                .modifier(WindowDragArea(enabled: !staticRender))
-            // Ящик лежит под верхней строкой: значки в углу остаются на виду и переключают разделы, не закрывая ящик.
-            DeskContent(model: model)
-                .overlay { DrawerLayer(model: model) }
-        }
-        .frame(minWidth: 860, minHeight: 620)
-        .overlay(alignment: .bottom) {
-            if let banner = model.banner {
-                BannerToast(banner: banner, onDismiss: { model.dismissBanner() })
-                    .padding(.bottom, 18)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .motion(Motion.appear, value: model.banner)
-        .motion(Motion.appear, value: model.selectedPane)
-        .containerBackground(.thinMaterial, for: .window)
-        .onAppear { if !staticRender { model.windowAppeared() } }
-        .onDisappear { if !staticRender { model.windowDisappeared() } }
-    }
-}
-
-/// Окно двигается за верхнюю строку (полосы заголовка у него нет). Жест лежит ПОД строкой, а не на ней: кнопки и значки сверху получают
-/// свои нажатия первыми, а за пустое место строки окно тянется. На листах состояний жеста нет.
-private struct WindowDragArea: ViewModifier {
-    let enabled: Bool
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.background {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .gesture(WindowDragGesture())
-            }
+        if staticRender {
+            staticWindow
         } else {
-            content
+            liveWindow
         }
+    }
+
+    /// Страница и сообщение об итоге поверх её низа (не поверх правой панели).
+    private var page: some View {
+        DeskContent(model: model)
+            .frame(minWidth: Self.pageMinWidth, maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .overlay(alignment: .bottom) {
+                if let banner = model.banner {
+                    BannerToast(banner: banner, onDismiss: { model.dismissBanner() })
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 18)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .motion(Motion.appear, value: model.banner)
+    }
+
+    private var liveWindow: some View {
+        page
+            .frame(minHeight: 560)
+            .background(WindowGlass(amount: model.settings.windowGlass))
+            .inspector(isPresented: inspectorShown) {
+                InspectorPanel(model: model)
+                    .inspectorColumnWidth(min: InspectorPanel.minWidth, ideal: InspectorPanel.idealWidth, max: InspectorPanel.maxWidth)
+            }
+            // Полоса — после боковой панели: так её кнопки остаются у правого края окна и при открытой панели.
+            .toolbar { WindowToolbar(model: model) }
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            .onAppear { model.windowAppeared() }
+            .onDisappear { model.windowDisappeared() }
+    }
+
+    private var staticWindow: some View {
+        VStack(spacing: 0) {
+            WindowHeaderRow(model: model)
+            HStack(alignment: .top, spacing: 0) {
+                page
+                if model.selectedPane != .now {
+                    StaticInspectorColumn(model: model)
+                }
+            }
+        }
+        .background(StaticWindowGlass(amount: model.settings.windowGlass))
+    }
+
+    private var inspectorShown: Binding<Bool> {
+        Binding(
+            get: { model.selectedPane != .now },
+            set: { shown in if !shown { model.closeInspector() } }
+        )
     }
 }
 
@@ -81,36 +100,6 @@ public struct PaneView: View {
         case .permissions: PermissionsPane(model: model)
         case .journal: JournalPane(model: model)
         case .settings: SettingsPane(model: model)
-        }
-    }
-}
-
-// MARK: - Полоса «Перезапустить»
-
-private struct UpdateBar: View {
-    let update: InstalledUpdate
-    let relaunching: Bool
-    let relaunch: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "arrow.clockwise.circle.fill")
-                .font(.system(size: 15))
-                .foregroundStyle(Palette.blue)
-            Text(update.version.map { "Установлена версия \($0) — программа работает со старой" } ?? "Установлена новая версия — программа работает со старой")
-                .font(Typo.row)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Button(relaunching ? "Перезапускаю…" : "Перезапустить", action: relaunch)
-                .buttonStyle(GlassButtonStyle(.prominent))
-                .disabled(relaunching)
-                .registerFrame("update.relaunch")
-        }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 8)
-        .background(Palette.blue.opacity(0.10))
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Palette.hairline).frame(height: 1)
         }
     }
 }

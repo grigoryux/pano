@@ -85,8 +85,10 @@ public enum StatusPresenter {
     ///   - timeZone: пояс для «сегодня в 14:32» (в тестах задан явно).
     ///   - autoRestore: включено ли «Возвращать само». От него зависит, что обещают тексты: при выключенном программа раскладку
     ///     не применяет, а только показывает, что изменится, — обещать «применю» нельзя. Умолчание — выключено (так и в настройках).
+    ///   - misplacedWindows: окна открытых столов не на своих местах (`DesksSnapshot.misplacedOnOpenDesktops`). В спокойном
+    ///     состоянии заголовок тогда говорит только об экранах: «Всё на месте» спорило бы с оранжевыми рамками на столе.
     public static func present(
-        _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false
+        _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0
     ) -> StatusPresentation {
         switch status {
         case .needsPermission(.notGranted):
@@ -94,7 +96,7 @@ public enum StatusPresenter {
                 title: "Нужен доступ к окнам",
                 subtitle: "Выдайте «Универсальный доступ» — без него окна не вернуть",
                 compact: "Нужен доступ",
-                symbol: "hand.raised.fill",
+                symbol: "accessibility",
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: "lock.display"),
                 callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
@@ -104,10 +106,19 @@ public enum StatusPresenter {
                 title: "Доступ выдан прежней сборке",
                 subtitle: "Включите его для этой сборки заново: выключите переключатель и включите снова",
                 compact: "Нужен доступ",
-                symbol: "hand.raised.fill",
+                symbol: "accessibility",
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: "lock.display"),
                 callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
+            )
+        case .idle where misplacedWindows > 0:
+            return StatusPresentation(
+                title: "Экраны на месте",
+                subtitle: misplacedText(misplacedWindows),
+                compact: "Экраны на месте",
+                symbol: "checkmark.circle.fill",
+                tone: .good,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol)
             )
         case .idle:
             return StatusPresentation(
@@ -134,7 +145,7 @@ public enum StatusPresenter {
                 title: "Возвращаю расстановку",
                 subtitle: nil,
                 compact: "Возвращаю…",
-                symbol: "arrow.triangle.2.circlepath",
+                symbol: "arrow.counterclockwise",
                 tone: .progress,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("ellipsis"))
             )
@@ -143,7 +154,7 @@ public enum StatusPresenter {
                 title: "Возвращаю расстановку",
                 subtitle: RussianText.outOf(done, total),
                 compact: "Возвращаю · \(RussianText.outOf(done, total))",
-                symbol: "arrow.triangle.2.circlepath",
+                symbol: "arrow.counterclockwise",
                 tone: .progress,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(done)/\(total)"))
             )
@@ -276,6 +287,12 @@ public enum StatusPresenter {
     private static let failureGlyph = MenuBarGlyph(symbol: "display.trianglebadge.exclamationmark")
 
     /// Причины одной строкой: первые две, остальные — «и ещё N».
+    /// «2 окна стоят не на своих местах», «1 окно стоит не на своём месте», «21 окно стоит не на своём месте».
+    static func misplacedText(_ count: Int) -> String {
+        RussianText.plural(count, one: "\(RussianText.windows(count)) стоит не на своём месте", few: "\(RussianText.windows(count)) стоят не на своих местах",
+                           many: "\(RussianText.windows(count)) стоят не на своих местах")
+    }
+
     static func partialSubtitle(_ reasons: [PartialReason]) -> String {
         let reasons = reasons.filter { $0.count > 0 }
         guard !reasons.isEmpty else { return "Остальные окна не нашлись" }

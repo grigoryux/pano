@@ -55,14 +55,16 @@ struct CellLabel: View {
     }
 }
 
-/// Окно программы для показа: заголовок macOS 26 (рисованный — настоящий рисует система), стекло и тень.
+/// Окно программы для показа. Шапку (строку светофора со словом «pano» и значками), стекло окна и правую панель рисует сама
+/// `MainWindow` (на листе — их рисованные копии); макет добавляет только то, что в программе рисует система: светофор, скругление
+/// окна с полосой инструментов (26 pt в macOS 26), тонкий край и тень.
 struct WindowMock<Content: View>: View {
     let title: String
     let width: CGFloat
     @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        // Полосы заголовка нет (окно программы живёт со скрытым заголовком): светофор системы лежит поверх верхней строки страницы.
         content
             .frame(width: width)
             .overlay(alignment: .topLeading) {
@@ -71,25 +73,13 @@ struct WindowMock<Content: View>: View {
                     Circle().fill(Color(hex: 0xFEBC2E)).frame(width: 12, height: 12)
                     Circle().fill(Color(hex: 0x28C840)).frame(width: 12, height: 12)
                 }
-                .padding(.leading, 18)
-                .padding(.top, 21)
+                .padding(.leading, 20)
+                .padding(.top, (WindowHeaderRow.height - 12) / 2)
             }
             .accessibilityLabel(title)
-            .modifier(WindowMockChrome(width: width))
-    }
-}
-
-private struct WindowMockChrome: ViewModifier {
-    let width: CGFloat
-    @Environment(\.colorScheme) private var scheme
-
-    func body(content: Content) -> some View {
-        content
-        .frame(width: width)
-        .background(scheme == .dark ? Color(hex: 0x1E2026).opacity(0.80) : Color.white.opacity(0.58))
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(scheme == .dark ? 0.14 : 0.55), lineWidth: 1))
-        .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.22), radius: 28, y: 12)
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10), lineWidth: 1))
+            .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.22), radius: 28, y: 12)
     }
 }
 

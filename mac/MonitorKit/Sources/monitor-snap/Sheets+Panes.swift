@@ -52,24 +52,26 @@ func permissionSheets() -> [Sheet] {
 func canvasSheets() -> [Sheet] {
     let now = MonitorFixtures.referenceNow
     let icons = SystemAppIcons()
-    let states: [(String, MonitorsCanvasModel)] = [
-        ("1 · полный набор", MonitorFixtures.completeSet),
-        ("2 · одного экрана нет — пунктиром", MonitorFixtures.missingRight),
-        ("3 · панель DisplayLink опаздывает: ждём 7 с", MonitorFixtures.lateRight(waitingFor: 7)),
-        ("4 · призраки окон: на месте, вернутся сюда, ждут", MonitorFixtures.withWindows),
+    let states: [(String, MonitorsCanvasModel, [SlotID: String], Bool)] = [
+        ("1 · полный набор, окон нет", MonitorFixtures.completeSet, [:], false),
+        ("2 · одного экрана нет — пунктиром", MonitorFixtures.missingRight, [:], false),
+        ("3 · панель DisplayLink опаздывает: ждём 7 с", MonitorFixtures.lateRight(waitingFor: 7), [:], false),
+        ("4 · окна открытых столов; два не на своих местах — в оранжевой рамке", MonitorFixtures.withWindows, [:], false),
+        ("5 · на левой показан неоткрытый стол 2 (выбран точкой)", MonitorFixtures.withWindows, [MonitorFixtures.left: MonitorFixtures.Desks.left2], false),
+        ("6 · «Что изменится»: пунктир — куда встанут окна, точек нет", MonitorFixtures.withWindows, [:], true),
     ]
     return [
         Sheet(
             name: "canvas-states", width: 1300,
             view: AnyView(
-                SheetFrame(title: "Холст мониторов · четыре состояния", subtitle: "Общие координаты: встроенный (0, 0) 2056×1329; средняя (0, −1280); левая (−2048, −1280); правая (2056, −1421) 2560×1600") {
+                SheetFrame(title: "Стол · состояния", subtitle: "Общие координаты: встроенный (0, 0) 2056×1329; средняя (0, −1280); левая (−2048, −1280); правая (2056, −1421) 2560×1600. Плитки ровные, без градиентов") {
                     VStack(alignment: .leading, spacing: 30) {
                         ForEach(chunked(states, by: 2), id: \.first?.0) { pair in
                             HStack(alignment: .top, spacing: 30) {
                                 ForEach(pair, id: \.0) { item in
                                     VStack(alignment: .leading, spacing: 8) {
                                         CellLabel(text: item.0)
-                                        CanvasCard(canvas: item.1, now: now, icons: icons)
+                                        CanvasCard(canvas: item.1, now: now, icons: icons, viewedDesktops: item.2, showsGhosts: item.3)
                                             .frame(width: 600)
                                     }
                                 }

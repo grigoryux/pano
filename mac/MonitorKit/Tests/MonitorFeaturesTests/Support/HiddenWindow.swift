@@ -52,7 +52,7 @@ final class HiddenWindow {
     /// Рамки элементов, которые вид записывает по именам (`registerFrame`), в координатах окна сверху вниз.
     let frames = FrameRegistry()
 
-    init<Content: View>(_ content: Content, size: NSSize = NSSize(width: 1000, height: 1300)) {
+    init<Content: View>(_ content: Content, size: NSSize = NSSize(width: 1320, height: 1300)) {
         _ = NSApplication.shared
         self.size = size
         let registry = frames
@@ -89,9 +89,38 @@ final class HiddenWindow {
         return frames.frame(id)
     }
 
-    /// Точка окна в координатах AppKit (начало — левый нижний угол) по точке из рамок (начало — левый верхний).
+    /// Точка окна в координатах AppKit (начало — левый нижний угол) по точке из рамок (начало — левый верхний). Высота — у самого
+    /// содержимого: окно могло поменять размер под вид.
     func appKitPoint(_ point: CGPoint) -> NSPoint {
-        NSPoint(x: point.x, y: size.height - point.y)
+        NSPoint(x: point.x, y: host.bounds.height - point.y)
+    }
+
+    /// Системный элемент AppKit (переключатель, ползунок) внутри рамки с этим именем. Такие элементы НЕЛЬЗЯ нажимать синтетическим
+    /// событием мыши: на нажатии у AppKit свой цикл слежения, он ждёт отпускания из очереди и вешает процесс тестов (замер 20.10).
+    /// Поэтому тест находит сам элемент и проверяет, что он достижим (`hitTest` в его центр попадает в него, а не в обводку поверх),
+    /// а действует его же средствами (`performClick`, значение + `sendAction`).
+    func nativeControl<T: NSControl>(_ type: T.Type, in id: String) async -> T? {
+        guard let frame = await frame(id) else { return nil }
+        var found: T?
+        func walk(_ view: NSView) {
+            for sub in view.subviews where found == nil {
+                if let control = sub as? T, !control.isHidden {
+                    let inWindow = control.convert(control.bounds, to: nil)
+                    let top = CGRect(x: inWindow.minX, y: host.bounds.height - inWindow.maxY, width: inWindow.width, height: inWindow.height)
+                    if frame.insetBy(dx: -2, dy: -2).contains(CGPoint(x: top.midX, y: top.midY)) { found = control; return }
+                }
+                walk(sub)
+            }
+        }
+        walk(host)
+        return found
+    }
+
+    /// Нажатие владельца попало бы в этот элемент: `hitTest` в его центр возвращает его самого (или его часть), а не обводку сверху.
+    func isReachable(_ control: NSView) -> Bool {
+        let inWindow = control.convert(control.bounds, to: nil)
+        guard let hit = host.hitTest(NSPoint(x: inWindow.midX, y: inWindow.midY)) else { return false }
+        return hit === control || hit.isDescendant(of: control)
     }
 
     /// Нажатие левой кнопкой в точке окна (координаты сверху вниз, как у рамок).

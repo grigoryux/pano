@@ -7,7 +7,7 @@ import SwiftUI
 // ═══════════════════════════════════════════════════════════════════════════════
 
 extension EnvironmentValues {
-    /// Панель стоит в ящике справа: заголовок рисует сам ящик, панель свой не повторяет.
+    /// Панель стоит справа (боковая панель окна): заголовок рисует сама боковая панель, панель свой не повторяет.
     @Entry var inDrawer: Bool = false
 }
 
@@ -56,8 +56,9 @@ struct PaneContainer<Content: View>: View {
             }
             content
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 20)
+        .padding(.horizontal, inDrawer ? 18 : 22)
+        .padding(.top, inDrawer ? 4 : 20)
+        .padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         if staticRender {
             column
@@ -65,21 +66,22 @@ struct PaneContainer<Content: View>: View {
             ScrollView {
                 column
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
     }
 }
 
-/// Карточка на стекле.
+/// Карточка на стеклянном окне: ровная полупрозрачная подложка с тонким краем (не стекло, без градиентов).
 struct Card<Content: View>: View {
-    var padding: CGFloat = Metrics.panelPadding
-    var radius: CGFloat = 16
+    var padding: CGFloat = 16
+    var radius: CGFloat = Metrics.plateRadius
     @ViewBuilder let content: Content
 
     var body: some View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .tileSurface(cornerRadius: radius)
+            .plate(cornerRadius: radius)
     }
 }
 
@@ -132,12 +134,12 @@ struct CallToActionLink: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Text(title)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .semibold))
             }
-            .font(Typo.row.weight(.semibold))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(tone)
             .padding(.top, 2)
             .contentShape(Rectangle())
@@ -184,35 +186,6 @@ struct FoldRow: View {
     }
 }
 
-/// Кнопка-строка действия: значок, название; пока действие идёт — «Применяю…».
-struct ActionButtonRow: View {
-    let command: MenuCommand
-    let busyActivity: Activity
-    let activity: Activity?
-    var prominent = false
-    let perform: (AppCommand) -> Void
-
-    var body: some View {
-        let busy = activity == busyActivity
-        Button {
-            perform(command.command)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: busy ? "ellipsis" : (command.symbol ?? "circle"))
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 18)
-                Text(busy ? busyActivity.title : command.title)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(GlassButtonStyle(prominent ? .prominent : .regular))
-        .disabled(!command.enabled || (activity != nil && !busy))
-        .registerFrame("action.\(command.command.testName)")
-    }
-}
-
 /// Сообщение об итоге действия: плывёт снизу окна и исчезает само. Итог, который нужно дочитать (`sticky`, провал проверки записи),
 /// не исчезает, пока владелец не закроет его крестиком. Текст не обрезается: до 6 строк (в провале ~200 знаков с советом).
 struct BannerToast: View {
@@ -225,24 +198,23 @@ struct BannerToast: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(banner.tone.palette)
             Text(banner.text)
-                .font(Typo.row)
+                .font(.system(size: 13, weight: .medium))
                 .lineLimit(6)
                 .fixedSize(horizontal: false, vertical: true)
             if banner.sticky, let onDismiss {
                 Button(action: onDismiss) {
-                    Image(systemName: "xmark.circle.fill")
+                    Image(systemName: PanoIcon.close)
                         .font(.system(size: 14))
-                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(QuietIconButtonStyle(size: 22))
                 .accessibilityLabel("Закрыть")
                 .registerFrame("banner.close")
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
         .frame(maxWidth: 560)
-        .tileSurface(cornerRadius: 16)
+        .floatingGlass(cornerRadius: 18)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
     }
@@ -250,9 +222,10 @@ struct BannerToast: View {
 
 /// Кнопки вопроса «Начать?» / «Удалить профиль?»: на месте кнопки, вызвавшей вопрос, встаёт «Отмена».
 enum QuestionButtons {
-    /// «Отмена» не уже кнопки, на месте которой встала («Проверить…» и «Удалить» с корзиной шире ~95 pt при отступах кнопки 24):
-    /// иначе левый край прежней кнопки пришёлся бы на «Начать» / «Удалить». Покрытие проверяет тест по настоящим рамкам.
-    static let cancelLabelMinWidth: CGFloat = 76
+    /// Подпись «Отмена» и подпись кнопки, на месте которой она встаёт («Проверить…», «Удалить» с корзиной), одной ширины: тогда
+    /// «Отмена» накрывает прежнюю кнопку целиком, и левый край прежней кнопки не придётся на «Начать» / «Удалить». Системные
+    /// кнопки шире своих подписей на одинаковые поля. Покрытие проверяет тест по настоящим рамкам.
+    static let cancelLabelMinWidth: CGFloat = 92
 }
 
 extension AppCommand {

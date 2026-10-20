@@ -87,7 +87,7 @@ public enum JournalPresenter {
     /// деле; последняя («устаревшие») — виды из первых набросков, оставлены, чтобы старые записи читались.
     private static let phrases: [String: (String, String, StatusTone)] = [
         // Программа и экраны
-        "app.start": ("Программа запущена", "power", .neutral),
+        "app.start": ("Программа запущена", "play.circle", .neutral),
         "display.reconfig": ("macOS изменила набор экранов", "display.2", .progress),
         "display.set": ("Набор экранов записан", "display.2", .neutral),
         "power.sleep": ("Mac засыпает", "moon.zzz.fill", .neutral),
@@ -130,7 +130,7 @@ public enum JournalPresenter {
         "window.revert_generation": ("Окна: возврат к прежнему снимку", "macwindow", .attention),
         "window.undo": ("Возврат окон отменён", "macwindow", .attention),
         "window.owner_override": ("Окно сдвинуто владельцем: не трогаю", "macwindow", .neutral),
-        "window.permission": ("Право «Универсальный доступ» изменилось", "hand.raised", .attention),
+        "window.permission": ("Право «Универсальный доступ» изменилось", "accessibility", .attention),
         "window.store": ("Файл окон прочитан", "tray.full", .neutral),
         "window.store_error": ("Файл окон не записан", "macwindow", .bad),
         "window.store_readonly": ("Файл окон только для чтения", "macwindow", .attention),

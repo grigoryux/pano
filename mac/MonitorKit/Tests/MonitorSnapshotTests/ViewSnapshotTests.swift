@@ -88,22 +88,62 @@ struct ViewSnapshotTests {
 
     // MARK: Проверка самого детектора
 
-    @Test("Детектор «запрещающего знака» находит его на настоящем системном переключателе и не находит на нашем")
+    /// Сколько пикселей отличается от ровного фона (есть ли рисунок вообще): стекло на листе пропадает целиком, и жёлтого знака
+    /// при этом нет — детектор знака такой брак не видит.
+    private func ink<V: View>(_ view: V, scheme: ColorScheme = .light) throws -> (yellow: Int, ink: Int) {
+        let framed = ZStack {
+            (scheme == .dark ? Color(white: 0.2) : Color(white: 0.9))
+            view
+        }
+        let output = try #require(SnapshotRenderer.render(framed, width: 240, height: 90, scale: 1, colorScheme: scheme))
+        let pixels = try #require(Pixels(output.image))
+        let background = pixels.rgb(1, 1)
+        let drawn = pixels.count { r, g, b in abs(r - background.r) > 12 || abs(g - background.g) > 12 || abs(b - background.b) > 12 }
+        return (pixels.count(isForbiddenSignYellow), drawn)
+    }
+
+    @Test("Детектор «запрещающего знака» видит системные переключатель, ползунок и кнопку без рамки; наши двойники рисуются как есть")
     func detectorWorks() throws {
         struct Canary: View {
             @State var on = true
             var body: some View { Toggle("Обычный", isOn: $on).padding(20) }
         }
-        struct Ours: View {
+        struct SwitchCanary: View {
             @State var on = true
-            var body: some View { Toggle("Свой", isOn: $on).toggleStyle(GlassSwitchStyle()).padding(20) }
+            var body: some View { Toggle("x", isOn: $on).toggleStyle(.switch).labelsHidden() }
         }
-        let canary = try #require(render(Canary(), width: 200, scheme: .light, height: 80))
-        let canaryPixels = try #require(Pixels(canary.image))
-        #expect(canaryPixels.count(isForbiddenSignYellow) > 50, "системный Toggle в ImageRenderer рисуется знаком — детектор его видит")
-        let ours = try #require(render(Ours(), width: 200, scheme: .light, height: 80))
-        let oursPixels = try #require(Pixels(ours.image))
-        #expect(oursPixels.count(isForbiddenSignYellow) == 0, "наш переключатель рисуется нормально")
+        struct SliderCanary: View {
+            @State var value = 60.0
+            var body: some View { Slider(value: $value, in: 0...100).frame(width: 180) }
+        }
+        struct OurSwitch: View {
+            @State var on = true
+            var body: some View { Toggle("Свой", isOn: $on).labelsHidden().toggleStyle(PanoSwitchStyle()) }
+        }
+        struct OurSlider: View {
+            @State var value = 60.0
+            var body: some View {
+                PanoSlider(value: $value, in: 0...100, step: 5, showsSuns: true, accessibilityLabel: "Яркость").frame(width: 200)
+            }
+        }
+        #expect(try ink(Canary()).yellow > 50, "системный Toggle в ImageRenderer рисуется знаком — детектор его видит")
+        #expect(try ink(SwitchCanary()).yellow > 50, "системный переключатель — тоже знак: на листе нужен двойник")
+        #expect(try ink(SliderCanary()).yellow > 50, "системный ползунок — тоже знак")
+        #expect(try ink(Button("Весь журнал") {}.buttonStyle(.borderless)).yellow > 50, "кнопка без рамки — знак: вместо неё свой тихий стиль")
+        for scheme in [ColorScheme.light, .dark] {
+            let ours = try ink(OurSwitch(), scheme: scheme)
+            #expect(ours.yellow == 0 && ours.ink > 100, "наш переключатель рисуется (\(scheme)): \(ours)")
+            let slider = try ink(OurSlider(), scheme: scheme)
+            #expect(slider.yellow == 0 && slider.ink > 300, "наш ползунок рисуется (\(scheme)): \(slider)")
+            let bordered = try ink(Button("Запомнить") {}.buttonStyle(.bordered).controlSize(.large), scheme: scheme)
+            #expect(bordered.yellow == 0 && bordered.ink > 500, "системная кнопка с рамкой рисуется как есть (\(scheme)): \(bordered)")
+            let prominent = try ink(Button("Вернуть") {}.buttonStyle(.borderedProminent).controlSize(.large), scheme: scheme)
+            #expect(prominent.yellow == 0 && prominent.ink > 500, "и заметная тоже (\(scheme)): \(prominent)")
+            let quiet = try ink(Button("Весь журнал") {}.buttonStyle(QuietLinkButtonStyle()), scheme: scheme)
+            #expect(quiet.yellow == 0 && quiet.ink > 50, "наш тихий стиль рисуется (\(scheme)): \(quiet)")
+        }
+        // Замер 20.10: стекло на листе рисуется ненадёжно (в светлой теме пропадало целиком, вместе с надписью). Поэтому стекла на
+        // страницах нет, а у плавающего сообщения на листе — плотный двойник (`FloatingGlass`).
     }
 
     // MARK: Состояния
@@ -198,11 +238,11 @@ struct ViewSnapshotTests {
 
     // MARK: Холст
 
-    @Test("Холст: отсутствующий экран пунктиром, опаздывающая панель оранжевая, окна, которые вернутся, оранжевые — пиксели отличаются от полного набора")
+    @Test("Стол: отсутствующий экран пунктиром, опаздывающая панель оранжевая, окна стола видны, не на своих местах — в оранжевой рамке")
     func canvasStatesDiffer() async throws {
         let now = MonitorFixtures.referenceNow
-        func canvas(_ model: MonitorsCanvasModel) throws -> Pixels {
-            let output = try #require(render(CanvasCard(canvas: model, now: now).frame(width: 640), width: 640, scheme: .light))
+        func canvas(_ model: MonitorsCanvasModel, ghosts: Bool = false) throws -> Pixels {
+            let output = try #require(render(CanvasCard(canvas: model, now: now, showsGhosts: ghosts).frame(width: 640), width: 640, scheme: .light))
             return try #require(Pixels(output.image))
         }
         func orange(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 225 && g > 100 && g < 175 && b < 90 }
@@ -212,16 +252,72 @@ struct ViewSnapshotTests {
         let missing = try canvas(MonitorFixtures.missingRight)
         let late = try canvas(MonitorFixtures.lateRight(waitingFor: 7))
         let windows = try canvas(MonitorFixtures.withWindows)
+        var tidy = MonitorFixtures.withWindows
+        tidy.desks.windows = tidy.desks.windows.map { var window = $0; window.misplacedGhostID = nil; return window }
+        let inPlace = try canvas(tidy)
 
         #expect(complete.differenceRatio(with: missing) > 0.003, "пунктир на месте правой панели меняет картинку")
         #expect(complete.differenceRatio(with: late) > 0.003)
         #expect(missing.differenceRatio(with: late) > 0.0005, "«не подключён» и «ждём · 7 с» различимы")
-        #expect(complete.differenceRatio(with: windows) > 0.03, "призраки окон закрашивают заметную часть экранов")
+        #expect(complete.differenceRatio(with: windows) > 0.03, "окна открытых столов закрашивают заметную часть экранов")
 
         #expect(complete.count(orange) < 20, "в полном наборе оранжевого нет")
         #expect(late.count(orange) > 150, "опаздывающая панель нарисована оранжевым пунктиром")
-        // Окна на месте — светлые стеклянные плитки со значком (их отличие от пустых экранов проверено выше), а окна, которые вернутся, — оранжевые.
-        #expect(complete.count(orangeish) < 20 && windows.count(orangeish) > 150, "окна, которые вернутся, — оранжевые")
+        #expect(inPlace.count(orangeish) < 20, "все окна на местах — оранжевого нет")
+        #expect(windows.count(orangeish) > 150, "окна не на своих местах — в оранжевой рамке")
+    }
+
+    @Test("Места окон (пунктир, куда встанут) — только в «Что изменится»: без него стол с местами и без них одинаков")
+    func ghostsOnlyInPreview() async throws {
+        let now = MonitorFixtures.referenceNow
+        func canvas(_ model: MonitorsCanvasModel, ghosts: Bool) throws -> Pixels {
+            let output = try #require(render(CanvasCard(canvas: model, now: now, showsGhosts: ghosts).frame(width: 640), width: 640, scheme: .light))
+            return try #require(Pixels(output.image))
+        }
+        var withoutGhosts = MonitorFixtures.withWindows
+        withoutGhosts.ghosts = []
+        let calm = try canvas(MonitorFixtures.withWindows, ghosts: false)
+        let calmNoGhosts = try canvas(withoutGhosts, ghosts: false)
+        let preview = try canvas(MonitorFixtures.withWindows, ghosts: true)
+        #expect(calm.differenceRatio(with: calmNoGhosts) < 0.001, "без «Что изменится» сохранённых мест на столе не видно")
+        #expect(preview.differenceRatio(with: calm) > 0.002, "в «Что изменится» видно, куда встанут окна")
+    }
+
+    @Test("Плитки экранов ровные: в пустом углу плитки цвет одинаковый — без градиента и бликов")
+    func tilesAreFlat() async throws {
+        let output = try #require(render(
+            MonitorsCanvas(canvas: MonitorFixtures.completeSet, now: MonitorFixtures.referenceNow, padding: 0).frame(width: 600, height: 300),
+            width: 600, scheme: .light, height: 300))
+        let pixels = try #require(Pixels(output.image))
+        // Средняя панель — над встроенным, внизу слева от середины: её угол без подписей и точек.
+        let samples = [(220, 70), (300, 90), (240, 110)].map { pixels.rgb($0.0, $0.1) }
+        for sample in samples.dropFirst() {
+            #expect(abs(sample.r - samples[0].r) <= 2 && abs(sample.g - samples[0].g) <= 2 && abs(sample.b - samples[0].b) <= 2,
+                    "плитка ровная: \(samples)")
+        }
+    }
+
+    @Test("Логотип «pano»: пропорции файла 2790:861, «дырки» букв прозрачные, в светлой теме тёмный, в тёмной — светлый")
+    func logoRenders() throws {
+        func logo(_ scheme: ColorScheme) throws -> Pixels {
+            let output = try #require(SnapshotRenderer.render(
+                PanoLogo().fill(.primary).frame(width: 279, height: 86.1).background(scheme == .dark ? Color.black : Color.white),
+                width: 279, height: 86.1, scale: 2, colorScheme: scheme))
+            #expect(output.image.width == 558, "ширина в точках сохранилась")
+            return try #require(Pixels(output.image))
+        }
+        let light = try logo(.light)
+        let dark = try logo(.dark)
+        // «o»: центр буквы (2471, 318 из 2790×861) — дырка, кольцо (2471, 60) — буква.
+        let hole = (x: Int(2471.0 / 2790 * 558), y: Int(318.0 / 861 * 172))
+        let ring = (x: Int(2471.0 / 2790 * 558), y: Int(40.0 / 861 * 172))
+        #expect(light.rgb(hole.x, hole.y).r > 230, "дырка «o» в светлой теме — фон")
+        #expect(light.rgb(ring.x, ring.y).r < 40, "кольцо «o» в светлой теме — тёмное")
+        #expect(dark.rgb(hole.x, hole.y).r < 30, "дырка «o» в тёмной теме — фон")
+        #expect(dark.rgb(ring.x, ring.y).r > 215, "кольцо «o» в тёмной теме — светлое")
+        // Выносной элемент «p» (ножка, 58, 750) — буква; справа от него под «a» (1022, 750) — пусто.
+        #expect(light.rgb(Int(58.0 / 2790 * 558), Int(750.0 / 861 * 172)).r < 40, "ножка «p» нарисована")
+        #expect(light.rgb(Int(1022.0 / 2790 * 558), Int(750.0 / 861 * 172)).r > 230, "под «a» ничего нет")
     }
 
     @Test("Пустой холст рисуется заглушкой «Нет данных об экранах», а не пустотой")

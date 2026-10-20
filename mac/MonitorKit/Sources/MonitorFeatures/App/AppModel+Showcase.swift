@@ -33,6 +33,8 @@ extension AppModel {
         package var pendingWriteCheck: WriteCheck?
         package var lastWriteCheck: WriteCheckRecord?
         package var pane: Pane = .now
+        /// Какой неоткрытый стол показывает плитка экрана (как будто владелец нажал точку).
+        package var viewedDesktops: [SlotID: String] = [:]
         package var settingsAdvancedOpen = false
         package var windowVisible = true
 
@@ -118,6 +120,7 @@ extension AppModel {
         pendingWriteCheck = values.pendingWriteCheck
         lastWriteCheck = values.lastWriteCheck
         isWindowVisible = values.windowVisible
+        viewedDesktops = values.viewedDesktops
     }
 }
 

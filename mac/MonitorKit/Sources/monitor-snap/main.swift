@@ -17,7 +17,10 @@ import SwiftUI
 //   menu-last-action  меню со строкой «Последнее действие» и с кнопками, выключенными по занятости слоёв
 //   menubar-glyphs    значки строки меню крупно
 //   permissions       четыре состояния чек-листа прав
-//   canvas-*          четыре состояния холста мониторов
+//   canvas-*          состояния стола (окна открытых столов, неоткрытый стол, «что изменится», нет и ждём экран)
+//   desktops-states   рабочие столы на карточке экрана во всех состояниях
+//   header-states     шапка окна (строка светофора) в разных состояниях
+//   brand, icons      логотип и значок программы; словарь значков
 //   profiles, journal, settings   панели окна
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -35,7 +38,7 @@ let outDir = URL(fileURLWithPath: argument("--out") ?? root.appending(path: ".co
 let only = argument("--only")
 try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-let sheets: [Sheet] = windowSheets() + statusSheets() + menuSheets() + paneSheets()
+let sheets: [Sheet] = windowSheets() + statusSheets() + menuSheets() + paneSheets() + lookSheets()
 
 var written = 0
 var failed = 0

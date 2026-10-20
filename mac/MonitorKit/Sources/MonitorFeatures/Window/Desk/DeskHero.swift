@@ -3,72 +3,87 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Главная карточка: состояние крупно, СТОЛ (панорама с окнами-значками) и два главных действия — «Запомнить» и «Вернуть». Всё
-// остальное (отдельное сохранение раскладки и окон, «что изменится») — рядом или за значками в углу окна.
+// Верх страницы: состояние словами и две главные кнопки — «Запомнить» и «Вернуть» (системные крупные; заметная — та, что сейчас
+// главная). Ниже — стол на подложке: экраны с окнами открытого стола, внизу «Возвращать само», сколько экранов подключено и «Что
+// изменится». Всё остальное (отдельные шаги) — в «Настройках → Для тонкой настройки».
 // ═══════════════════════════════════════════════════════════════════════════════
 
-struct DeskHero: View {
+/// Состояние и главные кнопки — одной строкой (в узком окне кнопки уходят под текст).
+struct DeskStatusRow: View {
     let model: AppModel
 
     var body: some View {
         let presentation = model.presentation
-        let tone = presentation.tone.palette
-        Card(padding: 20, radius: 24) {
-            VStack(alignment: .leading, spacing: 14) {
-                // Состояние и главные кнопки рядом: что не так и чем это исправить — в одной строке.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: 14) {
-                        statusBlock(presentation: presentation, tone: tone)
-                        Spacer(minLength: 12)
-                        HeroButtons(model: model)
-                    }
-                    VStack(alignment: .leading, spacing: 12) {
-                        statusBlock(presentation: presentation, tone: tone)
-                        HeroButtons(model: model)
-                    }
-                }
-                MonitorsCanvas(
-                    canvas: model.canvas, now: model.now, icons: model.icons, dimming: model.settings.dimming,
-                    limits: 200...340, padding: 6
-                ) { id, placement in
-                    model.dropGhost(id, at: placement)
-                }
-                DeskFooter(model: model)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                status(presentation)
+                Spacer(minLength: 12)
+                HeroButtons(model: model)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                status(presentation)
+                HeroButtons(model: model)
             }
         }
     }
 
-    private func statusBlock(presentation: StatusPresentation, tone: Tone) -> some View {
-        HStack(alignment: .center, spacing: 14) {
-            IconBadge(symbol: presentation.symbol, tone: tone, size: 46)
+    private func status(_ presentation: StatusPresentation) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: presentation.symbol)
+                .font(.system(size: 22, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(presentation.tone.palette)
+                .frame(width: 28)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(presentation.title)
-                    .font(.system(size: 22, weight: .semibold))
+                    .font(.system(size: 20, weight: .semibold))
                     .contentTransition(.numericText())
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = presentation.subtitle {
                     Text(subtitle)
-                        .font(Typo.row.weight(.regular))
+                        .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let action = presentation.callToAction, !action.isCoveredByMainButtons {
                     // «Открыть журнал», «Открыть «Права»»: то, что не решается кнопками «Запомнить» и «Вернуть».
-                    CallToActionLink(title: action.title, tone: tone) { model.perform(action.command) }
+                    CallToActionLink(title: action.title, tone: presentation.tone.palette) { model.perform(action.command) }
                 }
             }
             .motion(Motion.number, value: presentation.title)
-            .accessibilityElement(children: .combine)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Стол на подложке: экраны, окна открытого стола, а внизу — «Возвращать само», сколько экранов и «Что изменится».
+struct DeskPlate: View {
+    let model: AppModel
+
+    var body: some View {
+        Card(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                MonitorsCanvas(
+                    canvas: model.canvas, now: model.now, icons: model.icons, dimming: model.settings.dimming,
+                    limits: 220...380, padding: 8,
+                    viewedDesktops: model.viewedDesktops,
+                    showsGhosts: model.preview != nil,
+                    onSelectDesktop: { slot, id in model.viewDesktop(id, on: slot) },
+                    onDropGhost: { id, placement in model.dropGhost(id, at: placement) }
+                )
+                DeskFooter(model: model)
+            }
         }
     }
 }
 
 // MARK: - Действия
 
-/// «Запомнить», «Вернуть», «Отменить»: три кнопки у состояния. В панели из строки меню кнопки делят ширину поровну, а «Отменить» —
-/// отдельной строкой ниже (`includesUndo: false`).
+/// «Запомнить», «Вернуть», «Отменить»: системные кнопки у состояния. В панели из строки меню кнопки делят ширину поровну, а
+/// «Отменить» — отдельной строкой ниже (`includesUndo: false`).
 struct HeroButtons: View {
     let model: AppModel
     var expands = false
@@ -77,17 +92,17 @@ struct HeroButtons: View {
     var body: some View {
         let status = model.status
         HStack(alignment: .center, spacing: 10) {
+            if includesUndo, model.availability.undo || model.activity == .undoing {
+                HeroButton(model: model, command: .undo, title: "Отменить", symbol: PanoIcon.undo, activity: .undoing, expands: expands)
+            }
             HeroButton(
-                model: model, command: .remember, title: "Запомнить", symbol: "bookmark.fill", activity: .remembering,
+                model: model, command: .remember, title: "Запомнить", symbol: PanoIcon.remember, activity: .remembering,
                 prominent: rememberIsMain(status), expands: expands
             )
             HeroButton(
-                model: model, command: .restore, title: "Вернуть", symbol: "arrow.uturn.backward", activity: .restoringAll,
+                model: model, command: .restore, title: "Вернуть", symbol: PanoIcon.restore, activity: .restoringAll,
                 prominent: restoreIsMain(status), expands: expands
             )
-            if includesUndo, model.availability.undo || model.activity == .undoing {
-                HeroButton(model: model, command: .undo, title: "Отменить", symbol: "arrow.uturn.left", activity: .undoing, quiet: true)
-            }
         }
     }
 
@@ -108,7 +123,50 @@ struct HeroButtons: View {
     }
 }
 
-/// Низ карточки: переключатель «Возвращать само», сколько экранов подключено, «Что изменится» и пояснение, почему кнопка не нажимается.
+/// Главная кнопка страницы — системная крупная: значок и название; пока действие идёт — «Запоминаю…».
+struct HeroButton: View {
+    let model: AppModel
+    let command: AppCommand
+    let title: String
+    let symbol: String
+    let activity: Activity
+    var prominent = false
+    /// Растянуть кнопку на всю отведённую ширину (панель из строки меню).
+    var expands = false
+
+    var body: some View {
+        let busy = model.activity == activity
+        let enabled = model.availability.isEnabled(command) && (model.activity == nil || busy)
+        let button = Button {
+            model.perform(command)
+        } label: {
+            Label(busy ? activity.title : title, systemImage: busy ? PanoIcon.busy : symbol)
+                .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+                .frame(maxWidth: expands ? .infinity : nil)
+        }
+        .controlSize(.large)
+        .disabled(!enabled)
+        .help(helpText)
+        .registerFrame("action.\(command.testName)")
+        if prominent {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+
+    private var helpText: String {
+        switch command {
+        case .remember: "Запомнить, как стоят экраны и окна сейчас — на всех столах"
+        case .restore: "Вернуть экраны и окна, как запомнено"
+        case .undo: "Отменить последний возврат окон"
+        default: title
+        }
+    }
+}
+
+/// Низ стола: переключатель «Возвращать само», сколько экранов подключено, «Что изменится» и пояснения.
 struct DeskFooter: View {
     let model: AppModel
 
@@ -119,18 +177,23 @@ struct DeskFooter: View {
                 Spacer(minLength: 8)
                 if !model.canvas.monitors.isEmpty {
                     Text("\(model.canvas.connectedCount) из \(model.canvas.monitors.count) экранов")
-                        .font(Typo.row.weight(.regular))
+                        .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Подключено \(model.canvas.connectedCount) из \(model.canvas.monitors.count) экранов")
                 }
-                PreviewLink(model: model)
+                PreviewToggle(model: model)
             }
             if let hint = hint() {
                 HintLine(text: hint)
             }
-            if model.canvas.ghosts.contains(where: { $0.state == .willMove }) {
-                // Оранжевые окна на столе: сохранённое место этих окон другое, чем нынешнее.
-                HintLine(text: "Оранжевые окна стоят не на своих местах: «Вернуть» поставит их обратно.", symbol: "circle.fill", tone: Palette.orange)
+            if model.canvas.desks.misplacedOnOpenDesktops > 0 {
+                // Окна в оранжевой рамке: сохранённое место этих окон другое, чем нынешнее (только открытые столы — до окон
+                // неоткрытого «Вернуть» не дотянется).
+                HintLine(
+                    text: model.preview == nil
+                        ? "Окна в оранжевой рамке стоят не на своих местах: «Вернуть» поставит их обратно. Куда — покажет «Что изменится»."
+                        : "Оранжевый пунктир — куда встанут окна. Место можно поправить: перетащите пунктир.",
+                    symbol: "circle.fill", tone: Palette.orange)
             }
         }
     }
@@ -147,71 +210,25 @@ struct DeskFooter: View {
     }
 }
 
-/// Главная кнопка страницы: значок и название; пока действие идёт — «Запоминаю…».
-struct HeroButton: View {
-    let model: AppModel
-    let command: AppCommand
-    let title: String
-    let symbol: String
-    let activity: Activity
-    var prominent = false
-    var quiet = false
-    /// Растянуть кнопку на всю отведённую ширину (панель из строки меню).
-    var expands = false
-
-    var body: some View {
-        let busy = model.activity == activity
-        let enabled = model.availability.isEnabled(command) && (model.activity == nil || busy)
-        Button {
-            model.perform(command)
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: busy ? "ellipsis" : symbol)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(busy ? activity.title : title)
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: expands ? .infinity : nil)
-        }
-        .buttonStyle(GlassButtonStyle(prominent ? .prominent : (quiet ? .quiet : .regular), large: true))
-        .disabled(!enabled)
-        .help(helpText)
-        .registerFrame("action.\(command.testName)")
-    }
-
-    private var helpText: String {
-        switch command {
-        case .remember: "Запомнить, как стоят экраны и окна сейчас"
-        case .restore: "Вернуть экраны и окна, как запомнено"
-        case .undo: "Отменить последний возврат окон"
-        default: title
-        }
-    }
-}
-
-/// «Что изменится»: тихая кнопка-ссылка у главных; показывает разницу под карточкой, ничего не меняя.
-private struct PreviewLink: View {
+/// «Что изменится»: показать разницу (и места окон на столе), ничего не меняя; повторное нажатие — скрыть.
+private struct PreviewToggle: View {
     let model: AppModel
 
     var body: some View {
         let enabled = model.availability.previewChanges && model.activity == nil
+        let shown = model.preview != nil
         Button {
-            if model.preview != nil { model.dismissPreview() } else { model.perform(.previewChanges) }
+            if shown { model.dismissPreview() } else { model.perform(.previewChanges) }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: model.preview == nil ? "eye" : "eye.slash")
-                    .font(.system(size: 12, weight: .medium))
-                Text(model.activity == .previewing ? "Считаю…" : "Что изменится")
-                    .font(Typo.row)
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .frame(minHeight: 38)
-            .contentShape(Rectangle())
+            Label(
+                model.activity == .previewing ? "Считаю…" : (shown ? "Скрыть изменения" : "Что изменится"),
+                systemImage: shown ? PanoIcon.previewHide : PanoIcon.preview
+            )
+            .labelStyle(.titleAndIcon)
         }
-        .buttonStyle(.plain)
-        .disabled(!enabled && model.preview == nil)
-        .opacity(enabled || model.preview != nil ? 1 : 0.4)
+        .buttonStyle(.bordered)
+        .disabled(!enabled && !shown)
+        .help(shown ? "Скрыть разницу и места окон" : "Показать, что изменит «Вернуть»: экраны и места окон. Ничего не меняется")
         .registerFrame("action.previewChanges")
     }
 }
@@ -228,18 +245,19 @@ struct AutoRestoreSwitch: View {
             set: { model.perform(.setAutoRestore($0)) }
         )
         let enabled = model.availability.autoRestore
-        let toggle = Toggle("", isOn: binding)
+        let toggle = Toggle("Возвращать само", isOn: binding)
             .labelsHidden()
-            .toggleStyle(GlassSwitchStyle())
-            .frame(width: 40)
+            .toggleStyle(PanoSwitchStyle())
+            .controlSize(switchOnRight ? .small : .regular)
             .disabled(!enabled)
+            .registerFrame("action.autoRestore.switch")
         HStack(spacing: 10) {
             if !switchOnRight { toggle }
             VStack(alignment: .leading, spacing: 1) {
                 Text("Возвращать само")
-                    .font(Typo.row)
+                    .font(.system(size: 13, weight: .medium))
                 Text(model.settings.autoRestore ? "после сна и переподключения" : "пока вручную: кнопкой «Вернуть»")
-                    .font(Typo.caption)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             if switchOnRight {
@@ -248,8 +266,6 @@ struct AutoRestoreSwitch: View {
             }
         }
         .registerFrame("action.autoRestore")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Возвращать само")
-        .accessibilityValue(model.settings.autoRestore ? "включено" : "выключено")
+        .accessibilityElement(children: .contain)
     }
 }

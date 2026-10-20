@@ -1,0 +1,35 @@
+import SwiftUI
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Настоящее «жидкое стекло» macOS 26 — только у плавающих над страницей элементов (сообщение об итоге внизу окна). На листе
+// состояний стекло пропадает целиком вместе с надписью (замер 20.10), поэтому там — плотная плашка того же размера.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+public struct FloatingGlass: ViewModifier {
+    private let cornerRadius: CGFloat
+    @Environment(\.staticRender) private var staticRender
+    @Environment(\.colorScheme) private var scheme
+
+    public init(cornerRadius: CGFloat) {
+        self.cornerRadius = cornerRadius
+    }
+
+    public func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if staticRender {
+            content
+                .background(shape.fill(scheme == .dark ? Color(hex: 0x2C2D31).opacity(0.96) : Color.white.opacity(0.94)))
+                .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 1))
+                .shadow(color: .black.opacity(scheme == .dark ? 0.40 : 0.14), radius: 14, y: 5)
+        } else {
+            content.glassEffect(.regular, in: shape)
+        }
+    }
+}
+
+public extension View {
+    /// Плавающее стекло (сообщение об итоге).
+    func floatingGlass(cornerRadius: CGFloat = 16) -> some View {
+        modifier(FloatingGlass(cornerRadius: cornerRadius))
+    }
+}

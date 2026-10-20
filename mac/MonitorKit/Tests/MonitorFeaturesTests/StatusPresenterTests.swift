@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MonitorDesign
 import Testing
 @testable import MonitorFeatures
 
@@ -48,6 +49,31 @@ struct StatusPresenterTests {
         #expect(earlier.subtitle?.contains("заново") == true)
         #expect(earlier.callToAction?.command == .openWindow(.permissions))
         #expect(plain.tone == .attention && earlier.tone == .attention)
+    }
+
+    @Test("Спокойно, но окна открытых столов не на своих местах: заголовок только об экранах, сколько окон — пояснением")
+    func calmWithMisplacedWindows() {
+        let two = StatusPresenter.present(.idle, now: now, timeZone: zone, misplacedWindows: 2)
+        #expect(two.title == "Экраны на месте", "«Всё на месте» спорило бы с оранжевыми рамками на столе")
+        #expect(two.subtitle == "2 окна стоят не на своих местах")
+        #expect(two.tone == .good && two.glyph == MenuBarGlyph(symbol: "display.2"), "это не ошибка: окна могли подвинуть нарочно")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 1).subtitle == "1 окно стоит не на своём месте")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 21).subtitle == "21 окно стоит не на своём месте")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 5).subtitle == "5 окон стоят не на своих местах")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 0).title == "Всё на месте")
+        #expect(StatusPresenter.present(.paused, now: now, misplacedWindows: 2).title == "Само не возвращаю", "другие состояния — как были")
+    }
+
+    @Test("Не на своих местах считаются только окна открытых столов: до окон неоткрытого «Вернуть» не дотянется")
+    func misplacedCountsOpenDesktopsOnly() {
+        var desks = MonitorFixtures.desks()
+        #expect(desks.misplacedOnOpenDesktops == 2, "в заготовке два окна в оранжевой рамке на открытых столах")
+        let left = MonitorFixtures.left
+        desks.windows.append(DeskWindow(id: "other", slot: left, frame: .zero, desktopID: MonitorFixtures.Desks.left2, misplacedGhostID: "w1"))
+        #expect(desks.misplacedOnOpenDesktops == 2, "окно неоткрытого стола 2 не считается")
+        desks.windows.append(DeskWindow(id: "everywhere", slot: left, frame: .zero, desktopID: nil, misplacedGhostID: "w2"))
+        #expect(desks.misplacedOnOpenDesktops == 3, "окно без стола (на всех столах, стол неизвестен) видно на экране — считается")
+        #expect(DesksSnapshot.empty.misplacedOnOpenDesktops == 0)
     }
 
     @Test("Спокойные состояния: всё на месте, экраны меняются, выключено")
@@ -166,6 +192,7 @@ struct StatusPresenterTests {
             if case .symbol(let badge) = presentation.glyph.badge { symbols.insert(badge) }
         }
         for pane in Pane.allCases { symbols.insert(pane.symbol) }
+        for symbol in PanoIcon.all { symbols.insert(symbol) }
         let spec = MenuSpec.make(status: .idle, presentation: present(.idle), context: ActionContext(updateAvailable: true))
         for command in spec.commands { if let symbol = command.symbol { symbols.insert(symbol) } }
         let missing = symbols.sorted().filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }

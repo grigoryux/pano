@@ -2,8 +2,9 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Главная страница одной колонкой: стол с действиями, «что изменится» (когда просили), карточки экранов, окна и события.
-// Живое окно прокручивается; лист состояний (`ImageRenderer`) рисует `ScrollView` пустым, поэтому там — обычная колонка.
+// Главная страница одной колонкой: состояние и главные кнопки, стол (экраны с окнами открытого стола), «что изменится» (когда
+// просили), карточки экранов (яркость и рабочие столы), окна и события. Живое окно прокручивается под шапкой с мягким краем;
+// лист состояний (`ImageRenderer`) рисует `ScrollView` пустым, поэтому там — обычная колонка.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct DeskContent: View {
@@ -11,8 +12,9 @@ struct DeskContent: View {
     @Environment(\.staticRender) private var staticRender
 
     var body: some View {
-        let column = VStack(alignment: .leading, spacing: 14) {
-            DeskHero(model: model)
+        let column = VStack(alignment: .leading, spacing: 16) {
+            DeskStatusRow(model: model)
+            DeskPlate(model: model)
             if let preview = model.preview {
                 PreviewCard(preview: preview, model: model)
                     .transition(.opacity)
@@ -24,8 +26,9 @@ struct DeskContent: View {
             }
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 22)
+        .padding(.horizontal, Metrics.pageMargin)
+        .padding(.top, staticRender ? 6 : 12)
+        .padding(.bottom, 28)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .motion(Motion.appear, value: model.preview)
         if staticRender {
@@ -34,6 +37,7 @@ struct DeskContent: View {
             ScrollView {
                 column
             }
+            .scrollEdgeEffectStyle(.soft, for: .top)
         }
     }
 }

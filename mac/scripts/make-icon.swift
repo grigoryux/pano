@@ -1,10 +1,13 @@
 #!/usr/bin/env swift
-// Рисует значок программы (три панели с окнами) во все размеры набора AppIcon и пишет Contents.json.
+// Рисует значок программы во все размеры набора AppIcon и пишет Contents.json: белая «p» из логотипа владельца (`PANO.svg`) на ровной
+// тёмной плитке по сетке значков macOS. Без градиентов и бликов (решение владельца 20.10.2026: «градиенты ненавижу»; значок —
+// «буква p из логотипа на тёмном»).
 //
 //   swift mac/scripts/make-icon.swift mac/App/Assets.xcassets/AppIcon.appiconset
 //
 // Только рисует картинки в указанную папку: окон не открывает, экран и клавиатуру не трогает. Результат лежит в git
-// (App/Assets.xcassets), скрипт нужен, чтобы значок можно было перерисовать.
+// (App/Assets.xcassets), скрипт нужен, чтобы значок можно было перерисовать. Контур «p» — тот же, что в
+// `MonitorDesign/Brand/PanoLogo.swift` (первые два контура файла: буква с выносным элементом и её «дырка»).
 import AppKit
 import Foundation
 
@@ -20,70 +23,106 @@ func color(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
         srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: alpha)
 }
 
-/// Рисует значок на холсте 1024×1024 (сетка macOS: плитка 824×824 по центру, поля под тень).
-func draw(in context: CGContext) {
-    let space = CGColorSpace(name: CGColorSpace.sRGB)!
+/// «p» из `PANO.svg`: поле 635×861, строчная высота 0…636, выносной элемент до 861 (ось Y вниз, как в SVG).
+let letterP = """
+M317 0C493 0 635 143 635 318C635 493 493 636 317 636C317 636 317 636 316 636C193 635 123 553 123 553H116V861H0V318C0 143 142 0 317 0Z\
+M317 519C428 519 519 429 519 318C519 207 428 117 317 117C206 117 116 207 116 318C116 429 206 519 317 519Z
+"""
+
+/// Разбор пути SVG: только абсолютные M, C, H, V, Z — то, что есть в файле логотипа.
+func svgPath(_ data: String, transform: CGAffineTransform) -> CGPath {
+    let path = CGMutablePath()
+    var numbers: [CGFloat] = []
+    var command: Character?
+    var current = CGPoint.zero
+    var start = CGPoint.zero
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y).applying(transform) }
+    func flush() {
+        guard let command else { return }
+        switch command {
+        case "M":
+            current = CGPoint(x: numbers[0], y: numbers[1])
+            start = current
+            path.move(to: point(current.x, current.y))
+        case "H":
+            for x in numbers {
+                current = CGPoint(x: x, y: current.y)
+                path.addLine(to: point(current.x, current.y))
+            }
+        case "V":
+            for y in numbers {
+                current = CGPoint(x: current.x, y: y)
+                path.addLine(to: point(current.x, current.y))
+            }
+        case "C":
+            var index = 0
+            while index + 5 < numbers.count {
+                current = CGPoint(x: numbers[index + 4], y: numbers[index + 5])
+                path.addCurve(
+                    to: point(current.x, current.y),
+                    control1: point(numbers[index], numbers[index + 1]),
+                    control2: point(numbers[index + 2], numbers[index + 3]))
+                index += 6
+            }
+        case "Z":
+            path.closeSubpath()
+            current = start
+        default:
+            break
+        }
+    }
+    var token = ""
+    func pushToken() {
+        if let value = Double(token) { numbers.append(CGFloat(value)) }
+        token = ""
+    }
+    for character in data {
+        if character.isLetter {
+            pushToken()
+            flush()
+            command = character
+            numbers = []
+        } else if character == " " || character == "\n" {
+            pushToken()
+        } else {
+            token.append(character)
+        }
+    }
+    pushToken()
+    flush()
+    return path
+}
+
+/// Рисует значок на холсте 1024×1024 (сетка macOS: плитка 824×824 по центру, поля под тень; ось Y вверх). `pixelScale` — сколько
+/// пикселей картинки приходится на точку холста: тень Core Graphics задаётся в пикселях и масштаб холста на неё не действует
+/// (без поправки у значков 16–64 тень заливала поля целиком и рисовала вокруг плитки серый квадрат).
+func draw(in context: CGContext, pixelScale: CGFloat) {
     let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
     let tilePath = CGPath(roundedRect: tile, cornerWidth: 186, cornerHeight: 186, transform: nil)
 
-    // Тень плитки.
+    // Плитка: ровный тёмный (как тёмные значки системы), мягкая тень под ней.
     context.saveGState()
-    context.setShadow(offset: CGSize(width: 0, height: -14), blur: 28, color: color(0x0B1033, 0.45))
+    context.setShadow(offset: CGSize(width: 0, height: -12 * pixelScale), blur: 26 * pixelScale, color: color(0x000000, 0.35))
     context.addPath(tilePath)
-    context.setFillColor(color(0x2A2F9E))
+    context.setFillColor(color(0x1D1D1F))
     context.fillPath()
     context.restoreGState()
+    // Тонкий край, чтобы тёмная плитка не тонула на тёмном Dock.
+    context.addPath(CGPath(roundedRect: tile.insetBy(dx: 1.5, dy: 1.5), cornerWidth: 184.5, cornerHeight: 184.5, transform: nil))
+    context.setStrokeColor(color(0xFFFFFF, 0.10))
+    context.setLineWidth(3)
+    context.strokePath()
 
-    // Фон: от яркого синего сверху к глубокому фиолетовому снизу.
-    context.saveGState()
-    context.addPath(tilePath)
-    context.clip()
-    let background = CGGradient(
-        colorsSpace: space, colors: [color(0x5B7BFF), color(0x3A3FCB), color(0x23247F)] as CFArray, locations: [0, 0.55, 1])!
-    context.drawLinearGradient(background, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-    // Блик сверху.
-    let glow = CGGradient(colorsSpace: space, colors: [color(0xFFFFFF, 0.28), color(0xFFFFFF, 0)] as CFArray, locations: [0, 1])!
-    context.drawRadialGradient(
-        glow, startCenter: CGPoint(x: 400, y: 880), startRadius: 0, endCenter: CGPoint(x: 400, y: 880), endRadius: 520, options: [])
-    context.restoreGState()
-
-    // Три панели: левая и средняя одного размера, правая крупнее и чуть выше (как у владельца).
-    struct Panel {
-        var frame: CGRect
-        var window: UInt32
-    }
-    let panels = [
-        Panel(frame: CGRect(x: 168, y: 442, width: 216, height: 160), window: 0xFF9F45),
-        Panel(frame: CGRect(x: 402, y: 442, width: 216, height: 160), window: 0x6E8BFF),
-        Panel(frame: CGRect(x: 636, y: 466, width: 232, height: 188), window: 0x3DD68C),
-    ]
-    for panel in panels {
-        let body = CGPath(roundedRect: panel.frame, cornerWidth: 26, cornerHeight: 26, transform: nil)
-        // Тень панели.
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: -8), blur: 16, color: color(0x0B1033, 0.35))
-        context.addPath(body)
-        context.setFillColor(color(0xFFFFFF, 0.96))
-        context.fillPath()
-        context.restoreGState()
-        // Окно внутри панели.
-        let inset = panel.frame.insetBy(dx: 26, dy: 24)
-        let window = CGRect(x: inset.minX, y: inset.minY + inset.height * 0.18, width: inset.width * 0.72, height: inset.height * 0.82)
-        context.addPath(CGPath(roundedRect: window, cornerWidth: 12, cornerHeight: 12, transform: nil))
-        context.setFillColor(color(panel.window))
-        context.fillPath()
-        // Маленькое второе окно: как «окна расставлены».
-        let small = CGRect(x: window.maxX + 10, y: inset.minY + inset.height * 0.52, width: inset.maxX - window.maxX - 10, height: inset.height * 0.48)
-        context.addPath(CGPath(roundedRect: small, cornerWidth: 9, cornerHeight: 9, transform: nil))
-        context.setFillColor(color(0xC9D0F5))
-        context.fillPath()
-    }
-
-    // Подставка: тонкая планка под панелями — «один стол».
-    let base = CGRect(x: 228, y: 380, width: 568, height: 28)
-    context.addPath(CGPath(roundedRect: base, cornerWidth: 13, cornerHeight: 13, transform: nil))
-    context.setFillColor(color(0xFFFFFF, 0.55))
-    context.fillPath()
+    // «p»: высота буквы с выносным элементом — 62 % плитки; кругляш буквы (строчная высота) по центру плитки чуть выше середины,
+    // выносной элемент уходит вниз, как у настоящей буквы.
+    let scale: CGFloat = 0.62 * tile.height / 861
+    let bowlCenter = CGPoint(x: 512, y: 512 + 36)
+    let top = bowlCenter.y + 318 * scale  // строчная высота 0…636, центр кругляша — 318
+    let left = bowlCenter.x - 317 * scale  // центр кругляша по горизонтали — 317
+    let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: -scale, tx: left, ty: top)
+    context.addPath(svgPath(letterP, transform: transform))
+    context.setFillColor(color(0xFFFFFF))
+    context.fillPath(using: .winding)
 }
 
 func png(size: Int) -> Data {
@@ -95,8 +134,9 @@ func png(size: Int) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let context = NSGraphicsContext.current!.cgContext
     context.interpolationQuality = .high
+    context.setShouldAntialias(true)
     context.scaleBy(x: CGFloat(size) / 1024, y: CGFloat(size) / 1024)
-    draw(in: context)
+    draw(in: context, pixelScale: CGFloat(size) / 1024)
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }

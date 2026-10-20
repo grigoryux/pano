@@ -18,11 +18,17 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
     /// Затемнение экранов, проценты 0…70 по МЕСТАМ экранов («левая»): место держится, пока экран отключён, и возвращается вместе с ним.
     /// Нулей в словаре нет.
     public var dimming: [String: Int]
+    /// «Стекло окна»: 0 — сплошная подложка, 1 — самое прозрачное стекло (как ползунок в DeskOS). По умолчанию 0,55.
+    public var windowGlass: Double
 
-    public init(autoRestore: Bool = false, tuning: RestoreTuning = .standard, dimming: [String: Int] = [:]) {
+    public init(
+        autoRestore: Bool = false, tuning: RestoreTuning = .standard, dimming: [String: Int] = [:],
+        windowGlass: Double = WindowGlassDefaults.standard
+    ) {
         self.autoRestore = autoRestore
         self.tuning = tuning
         self.dimming = Self.cleaned(dimming)
+        self.windowGlass = WindowGlassDefaults.clamped(windowGlass)
     }
 
     /// Проценты приводятся к шагу и пределу, нули выбрасываются: файл настроек могли править руками.
@@ -37,7 +43,7 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
     public static let schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, autoRestore, tuning, dimming
+        case schemaVersion, autoRestore, tuning, dimming, windowGlass
     }
 
     public init(from decoder: any Decoder) throws {
@@ -45,6 +51,8 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
         autoRestore = try container.decodeIfPresent(Bool.self, forKey: .autoRestore) ?? false
         tuning = try container.decodeIfPresent(RestoreTuning.self, forKey: .tuning) ?? .standard
         dimming = Self.cleaned(try container.decodeIfPresent([String: Int].self, forKey: .dimming) ?? [:])
+        // Новое поле: файл прежней версии его не знает — тогда стекло по умолчанию (версия схемы та же, старые сборки читают файл).
+        windowGlass = WindowGlassDefaults.clamped(try container.decodeIfPresent(Double.self, forKey: .windowGlass) ?? WindowGlassDefaults.standard)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -53,6 +61,18 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
         try container.encode(autoRestore, forKey: .autoRestore)
         try container.encode(tuning, forKey: .tuning)
         try container.encode(dimming, forKey: .dimming)
+        try container.encode(windowGlass, forKey: .windowGlass)
+    }
+}
+
+/// «Стекло окна» по умолчанию и пределы (то же правило, что рисует окно: `WindowGlassRule` в оформлении).
+public enum WindowGlassDefaults {
+    public static let standard = 0.55
+    public static let step = 0.05
+
+    public static func clamped(_ value: Double) -> Double {
+        guard value.isFinite else { return standard }
+        return min(max(value, 0), 1)
     }
 }
 

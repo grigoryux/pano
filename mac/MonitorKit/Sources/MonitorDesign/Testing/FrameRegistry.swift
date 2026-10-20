@@ -11,11 +11,22 @@ import SwiftUI
 @MainActor
 public final class FrameRegistry {
     public private(set) var frames: [String: CGRect] = [:]
+    /// Чей вид записал рамку последним: у одного имени бывает две копии (`ViewThatFits` держит оба варианта строки), и исчезнувшая
+    /// копия не должна стирать рамку той, что осталась.
+    private var owners: [String: UUID] = [:]
 
     public init() {}
 
-    public func set(_ frame: CGRect, for id: String) {
+    public func set(_ frame: CGRect, for id: String, owner: UUID? = nil) {
         frames[id] = frame
+        if let owner { owners[id] = owner }
+    }
+
+    /// Вид исчез: его рамки больше нет (иначе тест нажимал бы туда, где кнопки уже нет). Стирается, только если рамку записал он сам.
+    public func remove(_ id: String, owner: UUID) {
+        guard owners[id] == owner else { return }
+        frames[id] = nil
+        owners[id] = nil
     }
 
     public func frame(_ id: String) -> CGRect? {
@@ -32,14 +43,20 @@ public extension EnvironmentValues {
 private struct RegisteredFrame: ViewModifier {
     let id: String
     @Environment(\.frameRegistry) private var registry
+    @State private var owner = UUID()
 
     func body(content: Content) -> some View {
         if let registry {
             content.onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .global)
             } action: { frame in
-                registry.set(frame, for: id)
+                registry.set(frame, for: id, owner: owner)
             }
+            .onAppear {
+                // Вид вернулся (тот же вариант строки снова выбран): его рамка снова главная.
+                if let frame = registry.frame(id) { registry.set(frame, for: id, owner: owner) }
+            }
+            .onDisappear { registry.remove(id, owner: owner) }
         } else {
             content
         }

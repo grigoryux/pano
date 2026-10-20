@@ -3,8 +3,9 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Панель «Настройки» — открывается справа (сцены `Settings` нет). Сверху два переключателя, которые нужны всем: запуск при входе и
-// «Возвращать само». Всё остальное (отдельные действия, проверка записи, паузы ожидания) спрятано под «Для тонкой настройки»: открывать
-// это нужно редко. Переключатель и шаговик — свои (`GlassSwitchStyle`, `ValueStepper`): системные стоят на AppKit.
+// «Возвращать само», затем «Стекло окна». Всё остальное (отдельные действия, проверка записи, паузы ожидания) спрятано под «Для тонкой
+// настройки»: открывать это нужно редко. Переключатель и ползунок — системные (`PanoSwitchStyle`, `PanoSlider`), кнопки — системные;
+// шаговик — свой (`ValueStepper`): системный стоит на AppKit и не рисуется на листе.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct SettingsPane: View {
@@ -34,6 +35,10 @@ struct SettingsPane: View {
             }
             if let problem = model.login.problem {
                 HintLine(text: problem, symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
+            }
+
+            RowGroup {
+                glassRow
             }
 
             RowGroup {
@@ -105,7 +110,7 @@ struct SettingsPane: View {
                 HintLine(text: "Пороги уточняет журнал настоящих переподключений. Изменение действует со следующего ожидания.")
                 Spacer(minLength: 8)
                 Button("Сбросить") { model.resetTuning() }
-                    .buttonStyle(GlassButtonStyle(.regular))
+                    .buttonStyle(.bordered)
                     .disabled(model.settings.tuning == .standard)
                     .registerFrame("settings.resetTuning")
             }
@@ -140,7 +145,7 @@ struct SettingsPane: View {
                 .font(Typo.row)
             Spacer(minLength: 8)
             Button("Выполнить") { model.perform(item.command) }
-                .buttonStyle(GlassButtonStyle(.regular))
+                .buttonStyle(.bordered)
                 .disabled(!enabled)
                 .registerFrame("settings.advanced.\(item.command.testName)")
         }
@@ -159,6 +164,41 @@ struct SettingsPane: View {
         }
     }
 
+    /// «Стекло окна»: насколько окно прозрачное (как ползунок в DeskOS). Окно меняется сразу, файл пишется, когда ползунок отпустили.
+    private var glassRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Стекло окна")
+                    .font(Typo.row)
+                Text("Сквозь окно виден рабочий стол. Левее — плотнее и читаемее, правее — прозрачнее.")
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 10) {
+                Text("плотнее")
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+                PanoSlider(
+                    value: Binding(get: { model.settings.windowGlass }, set: { model.setWindowGlass($0, persist: false) }),
+                    in: 0...1,
+                    step: WindowGlassDefaults.step,
+                    accessibilityLabel: "Стекло окна",
+                    valueText: { "\(Int(($0 * 100).rounded())) процентов прозрачности" },
+                    onEditingChanged: { editing in
+                        if !editing { model.persistWindowGlass() }
+                    }
+                )
+                .registerFrame("settings.windowGlass")
+                Text("прозрачнее")
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
+
     private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>, testID: String, enabled: Bool = true) -> some View {
         Toggle(isOn: isOn) {
             VStack(alignment: .leading, spacing: 2) {
@@ -170,7 +210,7 @@ struct SettingsPane: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .toggleStyle(GlassSwitchStyle())
+        .toggleStyle(PanoSwitchStyle())
         .disabled(!enabled)
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
@@ -193,24 +233,31 @@ struct SettingsPane: View {
                 if model.pendingWriteCheck == check {
                     // «Отмена» стоит на правом краю — ровно там, где была «Проверить…» (и не уже её): быстрый двойной щелчок по прежней
                     // кнопке попадает в безопасную, а «Начать» левее. К тому же модель молча игнорирует «Начать» первые 0,7 с после вопроса.
+                    // Кнопки не сжимаются (иначе «Отмена» стала бы уже «Проверить…»): тесниться — тексту вопроса.
                     Text("Экраны сдвинутся. Начать?")
                         .font(Typo.caption.weight(.semibold))
                         .foregroundStyle(Palette.orange)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Spacer(minLength: 8)
                     Button("Начать") { model.confirmWriteCheckTapped() }
-                        .buttonStyle(GlassButtonStyle(.prominent))
+                        .buttonStyle(.borderedProminent)
+                        .fixedSize()
                         .disabled(!model.canConfirmWriteCheck)
                         .registerFrame("settings.writeCheck.start")
                     Button { model.cancelWriteCheck() } label: {
                         Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
                     }
-                    .buttonStyle(GlassButtonStyle(.regular))
+                    .buttonStyle(.bordered)
+                    .fixedSize()
                     .registerFrame("settings.writeCheck.cancel")
                 } else {
                     Spacer(minLength: 0)
-                    Button("Проверить…") { model.requestWriteCheck(check) }
-                        .buttonStyle(GlassButtonStyle(.regular))
+                    Button { model.requestWriteCheck(check) } label: {
+                        Text("Проверить…").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
+                    }
+                        .buttonStyle(.bordered)
+                        .fixedSize()
                         .disabled(!model.availability.writeCheck || model.activity != nil || model.pendingWriteCheck != nil)
                         .registerFrame("settings.writeCheck.\(check.rawValue)")
                 }

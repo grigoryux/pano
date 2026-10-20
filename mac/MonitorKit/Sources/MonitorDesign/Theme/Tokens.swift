@@ -9,6 +9,10 @@ import SwiftUI
 public enum Metrics {
     /// Скругление панели окна.
     public static let panelRadius: CGFloat = 18
+    /// Скругление подложки карточки на странице.
+    public static let plateRadius: CGFloat = 18
+    /// Поле страницы окна.
+    public static let pageMargin: CGFloat = 24
     /// Скругление группы строк.
     public static let groupRadius: CGFloat = 12
     /// Поле внутри панели.

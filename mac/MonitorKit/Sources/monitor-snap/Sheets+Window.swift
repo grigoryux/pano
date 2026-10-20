@@ -19,12 +19,12 @@ private func windowSheet(name: String, title: String, subtitle: String, pane: Pa
     }
     model.icons = SystemAppIcons()
     return Sheet(
-        name: name, width: 1000,
+        name: name, width: 1180,
         view: AnyView(
             SheetFrame(title: title, subtitle: subtitle) {
-                WindowMock(title: "PANO", width: 936) {
+                WindowMock(title: "PANO", width: 1100) {
                     MainWindow(model: model)
-                        // С открытым ящиком лист выше: у листа нет прокрутки, и длинная панель иначе обрезалась бы снизу.
+                        // С открытой правой панелью лист выше: у листа нет прокрутки, и длинная панель иначе обрезалась бы снизу.
                         .frame(minHeight: height ?? (pane == .now ? 600 : 1280), alignment: .top)
                 }
             }
@@ -38,11 +38,17 @@ private let missedReasons = [PartialReason(.appNotRunning, 2), PartialReason(.ot
 @MainActor
 func windowSheets() -> [Sheet] {
     [
-        windowSheet(name: "window-now-idle", title: "Окно · страница · всё на месте", subtitle: "Полный набор, окна на местах; два призрака оранжевые — будут возвращены сюда") { _ in },
+        windowSheet(name: "window-now-idle", title: "Окно · страница · всё на месте", subtitle: "Полный набор; на плитках — окна открытых столов, два окна не на своих местах (оранжевая рамка); у каждого экрана свои рабочие столы") { _ in },
+
+        windowSheet(name: "window-now-viewing-desktop", title: "Окно · страница · на левой показан неоткрытый стол", subtitle: "Владелец нажал точку «2» под плиткой левой панели: плитка показывает окна стола 2, подпись «стол 2 — не открыт», строка стола в карточке отмечена") { values in
+            values.viewedDesktops = [MonitorFixtures.left: MonitorFixtures.Desks.left2]
+        },
 
         windowSheet(name: "window-now-assembling", title: "Окно · страница · ждём экраны 3 из 4", subtitle: "Правая панель DisplayLink собирается позже остальных: пунктир, её окна ждут") { values in
             values.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false)
-            values.canvas = MonitorsCanvasModel(monitors: MonitorFixtures.lateRight(waitingFor: 7).monitors, ghosts: MonitorFixtures.windowGhosts(rightState: .waiting))
+            values.canvas = MonitorsCanvasModel(
+                monitors: MonitorFixtures.lateRight(waitingFor: 7).monitors, ghosts: MonitorFixtures.windowGhosts(rightState: .waiting),
+                desks: MonitorFixtures.desks())
         },
 
         windowSheet(name: "window-now-noprofile", title: "Окно · страница · раскладка не сохранена", subtitle: "Первый запуск: призыв «Сохранить», окон на холсте ещё нет") { values in
@@ -59,13 +65,15 @@ func windowSheets() -> [Sheet] {
             var monitors = MonitorFixtures.monitors()
             monitors[0].bounds = CGRect(x: 8, y: -1280, width: 2048, height: 1280)
             monitors[1].bounds = CGRect(x: -2040, y: -1280, width: 2048, height: 1280)
-            values.canvas = MonitorsCanvasModel(monitors: monitors, ghosts: MonitorFixtures.windowGhosts())
+            values.canvas = MonitorsCanvasModel(monitors: monitors, ghosts: MonitorFixtures.windowGhosts(), desks: MonitorFixtures.desks())
         },
 
         windowSheet(name: "window-now-incomplete", title: "Окно · страница · набор неполный", subtitle: "Правая панель не пришла за срок ожидания: «Подключено 3 из 4», пунктир без отсчёта, «Сохранить» доступно") { values in
             values.display = DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: false, setIsComplete: false)
             values.settings = AppSettingsValues(autoRestore: false)
-            values.canvas = MonitorFixtures.missingRightWithWindows
+            values.canvas = MonitorsCanvasModel(
+                monitors: MonitorFixtures.missingRightWithWindows.monitors, ghosts: MonitorFixtures.missingRightWithWindows.ghosts,
+                desks: MonitorFixtures.desks())
         },
 
         windowSheet(name: "window-now-permission", title: "Окно · страница · нужен доступ к окнам", subtitle: "Универсальный доступ не выдан: кнопки окон выключены и объясняют почему") { values in
@@ -115,17 +123,17 @@ func windowSheets() -> [Sheet] {
             values.banner = .afterApplyingWindows(WindowRestoreReport(dryRun: false, planned: 0, moved: 0, reasons: missedReasons))
         },
 
-        windowSheet(name: "window-drawer-settings", title: "Окно · настройки открыты справа", subtitle: "Значок шестерёнки в углу: два переключателя, остальное свёрнуто под «Для тонкой настройки»", pane: .settings, height: 1100) { _ in },
+        windowSheet(name: "window-inspector-settings", title: "Окно · настройки открыты справа", subtitle: "Значок шестерёнки в углу: два переключателя, остальное свёрнуто под «Для тонкой настройки»", pane: .settings, height: 1100) { _ in },
 
-        windowSheet(name: "window-drawer-settings-advanced", title: "Окно · настройки · тонкая настройка раскрыта", subtitle: "Отдельные действия, проверка записи раскладки и паузы ожидания; закрывается тем же нажатием", pane: .settings, height: 2050) { values in
+        windowSheet(name: "window-inspector-settings-advanced", title: "Окно · настройки · тонкая настройка раскрыта", subtitle: "Отдельные действия, проверка записи раскладки и паузы ожидания; закрывается тем же нажатием", pane: .settings, height: 2050) { values in
             values.settingsAdvancedOpen = true
         },
 
-        windowSheet(name: "window-drawer-journal", title: "Окно · журнал открыт справа", subtitle: "Значок журнала: события по-русски, свежие сверху", pane: .journal) { _ in },
+        windowSheet(name: "window-inspector-journal", title: "Окно · журнал открыт справа", subtitle: "Значок журнала: события по-русски, свежие сверху", pane: .journal) { _ in },
 
-        windowSheet(name: "window-drawer-profiles", title: "Окно · профили открыты справа", subtitle: "Значок профилей: сохранённые наборы экранов и окон, удаление с подтверждением", pane: .profiles) { _ in },
+        windowSheet(name: "window-inspector-profiles", title: "Окно · профили открыты справа", subtitle: "Значок профилей: сохранённые наборы экранов и окон, удаление с подтверждением", pane: .profiles) { _ in },
 
-        windowSheet(name: "window-drawer-permissions", title: "Окно · доступ к окнам не выдан", subtitle: "Оранжевая плашка «Нужен доступ к окнам» в углу открывает «Права» справа", pane: .permissions) { values in
+        windowSheet(name: "window-inspector-permissions", title: "Окно · доступ к окнам не выдан", subtitle: "Оранжевая плашка «Нужен доступ к окнам» в углу открывает «Права» справа", pane: .permissions) { values in
             values.permission = .notGranted
         },
 
@@ -144,8 +152,16 @@ func windowSheets() -> [Sheet] {
             values.settings = AppSettingsValues(autoRestore: false)
         },
 
-        windowSheet(name: "window-update", title: "Окно · поверх открытой программы поставили новую сборку", subtitle: "Полоса «Перезапустить» сверху", pane: .settings) { values in
+        windowSheet(name: "window-update", title: "Окно · поверх открытой программы поставили новую сборку", subtitle: "«Перезапустить» в шапке, слева от значков", pane: .settings) { values in
             values.installedUpdate = InstalledUpdate(version: "0.1.0 (75)")
+        },
+
+        windowSheet(name: "window-glass-dense", title: "Окно · «Стекло окна» на самом плотном", subtitle: "Подложка окна почти сплошная (в программе сквозь неё едва виден рабочий стол)") { values in
+            values.settings.windowGlass = 0
+        },
+
+        windowSheet(name: "window-glass-clear", title: "Окно · «Стекло окна» на самом прозрачном", subtitle: "Подложки нет: в программе сквозь окно виден размытый рабочий стол (здесь — ровный «стол» листа)") { values in
+            values.settings.windowGlass = 1
         },
     ]
 }

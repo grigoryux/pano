@@ -3,15 +3,16 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель из строки меню (`MenuBarExtra` со стилем `.window`): состояние, малый стол, «Запомнить» и «Вернуть», «Возвращать само» —
-// то, ради чего человек тянется к значку, без открытия окна. Открывает её нажатие владельца на значок; окно панели, как у любого
-// поповера, берёт ввод, но сама программа `activate` не зовёт (за этим следит scripts/lint.sh). Рисуется по `MenuSpec` — чистому
-// описанию, где проверены правила «что включено, что показывать» — и своими элементами: системные на AppKit листы состояний не рисуют.
+// Панель из строки меню (`MenuBarExtra` со стилем `.window`): состояние, малый стол, «Запомнить» и «Вернуть», «Возвращать само» и
+// яркость каждого экрана — то, ради чего человек тянется к значку, без открытия окна (как модуль «Дисплей» в Пункте управления).
+// Фон — системный (macOS 26 рисует панель сама), своего нет. Кнопки, переключатель и ползунки — системные.
+// Открывает её нажатие владельца на значок; окно панели, как у любого поповера, берёт ввод, но сама программа `activate` не зовёт
+// (за этим следит scripts/lint.sh). Что показывать — чистое описание `MenuSpec` (проверено тестами без экрана).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public struct MenuPopover: View {
-    /// Ширина панели: три кнопки-значка в углу и две равные кнопки помещаются без сжатия подписей.
-    public static let width: CGFloat = 344
+    /// Ширина панели: две равные кнопки и строки яркости помещаются без сжатия подписей.
+    public static let width: CGFloat = 340
 
     private let model: AppModel
     @Environment(\.openWindow) private var openWindow
@@ -25,15 +26,16 @@ public struct MenuPopover: View {
         VStack(alignment: .leading, spacing: 14) {
             header(spec)
             if let status = spec.status {
-                statusBlock(status, callToAction: spec.callToAction)
+                statusLine(status, callToAction: spec.callToAction)
             }
-            MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...116, padding: 3, compact: true)
+            MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...112, padding: 3, compact: true)
             VStack(spacing: 6) {
                 HeroButtons(model: model, expands: true, includesUndo: false)
                 if let undo = spec.command(.undo) { quietRow(undo) }
             }
-            Rectangle().fill(Palette.hairline).frame(height: 1)
+            hairline
             AutoRestoreSwitch(model: model, switchOnRight: true)
+            brightnessSection
             if let last = spec.lastAction { lastActionLine(last) }
             if let relaunch = spec.command(.relaunch) { relaunchRow(relaunch) }
         }
@@ -44,38 +46,53 @@ public struct MenuPopover: View {
 
     // MARK: Части
 
-    /// Имя и три значка: открыть окно, настройки, выйти.
+    /// Слово «pano» и три значка: открыть окно, настройки, выйти.
     private func header(_ spec: MenuSpec) -> some View {
-        HStack(spacing: 12) {
-            Wordmark()
+        HStack(spacing: 4) {
+            PanoWordmark(xHeight: 12)
+                .padding(.leading, 2)
             Spacer(minLength: 8)
-            IconPill([
-                pillItem(spec.command(.openWindow(nil)), id: "open"),
-                pillItem(spec.command(.openWindow(.settings)), id: "settings"),
-                pillItem(spec.command(.quit), id: "quit"),
-            ].compactMap { $0 })
+            iconButton(spec.command(.openWindow(nil)), id: "open")
+            iconButton(spec.command(.openWindow(.settings)), id: "settings")
+            iconButton(spec.command(.quit), id: "quit")
         }
     }
 
-    private func pillItem(_ command: MenuCommand?, id: String) -> IconPillItem? {
-        guard let command else { return nil }
-        return IconPillItem(id: id, symbol: command.symbol ?? "circle", label: command.title, shortcut: command.shortcut) {
-            perform(command.command)
+    @ViewBuilder
+    private func iconButton(_ command: MenuCommand?, id: String) -> some View {
+        if let command {
+            Button {
+                perform(command.command)
+            } label: {
+                Image(systemName: command.symbol ?? PanoIcon.window)
+                    .font(.system(size: 14, weight: .regular))
+            }
+            .buttonStyle(QuietIconButtonStyle(size: 30))
+            .disabled(!command.enabled)
+            .help(command.shortcut.map { "\(command.title) (⌘\(String($0).uppercased()))" } ?? command.title)
+            .accessibilityLabel(command.title)
+            .modifier(OptionalShortcut(key: command.shortcut))
+            .registerFrame("popover.\(id)")
         }
     }
 
-    private func statusBlock(
+    private func statusLine(
         _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?
     ) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: status.symbol, tone: status.tone.palette, size: 40)
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: status.symbol)
+                .font(.system(size: 15, weight: .regular))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(status.tone.palette)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
                 Text(status.title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 14, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = status.subtitle {
                     Text(subtitle)
-                        .font(Typo.caption)
+                        .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -84,6 +101,7 @@ public struct MenuPopover: View {
                 }
             }
         }
+        .accessibilityElement(children: .combine)
     }
 
     /// «Отменить последний возврат»: тихая строка под главными кнопками, пока есть что отменять.
@@ -91,31 +109,72 @@ public struct MenuPopover: View {
         Button {
             perform(command.command)
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: command.symbol ?? "circle")
-                    .font(.system(size: 12, weight: .medium))
-                    .frame(width: 16)
-                Text(model.activity == .undoing ? Activity.undoing.title : command.title)
-                    .font(Typo.row)
-                Spacer(minLength: 4)
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 4)
-            .frame(minHeight: 28)
-            .contentShape(Rectangle())
+            Label(model.activity == .undoing ? Activity.undoing.title : command.title, systemImage: command.symbol ?? PanoIcon.undo)
+                .labelStyle(.titleAndIcon)
+                .font(.system(size: 12))
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(QuietLinkButtonStyle())
         .disabled(!command.enabled || (model.activity != nil && model.activity != .undoing))
         .registerFrame("popover.undo")
+    }
+
+    /// Яркость подключённых экранов — по строке с системным ползунком: путь к яркости — два нажатия, без окна.
+    @ViewBuilder
+    private var brightnessSection: some View {
+        let monitors = ScreenCards.ordered(model.canvas.monitors).filter { $0.presence == .active }
+        if !monitors.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Яркость")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                ForEach(monitors) { monitor in
+                    brightnessRow(monitor)
+                }
+            }
+        }
+    }
+
+    private func brightnessRow(_ monitor: CanvasMonitor) -> some View {
+        let slot = monitor.slot
+        return HStack(spacing: 8) {
+            Text(monitor.isBuiltIn ? "Встроенный" : monitor.name)
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .frame(width: 78, alignment: .leading)
+            PanoSlider(
+                value: Binding(
+                    get: { Double(model.brightness(for: slot)) },
+                    set: { model.setBrightness(Int($0.rounded()), for: slot, persist: false) }
+                ),
+                in: Double(AppModel.minimumBrightness)...100,
+                step: Double(DimmingRules.step),
+                accessibilityLabel: "Яркость экрана \(monitor.name)",
+                valueText: { "\(Int($0.rounded())) процентов" },
+                onEditingChanged: { editing in
+                    if !editing { model.persistDimming() }
+                }
+            )
+            .controlSize(.small)
+            .registerFrame("popover.brightness.\(slot.rawValue)")
+            Text("\(model.brightness(for: slot)) %")
+                .font(Typo.number(11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 38, alignment: .trailing)
+        }
+    }
+
+    private var hairline: some View {
+        Rectangle().fill(Palette.hairline).frame(height: 1)
     }
 
     private func lastActionLine(_ last: (title: String, symbol: String, tone: StatusTone)) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: last.symbol)
-                .font(Typo.caption)
+                .font(.system(size: 11))
                 .foregroundStyle(last.tone.palette)
             Text(last.title)
-                .font(Typo.caption)
+                .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
@@ -128,17 +187,12 @@ public struct MenuPopover: View {
         Button {
             perform(command.command)
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: command.symbol ?? "arrow.clockwise.circle")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.blue)
-                Text(command.title)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Label(command.title, systemImage: command.symbol ?? PanoIcon.relaunch)
+                .labelStyle(.titleAndIcon)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(GlassButtonStyle(.regular))
+        .buttonStyle(.bordered)
         .disabled(!command.enabled || model.relaunching)
         .registerFrame("popover.relaunch")
     }
@@ -156,6 +210,18 @@ public struct MenuPopover: View {
         guard force || model.windowOpener == nil else { return }
         let open = openWindow
         model.windowOpener = { open(id: MainWindow.sceneID) }
+    }
+}
+
+private struct OptionalShortcut: ViewModifier {
+    let key: Character?
+
+    func body(content: Content) -> some View {
+        if let key {
+            content.keyboardShortcut(KeyEquivalent(key), modifiers: .command)
+        } else {
+            content
+        }
     }
 }
 

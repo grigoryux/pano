@@ -330,6 +330,16 @@ public struct DesksSnapshot: Sendable, Equatable {
             .filter { $0.slot == slot && ($0.desktopID == nil || $0.desktopID == desktopID) }
             .sorted { $0.order > $1.order }
     }
+
+    /// Окна открытых столов не на своих местах (оранжевая рамка на плитках) — их передвинет «Вернуть». Окна неоткрытых столов не
+    /// считаются: «Вернуть» до них не дотянется, пока стол не откроют.
+    public var misplacedOnOpenDesktops: Int {
+        windows.filter { window in
+            guard window.isMisplaced else { return false }
+            guard let desktopID = window.desktopID else { return true }
+            return screen(for: window.slot)?.current?.id == desktopID
+        }.count
+    }
 }
 
 /// Новое сохранённое положение окна, которое владелец выбрал перетаскиванием призрака.

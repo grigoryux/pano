@@ -1,4 +1,5 @@
 import Foundation
+import MonitorDesign
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Панель из строки меню — чистое описание, без единой строчки интерфейса. Живая панель (`MenuPopover`) и её макет на листах
@@ -269,26 +270,26 @@ public struct MenuSpec: Equatable, Sendable {
         if let last = context.lastAction {
             items.append(.lastAction(title: last.menuTitle(timeZone: timeZone), symbol: last.symbol, tone: last.tone))
         }
-        items.append(.command(command(.remember, "Запомнить", symbol: "bookmark.fill")))
-        items.append(.command(command(.restore, "Вернуть", symbol: "arrow.uturn.backward")))
+        items.append(.command(command(.remember, "Запомнить", symbol: PanoIcon.remember)))
+        items.append(.command(command(.restore, "Вернуть", symbol: PanoIcon.restore)))
         if available.undo {
-            items.append(.command(command(.undo, "Отменить последний возврат", symbol: "arrow.uturn.left")))
+            items.append(.command(command(.undo, "Отменить последний возврат", symbol: PanoIcon.undo)))
         }
         items.append(.autoRestore(isOn: context.autoRestore, enabled: available.autoRestore))
         if context.updateAvailable {
             let title = context.updateVersion.map { "Перезапустить — стоит версия \($0)" } ?? "Перезапустить — стоит новая версия"
-            items.append(.command(command(.relaunch, title, symbol: "arrow.clockwise.circle")))
+            items.append(.command(command(.relaunch, title, symbol: PanoIcon.relaunch)))
         }
-        items.append(.command(command(.openWindow(.settings), "Настройки", symbol: "gearshape")))
-        items.append(.command(command(.openWindow(nil), "Открыть окно", symbol: "macwindow", shortcut: "o")))
-        items.append(.command(command(.quit, "Выйти", symbol: "power", shortcut: "q")))
+        items.append(.command(command(.openWindow(.settings), "Настройки", symbol: PanoIcon.settings)))
+        items.append(.command(command(.openWindow(nil), "Открыть окно", symbol: PanoIcon.openWindow, shortcut: "o")))
+        items.append(.command(command(.quit, "Выйти", symbol: PanoIcon.quit, shortcut: "q")))
         return MenuSpec(items: items)
     }
 
     private static func callToActionSymbol(_ command: AppCommand) -> String {
         switch command {
-        case .openWindow(.permissions): "hand.raised"
-        case .openWindow(.journal): "list.bullet.rectangle"
+        case .openWindow(.permissions): PanoIcon.access
+        case .openWindow(.journal): PanoIcon.journal
         default: "arrow.right"
         }
     }

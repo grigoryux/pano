@@ -32,7 +32,7 @@ struct ProfilesPane: View {
     private var emptyState: some View {
         Card {
             VStack(spacing: 10) {
-                Image(systemName: "rectangle.stack.badge.plus")
+                Image(systemName: PanoIcon.profiles)
                     .font(.system(size: 26, weight: .regular))
                     .foregroundStyle(Palette.neutral)
                 Text("Профилей пока нет")
@@ -41,8 +41,8 @@ struct ProfilesPane: View {
                     .font(Typo.row.weight(.regular))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("К столу") { model.selectedPane = .now }
-                    .buttonStyle(GlassButtonStyle(.prominent))
+                Button("К столу") { model.closeInspector() }
+                    .buttonStyle(.borderedProminent)
                     .registerFrame("profiles.goNow")
             }
             .frame(maxWidth: .infinity)
@@ -57,11 +57,16 @@ private struct ProfileRowView: View {
     @Environment(\.timeZone) private var timeZone
 
     var body: some View {
-        // Ящик узкий (430 pt): сведения о наборе — сверху на всю ширину, кнопки удаления — отдельной строкой снизу у правого края. Рядом они
+        // Боковая панель узкая (430 pt): сведения о наборе — сверху на всю ширину, кнопки удаления — отдельной строкой снизу у правого края. Рядом они
         // сжимали бы друг друга: «Удалить» превращалась в столбик букв, а «Отмена» уезжала с места корзины.
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                IconBadge(symbol: "display.2", tone: row.isCurrent ? Palette.green : Palette.neutral, size: 34)
+                Image(systemName: PanoIcon.profiles)
+                    .font(.system(size: 18, weight: .regular))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(row.isCurrent ? AnyShapeStyle(Palette.green) : AnyShapeStyle(.secondary))
+                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 8) {
                         Text(row.title)
@@ -105,15 +110,19 @@ private struct ProfileRowView: View {
                     .font(Typo.caption.weight(.semibold))
                     .foregroundStyle(Palette.red)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 Spacer(minLength: 8)
-                Button("Удалить") { model.confirmDeletionTapped() }
-                    .buttonStyle(GlassButtonStyle(.destructive))
+                Button("Удалить", role: .destructive) { model.confirmDeletionTapped() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.red)
+                    .fixedSize()
                     .disabled(!model.canConfirmDeletion)
                     .registerFrame("profile.confirm")
                 Button { model.cancelDeletion() } label: {
                     Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
                 }
-                .buttonStyle(GlassButtonStyle(.regular))
+                .buttonStyle(.bordered)
+                .fixedSize()
                 .registerFrame("profile.cancel")
             } else {
                 Spacer(minLength: 0)
@@ -122,8 +131,10 @@ private struct ProfileRowView: View {
                 } label: {
                     Label("Удалить", systemImage: "trash")
                         .labelStyle(.titleAndIcon)
+                        .frame(minWidth: QuestionButtons.cancelLabelMinWidth)
                 }
-                .buttonStyle(GlassButtonStyle(.quiet))
+                .buttonStyle(.bordered)
+                .fixedSize()
                 .disabled(model.activity != nil || !model.availability.deleteProfile)
                 .registerFrame("profile.delete.\(row.id)")
             }

@@ -32,6 +32,9 @@ public final class AppModel {
     @ObservationIgnored public var activateApp: @MainActor () -> Void = {}
     /// Открыть единственное окно (сцена `Window`); ставит вид, у которого есть `openWindow`.
     @ObservationIgnored public var windowOpener: (@MainActor () -> Void)?
+    /// Подменённая открывалка окна (тесты панели из строки меню): панель ставит свою открывалку в момент нажатия, и без подмены
+    /// тест не узнал бы, дошло ли нажатие «Открыть окно».
+    @ObservationIgnored public var windowOpenerOverride: (@MainActor () -> Void)?
     /// Перезапуск: помощник открывает новую копию после нашего выхода. `false` — не получилось, программа остаётся.
     @ObservationIgnored public var relauncher: (@MainActor () -> Bool)?
     /// Выйти из программы.
@@ -86,8 +89,16 @@ public final class AppModel {
     public internal(set) var isWindowVisible = false
 
     public var selectedPane: Pane = .now {
-        didSet { if oldValue != selectedPane { paneChanged() } }
+        didSet {
+            if selectedPane != .now { inspectorPane = selectedPane }
+            if oldValue != selectedPane { paneChanged() }
+        }
     }
+    /// Что показывает правая панель: последняя открытая (при закрытии панель доигрывает её, а не мигает главной страницей).
+    public internal(set) var inspectorPane: Pane = .settings
+    /// Какой стол показывает плитка экрана, если владелец выбрал не открытый (точкой под плиткой или строкой карточки). Нет записи —
+    /// плитка показывает открытый стол. Сбрасывается, когда выбранный стол стал открытым или пропал, и когда окно закрыли.
+    public internal(set) var viewedDesktops: [SlotID: String] = [:]
 
     /// В настройках раскрыт блок «Для тонкой настройки» (отдельные действия, проверка записи, паузы). Свёрнутый блок вопросов не держит:
     /// «Начать?» из проверки записи не должна дожидаться за закрытой дверью.
@@ -117,6 +128,8 @@ public final class AppModel {
     @ObservationIgnored var bannerCounter = 0
     /// Затемнение менялось, пока тянули ползунок, и ещё не записано в файл настроек.
     @ObservationIgnored var dimmingNeedsSave = false
+    /// «Стекло окна» менялось, пока тянули ползунок, и ещё не записано.
+    @ObservationIgnored var windowGlassNeedsSave = false
     @ObservationIgnored var permissionWatchGeneration = 0
 
     public init(
@@ -152,7 +165,8 @@ public final class AppModel {
     }
 
     public var presentation: StatusPresentation {
-        StatusPresenter.present(status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore)
+        StatusPresenter.present(
+            status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore, misplacedWindows: canvas.desks.misplacedOnOpenDesktops)
     }
 
     public var actionContext: ActionContext {
@@ -317,6 +331,7 @@ public final class AppModel {
         let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList)
         if fresh != canvas { canvas = fresh }
         dropStalePreview()
+        dropStaleViewedDesktops()
         applyDimming()
     }
 
@@ -364,6 +379,7 @@ public final class AppModel {
     /// Окно появилось на экране: «сейчас» обновляется, данные перечитываются, опросы включаются.
     public func windowAppeared() {
         isWindowVisible = true
+        background { await $0.windows.setDesksWatched(true) }
         // «Сейчас» обновляется событиями слоёв и секундным тиком лишь пока идёт ожидание; в тихий день оно могло отстать на часы,
         // и «Раскладка сохранена сегодня в 15:30» на панели «Профили» после полуночи стала бы неправдой.
         refreshClock()
@@ -386,6 +402,12 @@ public final class AppModel {
         isWindowVisible = false
         // Окно закрыто — вопросы «Начать?» и «Удалить?» остаются без хозяина: при следующем открытии их не должно быть.
         dropQuestions()
+        // Выбранный на плитке неоткрытый стол — тоже: открыв окно снова, владелец видит то, что на экранах сейчас.
+        viewedDesktops = [:]
+        // Ползунок могли бросить, не отпустив (клавиатура, озвучка): недописанное пишется сейчас.
+        persistDimming()
+        persistWindowGlass()
+        if started { Task { [windows] in await windows.setDesksWatched(false) } }
         updatePolling()
     }
 

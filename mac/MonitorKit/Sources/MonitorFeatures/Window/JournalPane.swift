@@ -109,7 +109,7 @@ struct JournalPane: View {
     private var emptyState: some View {
         Card {
             VStack(spacing: 8) {
-                Image(systemName: "list.bullet.rectangle")
+                Image(systemName: PanoIcon.journal)
                     .font(.system(size: 26, weight: .regular))
                     .foregroundStyle(Palette.neutral)
                 Text("Журнал пока пуст")
