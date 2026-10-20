@@ -187,7 +187,7 @@ extension AppModel {
 
     /// «Удалить» у строки профиля: ждёт подтверждения владельца (в строке появляются «Удалить» и «Отмена»).
     public func requestDeletion(of id: String) {
-        guard profiles.contains(where: { $0.id == id }) else { return }
+        guard profiles.contains(where: { $0.id == id }), availability.deleteProfile else { return }
         pendingDeletion = id
     }
 

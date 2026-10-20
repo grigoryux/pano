@@ -216,7 +216,7 @@ struct SettingsPane: View {
     /// Почему проверку сейчас не начать (нет — можно).
     private var writeCheckHint: String? {
         guard !model.availability.writeCheck, model.activity != .checkingWrite else { return nil }
-        if model.status.isBusy { return "Подождите: экраны ещё меняются." }
+        if model.actionContext.displayBusy { return "Подождите: экраны ещё меняются." }
         if !model.actionContext.hasLayoutProfile { return "Сначала сохраните раскладку на панели «Сейчас»: из неё берутся места экранов." }
         if !model.actionContext.setIsComplete { return "Набор неполный — подождите, пока подключатся все экраны." }
         return "Сейчас проверку не начать: слой экранов не работает."

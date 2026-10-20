@@ -135,7 +135,10 @@ public final class AppModel {
             canUndo: windowState.canUndo,
             setIsComplete: displayState.setIsComplete,
             updateAvailable: installedUpdate != nil,
-            updateVersion: installedUpdate?.version
+            updateVersion: installedUpdate?.version,
+            // Занятость — из состояний самих слоёв, а не из общего состояния: там отказы выше работы и прячут чужую занятость.
+            displayBusy: displayState.status.isBusy,
+            windowsBusy: windowState.status.isBusy
         )
     }
 

@@ -115,7 +115,7 @@ private struct ProfileRowView: View {
                     .labelStyle(.titleAndIcon)
             }
             .buttonStyle(GlassButtonStyle(.quiet))
-            .disabled(model.activity != nil)
+            .disabled(model.activity != nil || !model.availability.deleteProfile)
             .registerFrame("profile.delete.\(row.id)")
         }
     }

@@ -83,6 +83,9 @@ extension RestoreStatus {
     ///
     /// Работа стоит выше «нужен доступ»: сбор набора и запись раскладки не требуют Accessibility и быстро
     /// проходят — владельцу важнее видеть, что происходит, а запрос права от этого не исчезает.
+    ///
+    /// ⚠️ «Занято» из свёрнутого состояния выводить нельзя: отказы стоят выше работы, и отказ одного слоя спрятал бы, что другой
+    /// слой в движении. Занятость каждого слоя кнопки берут из его собственного состояния (`ActionContext.displayBusy`/`windowsBusy`).
     public static func derive(_ input: RestoreInputs) -> RestoreStatus {
         switch input.display {
         case .storeCorrupt: return .failed(.storeCorrupt)
@@ -125,7 +128,8 @@ extension RestoreStatus {
         return input.autoRestore ? .idle : .paused
     }
 
-    /// Идёт ли работа, во время которой сохранять и применять нельзя.
+    /// Идёт ли работа, которую показывает общее состояние. Для кнопок не годится: отказы выше работы, и отказ одного слоя прячет
+    /// занятость другого — кнопки берут занятость слоёв отдельно (`ActionContext.displayBusy`, `windowsBusy`).
     public var isBusy: Bool {
         switch self {
         case .settling, .assembling, .restoring: true
