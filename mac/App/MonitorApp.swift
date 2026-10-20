@@ -1,29 +1,40 @@
 import AppKit
+import MonitorFeatures
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Monitor — программа в строке меню, которая возвращает расстановку экранов и окон. Оболочка нарочно тонкая:
-// только сцены и меню. Всё остальное — в пакете MonitorKit (там же тесты и снимки).
+// только сцены. Всё остальное — в пакете MonitorKit (там же тесты и листы состояний).
 //
-// ⛔ Программа никогда не выхватывает фокус: никаких NSApp.activate и поднятия окон поверх чужих, кроме
-// обработчика клика самого владельца (`OwnerAction`, этап M4; за этим следит scripts/lint.sh).
-// За этим Mac работает человек.
+//   • Меню — обычное системное (`MenuBarExtra` со стилем `.menu`), не окно-поповер: оно не берёт фокус.
+//   • Окно одно (сцена `Window`) и не открывается само: ни при запуске (`.suppressed`), ни при восстановлении
+//     сеанса (`.disabled`). Открывает его только владелец — пунктом меню или повторным запуском программы.
+//   • Сцены `Settings` нет: настройки — одна из панелей окна.
+//
+// ⛔ Программа никогда не выхватывает фокус сама. Единственное место, где она выходит на передний план, —
+// `OwnerAction.bringForward()` (MonitorFeatures); зовётся из нажатий владельца и из повторного запуска, за этим следит
+// scripts/lint.sh. За этим Mac работает человек.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct MonitorApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model = LiveFactory.model()
 
     var body: some Scene {
-        // Системное меню (не окно-поповер): открывается без активации программы и не забирает фокус.
         MenuBarExtra {
-            Text("Каркас (этап M0)")
-            Divider()
-            Button("Выйти") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q")
+            MenuBarMenu(model: model)
         } label: {
-            Image(systemName: "display.2")
+            MenuBarLabel(model: model)
         }
         .menuBarExtraStyle(.menu)
+
+        Window(LiveFactory.displayName, id: MainWindow.sceneID) {
+            MainWindow(model: model)
+        }
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .defaultSize(width: 920, height: 660)
+        .windowResizability(.contentMinSize)
     }
 }
 
@@ -31,4 +42,12 @@ struct MonitorApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Программа живёт в строке меню: закрытие последнего окна её не завершает.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Повторный запуск уже работающей программы (двойной щелчок по ней в Finder, `open`, Spotlight): значок в строке
+    /// меню может спрятаться за вырез экрана, и это единственный способ достучаться до окна. Это просьба владельца,
+    /// поэтому окно открывается и выходит вперёд — через ту же команду, что и пункт меню «Открыть окно».
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        LiveFactory.model().perform(.openWindow(nil))
+        return true
+    }
 }
