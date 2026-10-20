@@ -79,12 +79,12 @@ final class HiddenWindow {
         }
     }
 
-    /// Ждёт, пока вид запишет рамку элемента (после раскладки).
-    func frame(_ id: String, timeout: Int = 3000) async -> CGRect? {
-        var waited = 0
-        while frames.frame(id) == nil, waited < timeout {
+    /// Ждёт, пока вид запишет рамку элемента (после раскладки). Срок — шагами, а не часами (см. `eventually`).
+    func frame(_ id: String, steps: Int = 150) async -> CGRect? {
+        var done = 0
+        while frames.frame(id) == nil, done < steps {
             await settle(40)
-            waited += 40
+            done += 1
         }
         return frames.frame(id)
     }

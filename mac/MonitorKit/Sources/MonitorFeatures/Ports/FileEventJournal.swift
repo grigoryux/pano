@@ -15,16 +15,18 @@ public struct FileEventJournal: EventJournal {
 
     public func recent(limit: Int) async -> [LogEvent] {
         guard limit > 0 else { return [] }
-        var events = Self.read(url, tailBytes: tailBytes)
+        var events = Self.read(url, tailBytes: tailBytes, keepLast: limit)
         if events.count < limit {
             let previous = url.deletingLastPathComponent().appendingPathComponent(url.lastPathComponent + ".1")
-            events = Self.read(previous, tailBytes: tailBytes) + events
+            events = Self.read(previous, tailBytes: tailBytes, keepLast: limit - events.count) + events
         }
         return Array(events.suffix(limit))
     }
 
     /// События из хвоста одного файла; первая строка среза, если срез начался не с начала файла, обрезана — её пропускаем.
-    static func read(_ url: URL, tailBytes: Int) -> [LogEvent] {
+    /// Разбираются только последние `keepLast` строк (с запасом на битые): панель журнала перечитывает хвост раз в две
+    /// секунды, и разбирать весь полумегабайтный срез каждый раз незачем.
+    static func read(_ url: URL, tailBytes: Int, keepLast: Int) -> [LogEvent] {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd() else { return [] }
@@ -33,6 +35,6 @@ public struct FileEventJournal: EventJournal {
         var lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
         if start > 0, !lines.isEmpty { lines.removeFirst() }
         let decoder = JSONLEventLog.decoder()
-        return lines.compactMap { try? decoder.decode(LogEvent.self, from: Data($0)) }
+        return lines.suffix(keepLast + 4).compactMap { try? decoder.decode(LogEvent.self, from: Data($0)) }
     }
 }

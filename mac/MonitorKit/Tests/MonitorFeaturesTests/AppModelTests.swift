@@ -130,6 +130,33 @@ struct AppModelTests {
         rig.model.stop()
     }
 
+    @Test("Фоновый опрос права строку не мигает («Проверяю…» только когда владелец сам нажал «Проверить»): кнопки не пропадают")
+    func backgroundProbeKeepsButtons() async {
+        let rig = ModelRig(permission: .notGranted)
+        await rig.start()
+        let gate = Gate()
+        rig.permissions.probeGate = gate
+
+        // Фоновый опрос после открытия настроек: проба идёт (ворота закрыты), а строка прежняя, с кнопками.
+        rig.model.perform(.openAccessibilitySettings)
+        await rig.waitForSleepers()
+        let started = rig.permissions.probeStartCount
+        await rig.time.advance(2)
+        #expect(await eventually { rig.permissions.probeStartCount > started }, "фоновая проба началась и ждёт ворота")
+        #expect(!rig.model.isProbingPermission, "фоновая проба строку не трогает")
+        #expect(rig.model.checklist.first?.actions == [.request, .openSettings], "кнопки на месте")
+
+        // Владелец нажал «Проверить»: на время пробы — «Проверяю…».
+        rig.model.perform(.recheckPermission)
+        #expect(await eventually { rig.model.isProbingPermission })
+        #expect(rig.model.checklist.first?.mark == .checking && rig.model.checklist.first?.actions.isEmpty == true)
+        await gate.open()
+        await rig.model.waitForActions()
+        #expect(!rig.model.isProbingPermission)
+        #expect(rig.model.checklist.first?.mark == .missing)
+        rig.model.stop()
+    }
+
     @Test("Чек-лист следует за правом: все четыре состояния дают свой текст и свои кнопки")
     func checklistFollowsPermission() async {
         let rig = ModelRig(permission: .unknown)
@@ -503,6 +530,7 @@ struct AppModelTests {
         #expect(rig.journal.readCount > opened)
 
         rig.model.selectedPane = .now
+        try? await Task.sleep(for: .milliseconds(150))  // чтение, начатое до ухода с панели, успевает закончиться
         let left = rig.journal.readCount
         await rig.time.advance(10)
         #expect(rig.journal.readCount == left, "ушли с панели — опрос остановился")

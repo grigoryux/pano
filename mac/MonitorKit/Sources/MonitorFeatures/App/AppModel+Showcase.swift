@@ -22,6 +22,7 @@ extension AppModel {
         package var login = LoginItemState(enabled: true)
         package var settings = AppSettingsValues(autoRestore: true)
         package var installedUpdate: InstalledUpdate?
+        package var versionText: String? = "0.1.0 (12)"
         package var now = MonitorFixtures.referenceNow
         package var timeZone = MonitorFixtures.timeZone
         package var activity: Activity?
@@ -92,6 +93,7 @@ extension AppModel {
         login = values.login
         settings = values.settings
         installedUpdate = values.installedUpdate
+        versionText = values.versionText
         now = values.now
         activity = values.activity
         banner = values.banner

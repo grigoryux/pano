@@ -33,7 +33,8 @@ struct MonitorApp: App {
         }
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
-        .defaultSize(width: 920, height: 660)
+        // Высота подобрана так, чтобы «Сейчас» — состояние, холст и кнопки действий — помещалось без прокрутки.
+        .defaultSize(width: 940, height: 790)
         .windowResizability(.contentMinSize)
     }
 }

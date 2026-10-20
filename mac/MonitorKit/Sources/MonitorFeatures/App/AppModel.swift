@@ -360,12 +360,14 @@ public final class AppModel {
 
     // MARK: Право
 
-    /// Тихая проверка права: ничего не показывает и системный запрос не вызывает.
-    public func recheckPermission() async {
-        isProbingPermission = true
+    /// Тихая проверка права: ничего не показывает и системный запрос не вызывает. `showsProgress` — владелец сам нажал
+    /// «Проверить»: на время пробы строка чек-листа говорит «Проверяю…». Фоновые опросы строку не трогают: иначе кнопки в
+    /// ней пропадали бы на время каждой пробы раз в две секунды, как раз когда владелец тянется нажать «Выдать доступ…».
+    public func recheckPermission(showsProgress: Bool = false) async {
+        if showsProgress { isProbingPermission = true }
         let state = await permissions.probe()
-        isProbingPermission = false
-        guard !Task.isCancelled else { return }
+        if showsProgress { isProbingPermission = false }
+        guard !Task.isCancelled, state != permission else { return }
         permission = state
         stateChanged()
     }

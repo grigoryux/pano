@@ -43,7 +43,7 @@ extension AppModel {
         case .undo:
             await exclusive(.undoing, if: availability.undo) { await self.undo() }
         case .recheckPermission:
-            await recheckPermission()
+            await recheckPermission(showsProgress: true)
         case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore:
             perform(command)
         }

@@ -41,12 +41,13 @@ final class ManualTime: @unchecked Sendable {
     }
 }
 
-/// Ждёт условия до пяти секунд настоящего времени (задачи модели идут на главном потоке).
+/// Ждёт условия. Срок считается ШАГАМИ по 5 мс, а не часами: наборы тестов на главном потоке делят его, и одно долгое
+/// рисование (первый `ImageRenderer`, запуск AppKit — до 6 секунд под нагрузкой) останавливает все соседние ожидания разом.
+/// Ожидание по часам в такой момент «просрочивалось» бы, не успев даже проверить условие; шаги стоят, пока стоит главный
+/// поток. Условие выполнилось — возвращаемся сразу, так что щедрый предел ничего не стоит.
 @MainActor
-func eventually(timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
-    let clock = ContinuousClock()
-    let deadline = clock.now.advanced(by: timeout)
-    while clock.now < deadline {
+func eventually(steps: Int = 4_000, _ condition: () -> Bool) async -> Bool {
+    for _ in 0..<steps {
         if condition() { return true }
         try? await Task.sleep(for: .milliseconds(5))
     }

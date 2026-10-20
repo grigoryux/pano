@@ -304,9 +304,11 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
 public final class FakePermissionChecker: PermissionChecking, @unchecked Sendable {
     private struct Storage {
         var state: PermissionState
+        var probeStarts = 0
         var probes = 0
         var requests = 0
         var settingsOpened = 0
+        var probeGate: Gate?
     }
 
     private let storage: Mutex<Storage>
@@ -321,6 +323,14 @@ public final class FakePermissionChecker: PermissionChecking, @unchecked Sendabl
         set { storage.withLock { $0.state = newValue } }
     }
 
+    /// Проба ждёт, пока ворота не откроют (видно «идёт проба»).
+    public var probeGate: Gate? {
+        get { storage.withLock { $0.probeGate } }
+        set { storage.withLock { $0.probeGate = newValue } }
+    }
+
+    /// Сколько проб начато (в том числе ещё не закончившихся: ждущих ворота).
+    public var probeStartCount: Int { storage.withLock { $0.probeStarts } }
     /// Сколько раз проверяли (проба тихая).
     public var probeCount: Int { storage.withLock { $0.probes } }
     /// Сколько раз показывали системный запрос — только по нажатию владельца.
@@ -328,7 +338,12 @@ public final class FakePermissionChecker: PermissionChecking, @unchecked Sendabl
     public var settingsOpenCount: Int { storage.withLock { $0.settingsOpened } }
 
     public func probe() async -> PermissionState {
-        storage.withLock {
+        let gate = storage.withLock { storage -> Gate? in
+            storage.probeStarts += 1
+            return storage.probeGate
+        }
+        if let gate { await gate.wait() }
+        return storage.withLock {
             $0.probes += 1
             return $0.state
         }

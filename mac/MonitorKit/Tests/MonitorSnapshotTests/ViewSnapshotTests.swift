@@ -109,8 +109,9 @@ struct ViewSnapshotTests {
     // MARK: Состояния
 
     @Test("Каждое состояние рисует окно в PNG в обеих темах: непустая картинка, светлая и тёмная различаются, знака нет")
-    func everyStatusRenders() throws {
+    func everyStatusRenders() async throws {
         for (name, status) in MonitorFixtures.allStatuses() {
+            await Task.yield()  // главный поток делят соседние наборы тестов: между тяжёлыми рисованиями отдаём очередь
             let model = AppModel.showcase { $0.setStatus(status) }
             #expect(model.status == status, "\(name): входы выставлены так, что состояние вывелось ровно таким")
             let light = try #require(render(MainWindow(model: model).frame(width: 960, height: 760), width: 960, scheme: .light, height: 760), "\(name): светлая")
@@ -124,8 +125,9 @@ struct ViewSnapshotTests {
     }
 
     @Test("Макет меню рисуется для каждого состояния, а значок в строке меню — на светлой и тёмной строке")
-    func menuMocksRender() throws {
+    func menuMocksRender() async throws {
         for (name, status) in MonitorFixtures.allStatuses() {
+            await Task.yield()
             let presentation = StatusPresenter.present(status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone)
             let spec = MenuSpec.make(status: status, presentation: presentation, context: ActionContext())
             let menu = try #require(render(MenuMock(spec: spec), width: 340, scheme: .light), "\(name): меню")
@@ -140,8 +142,9 @@ struct ViewSnapshotTests {
     // MARK: Панели
 
     @Test("Каждая панель окна рисуется в обеих темах без «запрещающего знака»")
-    func everyPaneRenders() throws {
+    func everyPaneRenders() async throws {
         for pane in Pane.allCases {
+            await Task.yield()
             let model = AppModel.showcase {
                 $0.pane = pane
                 $0.journal = MonitorFixtures.journalEvents()
@@ -156,9 +159,10 @@ struct ViewSnapshotTests {
     }
 
     @Test("Четыре состояния чек-листа прав рисуются по-разному")
-    func checklistStatesDiffer() throws {
+    func checklistStatesDiffer() async throws {
         var images: [Pixels] = []
         for state in PermissionState.allCases {
+            await Task.yield()
             let model = AppModel.showcase { $0.permission = state }
             let output = try #require(render(PaneView(pane: .permissions, model: model), width: 640, scheme: .light, height: 520))
             images.append(try #require(Pixels(output.image)))
@@ -173,7 +177,7 @@ struct ViewSnapshotTests {
     // MARK: Холст
 
     @Test("Холст: отсутствующий экран пунктиром, опаздывающая панель оранжевая, призраки окон синие — пиксели отличаются от полного набора")
-    func canvasStatesDiffer() throws {
+    func canvasStatesDiffer() async throws {
         let now = MonitorFixtures.referenceNow
         func canvas(_ model: MonitorsCanvasModel) throws -> Pixels {
             let output = try #require(render(CanvasCard(canvas: model, now: now).frame(width: 640), width: 640, scheme: .light))
@@ -249,8 +253,9 @@ struct MenuBarGlyphTests {
     }
 
     @Test("Значки всех состояний рисуются непустыми; одинаковые значки берутся из кэша")
-    func everyGlyphRenders() throws {
+    func everyGlyphRenders() async throws {
         for (name, status) in MonitorFixtures.allStatuses() {
+            await Task.yield()
             let glyph = StatusPresenter.present(status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone).glyph
             let image = MenuBarGlyphRenderer.image(for: glyph)
             let rep = try #require(image.representations.first as? NSBitmapImageRep, "\(name)")

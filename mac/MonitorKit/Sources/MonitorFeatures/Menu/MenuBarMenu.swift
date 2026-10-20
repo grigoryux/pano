@@ -19,6 +19,14 @@ public struct MenuBarMenu: View {
         ForEach(model.menuSpec.items) { item in
             row(item)
         }
+        .onAppear { registerOpener() }
+    }
+
+    /// Открывалка окна нужна и повторному запуску программы; ставим её, как только у вида есть `openWindow`.
+    private func registerOpener() {
+        guard model.windowOpener == nil else { return }
+        let open = openWindow
+        model.windowOpener = { open(id: MainWindow.sceneID) }
     }
 
     @ViewBuilder
@@ -74,16 +82,18 @@ public struct MenuBarLabel: View {
         self.model = model
     }
 
+    /// Раннее знакомство с `openWindow`: нужно повторному запуску программы, пока владелец ещё не открывал меню.
+    private func registerOpener() {
+        guard model.windowOpener == nil else { return }
+        let open = openWindow
+        model.windowOpener = { open(id: MainWindow.sceneID) }
+    }
+
     public var body: some View {
         let presentation = model.presentation
         Image(nsImage: MenuBarGlyphRenderer.image(for: presentation.glyph))
             .accessibilityLabel(presentation.help)
-            .task {
-                // Раннее знакомство с `openWindow`: нужно повторному запуску программы, пока владелец ещё не открывал меню.
-                if model.windowOpener == nil {
-                    let open = openWindow
-                    model.windowOpener = { open(id: MainWindow.sceneID) }
-                }
-            }
+            .task { registerOpener() }
+            .onAppear { registerOpener() }
     }
 }
