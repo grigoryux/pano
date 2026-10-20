@@ -88,6 +88,18 @@ func windowSheets() -> [Sheet] {
             )
         },
 
+        windowSheet(name: "window-now-preview-session", title: "Окно · «Сейчас» · «Что изменится» · запись только на сеанс", subtitle: "К экранам подключён лишний (телевизор): «Применить сейчас» запишет раскладку только до выхода из системы — об этом сказано до нажатия") { values in
+            values.canvas = MonitorsCanvasModel(
+                monitors: MonitorFixtures.monitors() + [
+                    CanvasMonitor(slot: SlotID("телевизор"), name: "LG TV", bounds: CGRect(x: 4616, y: 0, width: 1920, height: 1080), presence: .active),
+                ])
+            values.preview = ChangePreview(
+                layout: LayoutDiff(changes: MonitorFixtures.swappedDiff.changes, persistence: .session),
+                windows: nil,
+                createdAt: MonitorFixtures.referenceNow
+            )
+        },
+
         windowSheet(name: "window-now-preview-missed", title: "Окно · «Сейчас» · «Что изменится» · сдвигать нечего, но окна не нашлись", subtitle: "Три окна не нашлись (приложение закрыто, другой стол): вместо «Окна уже на местах» — заголовок «Сдвигать нечего, но 3 окна не нашла» и причины ниже") { values in
             values.preview = ChangePreview(
                 layout: LayoutDiff(changes: []),

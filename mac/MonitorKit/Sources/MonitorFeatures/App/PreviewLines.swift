@@ -17,6 +17,21 @@ struct PreviewLine: Equatable, Identifiable {
 }
 
 enum PreviewPresenter {
+    /// Строка карточки о том, как «Применить сейчас» запишет раскладку: насовсем или только до выхода из системы. Постоянная запись
+    /// меняет настройки macOS, поэтому владелец узнаёт об этом ДО нажатия, а не из журнала после.
+    static func persistenceLine(_ persistence: LayoutDiff.Persistence) -> PreviewLine {
+        switch persistence {
+        case .permanent:
+            PreviewLine(
+                id: 0, text: "«Применить сейчас» запишет раскладку насовсем: macOS запомнит её для этого набора экранов",
+                tone: .neutral, symbol: "internaldrive")
+        case .session:
+            PreviewLine(
+                id: 0, text: "«Применить сейчас» запишет раскладку только до выхода из системы: набор не совсем точный (не хватает экрана, есть лишний или экраны опознаны неоднозначно)",
+                tone: .neutral, symbol: "clock")
+        }
+    }
+
     static func windowLines(_ report: WindowRestoreReport) -> [PreviewLine] {
         var texts: [(String, StatusTone, String)] = []
         if let refusal = report.refusal {

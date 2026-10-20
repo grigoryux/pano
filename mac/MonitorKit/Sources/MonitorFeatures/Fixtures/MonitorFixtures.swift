@@ -197,6 +197,6 @@ public enum MonitorFixtures {
         LayoutDiff(changes: [
             .init(slot: left, name: "TriFold-L", kind: .move(from: CGPoint(x: 8, y: -1280), to: CGPoint(x: -2048, y: -1280))),
             .init(slot: middle, name: "TriFold-M", kind: .move(from: CGPoint(x: -2040, y: -1280), to: CGPoint(x: 0, y: -1280))),
-        ])
+        ], persistence: .permanent)
     }
 }

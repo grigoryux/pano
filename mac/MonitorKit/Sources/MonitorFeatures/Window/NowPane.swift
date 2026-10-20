@@ -279,6 +279,10 @@ private struct PreviewCard: View {
                                 ForEach(layout.changes) { change in
                                     line(change.text, symbol: symbol(for: change), tone: change.kind == .missing ? Palette.neutral : Palette.blue)
                                 }
+                                if let persistence = layout.persistence {
+                                    let row = PreviewPresenter.persistenceLine(persistence)
+                                    line(row.text, symbol: row.symbol, tone: row.tone.palette)
+                                }
                             }
                         }
                     }

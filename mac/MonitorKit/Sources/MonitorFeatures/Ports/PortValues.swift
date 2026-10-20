@@ -247,10 +247,22 @@ public struct LayoutDiff: Sendable, Equatable {
         }
     }
 
-    public var changes: [Change]
+    /// Как раскладка запишется в систему, когда владелец нажмёт «Применить сейчас».
+    public enum Persistence: Sendable, Equatable {
+        /// Насовсем: macOS запомнит эту раскладку для этого набора экранов (то же, что перетащить экраны в «Системных настройках»).
+        case permanent
+        /// Только до выхода из системы: не хватает экрана, есть лишний (телевизор), экраны опознаны неоднозначно или режим подобран приближённо —
+        /// постоянную запись слой не берёт на себя.
+        case session
+    }
 
-    public init(changes: [Change]) {
+    public var changes: [Change]
+    /// `nil` — неизвестно (например, нужна смена режима экрана: способ выберет слой при записи).
+    public var persistence: Persistence?
+
+    public init(changes: [Change], persistence: Persistence? = nil) {
         self.changes = changes
+        self.persistence = persistence
     }
 
     public var isEmpty: Bool { changes.isEmpty }

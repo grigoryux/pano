@@ -188,6 +188,25 @@ struct DisplayMappingTests {
         #expect(change.kind == .resize(from: CGSize(width: 1600, height: 1000), to: CGSize(width: 2048, height: 1280)))
     }
 
+    @Test("Способ записи в разнице: полный набор — насовсем; не хватает экрана — только на сеанс; нужна смена режима — не называем")
+    func diffPersistence() async throws {
+        let swapped = try #require(DisplayMapping.diff(snapshot: Screens.snapshot(Screens.swapped()), document: try await document()))
+        #expect(swapped.persistence == .permanent, "все экраны на месте и опознаны однозначно")
+
+        let partial = try #require(DisplayMapping.diff(
+            snapshot: Screens.snapshot([Screens.builtin(), Screens.left(), Screens.middle()]), document: try await document()))
+        #expect(partial.persistence == .session, "правой нет: постоянную запись слой не берёт")
+
+        var left = Screens.left()
+        left.mode = Screens.panelMode(1600, 1000)
+        let resize = try #require(DisplayMapping.diff(
+            snapshot: Screens.snapshot([Screens.builtin(), left, Screens.middle(), Screens.right()]), document: try await document()))
+        #expect(resize.persistence == nil, "нужна смена режима: чистая функция режимов не знает, способ выберет слой")
+
+        let correct = try #require(DisplayMapping.diff(snapshot: Screens.snapshot(Screens.good()), document: try await document()))
+        #expect(correct.isEmpty && correct.persistence == .permanent, "менять нечего: способ записи есть, но строка не показывается (карточка прячет её вместе с правками)")
+    }
+
     @Test("Всё на местах — разница пуста; раскладки нет — «сравнивать не с чем»")
     func diffEmptyAndNothing() async throws {
         let snapshot = Screens.snapshot(Screens.good())

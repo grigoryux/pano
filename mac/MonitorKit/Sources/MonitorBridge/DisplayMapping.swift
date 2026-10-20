@@ -147,7 +147,19 @@ enum DisplayMapping {
             guard let layout = profile.layouts.first(where: { $0.slot == slot }) else { continue }
             changes.append(.init(slot: slot, name: label(for: layout), kind: .missing))
         }
-        return LayoutDiff(changes: changes)
+        return LayoutDiff(changes: changes, persistence: persistence(snapshot: snapshot, profile: profile, document: document))
+    }
+
+    /// Как запишется раскладка — по плану применения (тот же планировщик, что исполнит запись): насовсем только для полного набора с
+    /// однозначным опознанием и без лишних экранов, которые пришлось бы припарковать. Когда для плана нужны режимы экранов (их у чистой
+    /// функции нет), способ не называем: его выберет слой при записи.
+    static func persistence(snapshot: DisplaySnapshot, profile: DisplayProfile, document: LayoutDocument) -> LayoutDiff.Persistence? {
+        switch ApplyPlanner.plan(
+            snapshot: snapshot, profile: profile, assignments: document.assignments, overrides: document.overrides, allowPartial: true
+        ) {
+        case .success(let plan): plan.option == .permanently && plan.isComplete ? .permanent : .session
+        case .failure: nil
+        }
     }
 
     // MARK: Профили
