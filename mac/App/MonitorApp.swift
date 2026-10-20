@@ -51,7 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "macos": .string(ProcessInfo.processInfo.operatingSystemVersionString),
         ]))
         let probe = LiveDisplayProbe()
-        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock())
+        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock(), annotator: WindowCountAnnotator.annotate)
         // Координатор по умолчанию в режиме тени: оценивает набор и пишет в журнал, что сделал бы; применяет только если
         // владелец включил автоприменение (или нажал «Применить сейчас»).
         let coordinator = DisplayCoordinator(

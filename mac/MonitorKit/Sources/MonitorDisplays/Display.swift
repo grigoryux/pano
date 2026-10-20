@@ -117,14 +117,15 @@ public struct DisplaySnapshot: Sendable, Hashable {
     /// Экраны рабочего стола: именно они составляют «набор».
     public var active: [ObservedDisplay] { displays.filter(\.isActive) }
 
-    /// Подпись состояния: номера, активность, режимы и положения. Одинаковая подпись два раза подряд = ничего не менялось.
+    /// Подпись состояния: номера, активность, имена, режимы и положения. Одинаковая подпись два раза подряд = ничего не менялось.
     public var signature: String {
         displays
             .sorted { $0.runtimeID < $1.runtimeID }
             .map { display in
                 let b = display.bounds
                 let m = display.mode
-                return "\(display.runtimeID):\(display.isActive ? 1 : 0):\(Int(b.origin.x)),\(Int(b.origin.y)),\(Int(b.width))x\(Int(b.height)):\(m.pixelWidth)x\(m.pixelHeight)@\(m.hz)"
+                // Имя входит в подпись: имя монитора из NSScreen может прийти позже границ, и его появление — тоже перемена.
+                return "\(display.runtimeID):\(display.isActive ? 1 : 0):\(display.evidence.name):\(Int(b.origin.x)),\(Int(b.origin.y)),\(Int(b.width))x\(Int(b.height)):\(m.pixelWidth)x\(m.pixelHeight)@\(m.hz)"
             }
             .joined(separator: ";") + "|main=\(mainID.map(String.init) ?? "-")"
     }

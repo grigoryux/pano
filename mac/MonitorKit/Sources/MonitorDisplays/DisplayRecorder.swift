@@ -76,6 +76,7 @@ public actor DisplayRecorderCore<C: Clock> where C.Duration == Duration {
     private let pollInterval: Duration
     private let quiet: Duration
     private let wallTime: @Sendable () -> Date
+    private let annotator: (@Sendable (DisplaySnapshot) -> [String: LogValue])?
 
     private var lastSignature: String?
     private var lastHintAt: C.Instant
@@ -88,7 +89,8 @@ public actor DisplayRecorderCore<C: Clock> where C.Duration == Duration {
         clock: C,
         pollInterval: Duration = .milliseconds(500),
         quiet: Duration = .seconds(8),
-        wallTime: @escaping @Sendable () -> Date = { Date() }
+        wallTime: @escaping @Sendable () -> Date = { Date() },
+        annotator: (@Sendable (DisplaySnapshot) -> [String: LogValue])? = nil
     ) {
         self.probe = probe
         self.sink = sink
@@ -96,6 +98,7 @@ public actor DisplayRecorderCore<C: Clock> where C.Duration == Duration {
         self.pollInterval = pollInterval
         self.quiet = quiet
         self.wallTime = wallTime
+        self.annotator = annotator
         self.lastHintAt = clock.now
     }
 
@@ -165,7 +168,12 @@ public actor DisplayRecorderCore<C: Clock> where C.Duration == Duration {
         lastSignature = signature
         let sinceHint = lastHintAt.duration(to: clock.now)
         let milliseconds = Int(sinceHint.components.seconds * 1_000 + sinceHint.components.attoseconds / 1_000_000_000_000_000)
-        sink.record(DisplayEventFormat.setEvent(snapshot: snapshot, reason: reason, sinceHintMs: milliseconds, at: wallTime()))
+        var event = DisplayEventFormat.setEvent(snapshot: snapshot, reason: reason, sinceHintMs: milliseconds, at: wallTime())
+        // Дополнительные поля от живой оболочки (например, сколько окон лежит на каждом экране): только числа.
+        if let extra = annotator?(snapshot) {
+            for (key, value) in extra { event.fields[key] = value }
+        }
+        sink.record(event)
         return true
     }
 }

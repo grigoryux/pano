@@ -41,6 +41,17 @@ private func drive(_ core: DisplayRecorderCore<ManualClock>, _ clock: ManualCloc
 
 @Suite("Запись событий экранов", .timeLimit(.minutes(1)))
 struct RecorderTests {
+    @Test("Подпись состояния меняется и от прихода имени монитора: NSScreen может отдать имя позже границ")
+    func signatureIncludesNames() {
+        let nameless = ObservedDisplay(
+            runtimeID: 8,
+            evidence: DisplayEvidence(name: "", vendor: 0x9E5, model: 0x1D34, serial: 156, unit: 5, isBuiltin: false),
+            isActive: true, bounds: Fixture.right().bounds, mode: Fixture.right().mode)
+        let before = DisplaySnapshot(capturedAt: Date(), displays: [nameless], mainID: 8)
+        let after = DisplaySnapshot(capturedAt: Date(), displays: [Fixture.right(id: 8)], mainID: 8)
+        #expect(before.signature != after.signature)
+    }
+
     @Test("Биты колбэка CoreGraphics получают имена")
     func flagNames() {
         #expect(ReconfigFlags.names((1 << 4) | (1 << 8)) == ["add", "enabled"])
@@ -88,6 +99,19 @@ struct RecorderTests {
         let callsAfterQuiet = probe.calls
         await clock.advance(by: .seconds(30))
         #expect(probe.calls == callsAfterQuiet, "в тишине опрос остановился")
+        await core.stop()
+    }
+
+    @Test("Живая оболочка может дописать в запись набора свои числа (например, окна по экранам)")
+    func annotatorFieldsAreAdded() async {
+        let clock = ManualClock()
+        let log = MemoryEventLog()
+        let probe = ClockedProbe(clock: clock, steps: [(.zero, Fixture.good())])
+        let core = DisplayRecorderCore(
+            probe: probe, sink: log, clock: clock, annotator: { snapshot in ["win": .string("1:2;10:4"), "n": .int(snapshot.active.count)] })
+        await core.start()
+        #expect(log.events.first?.fields["win"] == .string("1:2;10:4"))
+        #expect(log.events.first?.fields["n"] == .int(4))
         await core.stop()
     }
 

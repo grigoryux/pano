@@ -81,7 +81,7 @@ extension SelfChecks {
         let paths = MonitorPaths.temporary(root: root)
         let log = JSONLEventLog(url: paths.eventsFile)
         let probe = LiveDisplayProbe()
-        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock())
+        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock(), annotator: WindowCountAnnotator.annotate)
         let coordinator = DisplayCoordinator(
             probe: probe, modes: CGModeCatalog(), applier: DisplayLayoutApplier(api: DenyingConfigAPI()),
             store: LayoutStore(url: paths.layoutsFile, sink: log), sink: log, clock: ContinuousClock())
@@ -101,7 +101,7 @@ extension SelfChecks {
         let text = (try? String(contentsOf: paths.eventsFile, encoding: .utf8)) ?? ""
         let lines = text.split(separator: "\n")
         print("в журнале строк: \(lines.count)")
-        for line in lines.prefix(14) { print("  " + String(line.prefix(220))) }
+        for line in lines.prefix(14) { print("  " + String(line.prefix(700))) }
         let kinds = Set(lines.compactMap { line -> String? in
             guard let data = line.data(using: .utf8), let event = try? JSONLEventLog.decoder().decode(LogEvent.self, from: data) else { return nil }
             return event.kind
