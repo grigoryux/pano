@@ -174,6 +174,29 @@ func paneSheets() -> [Sheet] {
             )
         ),
         Sheet(
+            name: "settings-writecheck-busy", width: 1340,
+            view: AnyView(
+                SheetFrame(title: "Подтверждения · пока идёт другое действие", subtitle: "Вопрос задан, а из меню уже запустили «Применить сейчас»: «Начать» и «Удалить» погасли (нажать нельзя), «Отмена» работает; действие кончится — кнопки оживут") {
+                    HStack(alignment: .top, spacing: 30) {
+                        PanelMock(width: 640) {
+                            PaneView(pane: .settings, model: AppModel.showcase {
+                                $0.pane = .settings
+                                $0.pendingWriteCheck = .swapNeighbors
+                                $0.activity = .applyingLayout
+                            })
+                        }
+                        PanelMock(width: 640) {
+                            PaneView(pane: .profiles, model: AppModel.showcase {
+                                $0.pane = .profiles
+                                $0.pendingDeletion = "2be8d5a90c11"
+                                $0.activity = .applyingLayout
+                            })
+                        }
+                    }
+                }
+            )
+        ),
+        Sheet(
             name: "settings-writecheck-result", width: 1340,
             view: AnyView(
                 SheetFrame(title: "Настройки · итоги проверки записи", subtitle: "Слева — не держится (красное, с советом); справа — раскладки ещё нет, проверка недоступна и сказано почему") {

@@ -11,9 +11,12 @@ import SwiftUI
 /// Системное меню по описанию: строка состояния, пункты, переключатель, разделители.
 public struct MenuMock: View {
     private let spec: MenuSpec
+    private let width: CGFloat
 
-    public init(spec: MenuSpec) {
+    /// - Parameter width: настоящее меню подгоняет ширину под самую длинную строку; макету её задают (строка «Последнее действие» длиннее).
+    public init(spec: MenuSpec, width: CGFloat = 292) {
         self.spec = spec
+        self.width = width
     }
 
     public var body: some View {
@@ -23,7 +26,7 @@ public struct MenuMock: View {
             }
         }
         .padding(6)
-        .frame(width: 292)
+        .frame(width: width)
         .tileSurface(cornerRadius: 12)
     }
 

@@ -12,17 +12,22 @@ import SwiftUI
 /// Контекст действий, в котором состояние встречается на деле: у «нужен доступ» права нет, у «нет раскладки» нет
 /// профиля, у «ждём экраны» набор неполный, после «вернула» есть что отменять.
 private func context(for name: String) -> ActionContext {
+    var context: ActionContext
     switch name {
-    case "needsPermission": ActionContext(permission: .notGranted)
-    case "needsPermission-earlier-build": ActionContext(permission: .grantedToEarlierBuild)
-    case "assembling": ActionContext(setIsComplete: false)
-    case "noProfile": ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false)
-    case "incompleteSet": ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false, setIsComplete: false)
-    case "paused", "layoutDiffers": ActionContext(autoRestore: false)
-    case "applied", "partial": ActionContext(autoRestore: true, canUndo: true)
-    case "failed-storeCorrupt": ActionContext(hasLayoutProfile: false)
-    default: ActionContext(autoRestore: true)
+    case "needsPermission": context = ActionContext(permission: .notGranted)
+    case "needsPermission-earlier-build": context = ActionContext(permission: .grantedToEarlierBuild)
+    case "assembling": context = ActionContext(autoRestore: true, setIsComplete: false)
+    case "assembling-shadow": context = ActionContext(autoRestore: false, setIsComplete: false)
+    case "noProfile": context = ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false)
+    case "incompleteSet": context = ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false, setIsComplete: false)
+    case "paused", "layoutDiffers": context = ActionContext(autoRestore: false)
+    case "applied", "partial": context = ActionContext(autoRestore: true, canUndo: true)
+    case "failed-storeCorrupt": context = ActionContext(hasLayoutProfile: false)
+    default: context = ActionContext(autoRestore: true)
     }
+    // На листах «экраны меняются», «возвращаю» и «ждём экраны» — это слой экранов в движении (как их собирает `Showcase`).
+    if ["settling", "restoring", "restoring-zero", "assembling", "assembling-shadow"].contains(name) { context.displayBusy = true }
+    return context
 }
 
 private struct StatusCell: View {
@@ -30,8 +35,11 @@ private struct StatusCell: View {
     let status: RestoreStatus
 
     var body: some View {
-        let presentation = StatusPresenter.present(status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone)
-        let spec = MenuSpec.make(status: status, presentation: presentation, context: context(for: name))
+        let context = context(for: name)
+        let presentation = StatusPresenter.present(
+            status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone, autoRestore: context.autoRestore
+        )
+        let spec = MenuSpec.make(status: status, presentation: presentation, context: context, timeZone: MonitorFixtures.timeZone)
         VStack(alignment: .leading, spacing: 12) {
             CellLabel(text: name)
             HStack(spacing: 12) {
@@ -82,7 +90,11 @@ private func statusSheet(name: String, title: String, subtitle: String, statuses
 
 @MainActor
 func statusSheets() -> [Sheet] {
-    let all = MonitorFixtures.allStatuses()
+    // Состояния, которых нет среди заготовок: те же, но с другим значением переключателя или с числом ноль.
+    let all = MonitorFixtures.allStatuses() + [
+        (name: "assembling-shadow", status: RestoreStatus.assembling(have: 3, want: 4, since: MonitorFixtures.ago(7))),
+        (name: "restoring-zero", status: RestoreStatus.restoring(done: 0, total: 2)),
+    ]
     func pick(_ names: [String]) -> [(name: String, status: RestoreStatus)] {
         names.compactMap { wanted in all.first { $0.name == wanted } }
     }
@@ -104,18 +116,23 @@ func statusSheets() -> [Sheet] {
         ),
         statusSheet(
             name: "statuses-d", title: "Состояния · отказы",
-            subtitle: "Файл повреждён, Accessibility молчит, слой экранов, слой окон",
+            subtitle: "Файл повреждён, Accessibility молчит, «Программа не следит за экранами»",
             statuses: pick(["failed-storeCorrupt", "failed-axUnresponsive", "failed-displayLayer"])
         ),
         statusSheet(
             name: "statuses-e", title: "Состояния · остальное",
-            subtitle: "Доступ выдан прежней сборке; раскладку не удалось применить; слой окон не работает",
+            subtitle: "Доступ выдан прежней сборке; раскладку не удалось применить; «Программа не следит за окнами»",
             statuses: pick(["needsPermission-earlier-build", "failed-displayApply", "failed-windowLayer"])
         ),
         statusSheet(
             name: "statuses-f", title: "Состояния · режим тени и неполный набор",
             subtitle: "Автовосстановление выключено: «стоят не так» с призывом применить; «неполный набор» после срока ожидания — с призывом сохранить",
             statuses: pick(["paused", "layoutDiffers", "incompleteSet"])
+        ),
+        statusSheet(
+            name: "statuses-g", title: "Состояния · обещания по значению переключателя и «Возвращаю…» без счётчика",
+            subtitle: "Ждём экраны: при включённом автовосстановлении «Верну…», при выключенном «программа покажет, что изменится»; запись раскладки без «0 из 2»",
+            statuses: pick(["assembling", "assembling-shadow", "restoring-zero"])
         ),
         glyphSheet(),
     ]

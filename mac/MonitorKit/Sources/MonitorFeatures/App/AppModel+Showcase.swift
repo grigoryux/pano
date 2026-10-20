@@ -116,3 +116,17 @@ extension AppModel {
         isWindowVisible = values.windowVisible
     }
 }
+
+extension Banner {
+    /// Сообщение, которое покажет «Применить окна» с таким отчётом (для листов: текст берётся из настоящего кода, а не пишется заново).
+    package static func afterApplyingWindows(_ report: WindowRestoreReport, id: Int = 1) -> Banner {
+        let message = ActionMessages.applyWindows(report)
+        return Banner(id: id, text: message.text, tone: message.tone)
+    }
+
+    /// Сообщение после проверки записи раскладки (для листов): провал не исчезает сам.
+    package static func afterWriteCheck(_ result: ActionResult, id: Int = 1) -> Banner {
+        let message = ActionMessages.writeCheck(result)
+        return Banner(id: id, text: message.text, tone: message.tone, sticky: result.kind == .failed)
+    }
+}
