@@ -271,7 +271,7 @@ struct CoordinatorDesksTests {
         await verified(h)
         await desktops.readingLatch.close()
         let watching = Task { await h.coordinator.setDesksWatched(true) }
-        await desktops.readingLatch.waitForArrival()
+        #expect(await desktops.readingLatch.held(within: .seconds(10)), "пересчёт дошёл до чтения раскладки")
         await h.coordinator.handle(phase: .unstable(since: Harness.startDate))
         await desktops.readingLatch.open()
         await watching.value
@@ -289,7 +289,7 @@ struct CoordinatorDesksTests {
             let latch = stopAtInventory ? h.desktop.inventoryLatch : desktops.askLatch
             await latch.close()
             let watching = Task { await h.coordinator.setDesksWatched(true) }
-            await latch.waitForArrival()
+            #expect(await latch.held(within: .seconds(10)), "пересчёт дошёл до шлагбаума")
             // Пока шла опись (или вопрос о столах), левая панель ушла из набора: новая эпоха с другими местами.
             await h.coordinator.handle(phase: .verified(Fixture.epoch(2, slots: newSlots)))
             await latch.open()
@@ -300,6 +300,113 @@ struct CoordinatorDesksTests {
             await h.tickAfter()
             #expect(await h.coordinator.desks().screens.map(\.slot) == newSlots.sorted(), "ближайший такт — по местам нового набора")
         }
+    }
+
+    // MARK: Пересчёты никого не ждут
+
+    @Test("Пересчёт, вставший на ожидании (опись зависла), не держит остальных: смена стола и открытие окна программы проходят сами")
+    func aStuckRefreshDoesNotHoldOthers() async throws {
+        let desktops = FakeDesktops()
+        let h = try makeHarness(desktops)
+        await verified(h)
+        await h.coordinator.setDesksWatched(true)
+        await h.desktop.inventoryLatch.holdNextPass()
+        let stuck = Task { await h.coordinator.tick() }  // такт встаёт на описи
+        let held = await h.desktop.inventoryLatch.held(within: .seconds(10))
+        #expect(held, "такт дошёл до описи и стоит")
+        desktops.set(D.reading(currents: [Fixture.middle: D.middle2]))
+        let switched = await finishes(within: 10) { await h.coordinator.handle(trigger: .activeSpaceChanged) }
+        #expect(switched, "смена стола не ждёт зависший такт")
+        #expect(screen(await h.coordinator.desks(), Fixture.middle)?.desktops.first(where: \.isCurrent)?.id == D.middle2)
+        let reopened = await finishes(within: 10) {
+            await h.coordinator.setDesksWatched(false)
+            await h.coordinator.setDesksWatched(true)
+        }
+        #expect(reopened, "закрыть и снова открыть окно программы можно, пока такт стоит")
+        await h.desktop.inventoryLatch.open()
+        let stuckDone = await finishes(within: 10) { await stuck.value }
+        #expect(stuckDone, "отпущенный такт доходит до конца")
+        #expect(screen(await h.coordinator.desks(), Fixture.middle)?.desktops.first(where: \.isCurrent)?.id == D.middle2,
+                "отпущенный старый такт не вернул прежний открытый стол")
+    }
+
+    @Test("Старый пересчёт, закончивший позже нового, его не перетирает: на столах — то, что видел новый")
+    func anOlderPassDoesNotOverwriteANewerOne() async throws {
+        let desktops = FakeDesktops()
+        let h = try makeHarness(desktops)
+        await verified(h)
+        await h.coordinator.setDesksWatched(true)
+        await h.desktop.inventoryLatch.holdNextPass()
+        let older = Task { await h.coordinator.handle(trigger: .activeSpaceChanged) }  // видит открытым первый стол средней
+        let held = await h.desktop.inventoryLatch.held(within: .seconds(10))
+        #expect(held, "старый пересчёт дошёл до описи и стоит")
+        desktops.set(D.reading(currents: [Fixture.middle: D.middle2]))
+        let newer = await finishes(within: 10) { await h.coordinator.handle(trigger: .activeSpaceChanged) }  // новый: открыт второй
+        #expect(newer, "новый пересчёт не ждёт старого")
+        await h.desktop.inventoryLatch.open()
+        let olderDone = await finishes(within: 10) { await older.value }
+        #expect(olderDone)
+        #expect(screen(await h.coordinator.desks(), Fixture.middle)?.desktops.first(where: \.isCurrent)?.id == D.middle2,
+                "старый проход закончил позже, но его раскладка устарела")
+    }
+
+    // MARK: Набор экранов не подтверждён
+
+    @Test("Незнакомый набор (первый запуск: раскладки нет) — столы и окна подключённых экранов для показа есть, хотя набор не подтверждён")
+    func unknownSetShowsDesks() async throws {
+        let desktops = FakeDesktops()
+        let slots = FakeScreenSlots()
+        let h = try Harness(mode: .shadow, document: nil, windows: Scenario.arranged(), settings: slowStart(), desktops: desktops, screenSlots: slots)
+        desktops.setAnswers([1: [D.left1], 2: [D.middle1], 3: [D.right1]])
+        await h.coordinator.handle(phase: .degraded(reason: "unknown_set"))
+        await h.tickAfter()
+        let closed = await h.coordinator.desks()
+        #expect(closed.source == .exact)
+        #expect(closed.screens.map(\.slot) == [Fixture.laptop, Fixture.left, Fixture.middle, Fixture.right].sorted())
+        #expect(screen(closed, Fixture.middle)?.desktops.map(\.number) == [1, 2, nil])
+
+        await h.coordinator.setDesksWatched(true)
+        let open = await h.coordinator.desks()
+        #expect(open.windows.map(\.number).sorted() == [1, 2, 3], "окна на экранах видны с первого запуска")
+        #expect(screen(open, Fixture.left)?.desktops.first?.apps == [AppCount(bundleID: notes, windows: 1)])
+        #expect(h.desktop.scanCount == 0, "только показ: ни опроса Accessibility, ни планов")
+        #expect(open.windows.allSatisfy { $0.misplacedGhostID == nil }, "рамки — только на подтверждённом наборе")
+    }
+
+    @Test("Неполный набор — столы только подключённых экранов (тех, что есть сейчас)")
+    func incompleteSetShowsOnlyConnectedScreens() async throws {
+        let desktops = FakeDesktops()
+        let connected = Fixture.epoch(slots: [Fixture.laptop, Fixture.left, Fixture.middle]).slots
+        let h = try Harness(mode: .shadow, windows: Scenario.arranged(), settings: slowStart(), desktops: desktops, screenSlots: FakeScreenSlots(connected))
+        await h.coordinator.handle(phase: .degraded(reason: "partial"))
+        await h.tickAfter()
+        #expect(await h.coordinator.desks().screens.map(\.slot) == [Fixture.laptop, Fixture.left, Fixture.middle].sorted())
+    }
+
+    @Test("Пока экраны собираются (меняются), столов нет, даже когда места известны: места ещё не устоялись")
+    func assemblyShowsNothing() async throws {
+        let slots = FakeScreenSlots()
+        let h = try Harness(mode: .shadow, windows: Scenario.arranged(), settings: slowStart(), desktops: FakeDesktops(), screenSlots: slots)
+        await h.coordinator.handle(phase: .degraded(reason: "unknown_set"))
+        await h.tickAfter()
+        #expect(await h.coordinator.desks().screens.isEmpty == false)
+        await h.coordinator.handle(phase: .unstable(since: Harness.startDate))
+        #expect(await h.coordinator.desks() == .empty)
+        await h.tickAfter()
+        #expect(await h.coordinator.desks() == .empty, "такт на сборке столов не собирает")
+        let calls = slots.calls
+        await h.coordinator.handle(trigger: .activeSpaceChanged)
+        #expect(await h.coordinator.desks() == .empty && slots.calls == calls, "смена стола на сборке ничего не пересчитывает")
+    }
+
+    @Test("Набор подтвердился — места подтверждённого набора, а не места для показа")
+    func confirmedSetUsesTheEpochSlots() async throws {
+        let slots = FakeScreenSlots(Fixture.epoch(slots: [Fixture.laptop]).slots)
+        let h = try Harness(mode: .shadow, windows: Scenario.arranged(), settings: slowStart(), desktops: FakeDesktops(), screenSlots: slots)
+        await verified(h)
+        await h.tickAfter()
+        #expect(await h.coordinator.desks().screens.count == 4)
+        #expect(slots.calls == 0)
     }
 
     // MARK: Журнал

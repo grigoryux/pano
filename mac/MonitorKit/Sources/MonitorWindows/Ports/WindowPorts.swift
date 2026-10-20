@@ -57,6 +57,11 @@ public struct LiveWindow: Sendable, Equatable {
     public var isFullScreen: Bool
     /// Порядковый номер среди окон этого приложения (в порядке Accessibility).
     public var ordinal: Int
+    /// Номер окна оконного сервера, с которым окно Accessibility сошлось при опросе (`nil` — пары нет): по нему узнаётся стол окна
+    /// и окно холста находит свою запись.
+    public var windowNumber: Int?
+    /// Стол окна по разметке опроса (`DesktopScan`); без надёжных столов — «неизвестно».
+    public var desktop: WindowDesktop
 
     public init(
         handle: WindowHandle,
@@ -68,7 +73,9 @@ public struct LiveWindow: Sendable, Equatable {
         frame: CGRect,
         isMinimized: Bool = false,
         isFullScreen: Bool = false,
-        ordinal: Int = 0
+        ordinal: Int = 0,
+        windowNumber: Int? = nil,
+        desktop: WindowDesktop = .unknown
     ) {
         self.handle = handle
         self.bundleID = bundleID
@@ -80,6 +87,8 @@ public struct LiveWindow: Sendable, Equatable {
         self.isMinimized = isMinimized
         self.isFullScreen = isFullScreen
         self.ordinal = ordinal
+        self.windowNumber = windowNumber
+        self.desktop = desktop
     }
 
     /// Обычное окно (не диалог, не панель, не плавающее).
@@ -114,13 +123,18 @@ public struct CGOnlyWindow: Sendable, Equatable {
     public var bundleID: String?
     public var bounds: CGRect
     public var classification: CGOnlyClassification
+    /// Стол окна по разметке опроса (`DesktopScan`); без надёжных столов — «неизвестно».
+    public var desktop: WindowDesktop
 
-    public init(number: Int, pid: Int32, bundleID: String?, bounds: CGRect, classification: CGOnlyClassification) {
+    public init(
+        number: Int, pid: Int32, bundleID: String?, bounds: CGRect, classification: CGOnlyClassification, desktop: WindowDesktop = .unknown
+    ) {
         self.number = number
         self.pid = pid
         self.bundleID = bundleID
         self.bounds = bounds
         self.classification = classification
+        self.desktop = desktop
     }
 }
 
@@ -142,6 +156,16 @@ public struct WindowScan: Sendable, Equatable {
     public var windowServerCount: Int
     /// Опрос оборван по дедлайну: часть приложений не успела.
     public var deadlineHit: Bool
+    /// Номера окон сервера, которые были НА ЭКРАНЕ во время описи: окно Accessibility с таким номером видно сейчас.
+    public var onScreenNumbers: Set<Int>
+    /// Раскладка столов после опроса (по местам набора); `nil` — опрос без столов.
+    public var desktopLayout: DesktopLayout?
+    /// Столы этого опроса годятся для решений: источник точный, и открытые столы за время опроса не менялись. Иначе столы окон
+    /// опроса «неизвестны» и ни сопоставление, ни «Запомнить», ни причины по ним не решают.
+    public var desktopsReliable: Bool
+    /// Источник точный, но открытый стол какого-то экрана сменился за время опроса (или столы переставили): владелец переходил
+    /// со стола на стол, окна в опросе — с разных столов.
+    public var desktopsChangedDuringScan: Bool
 
     public init(
         windows: [LiveWindow] = [],
@@ -151,7 +175,11 @@ public struct WindowScan: Sendable, Equatable {
         unresponsiveBundleIDs: Set<String> = [],
         appsScanned: Int = 0,
         windowServerCount: Int = 0,
-        deadlineHit: Bool = false
+        deadlineHit: Bool = false,
+        onScreenNumbers: Set<Int> = [],
+        desktopLayout: DesktopLayout? = nil,
+        desktopsReliable: Bool = false,
+        desktopsChangedDuringScan: Bool = false
     ) {
         self.windows = windows
         self.cgOnly = cgOnly
@@ -161,6 +189,15 @@ public struct WindowScan: Sendable, Equatable {
         self.appsScanned = appsScanned
         self.windowServerCount = windowServerCount
         self.deadlineHit = deadlineHit
+        self.onScreenNumbers = onScreenNumbers
+        self.desktopLayout = desktopLayout
+        self.desktopsReliable = desktopsReliable
+        self.desktopsChangedDuringScan = desktopsChangedDuringScan
+    }
+
+    /// Столы опроса для решений (запрет пары, «Запомнить», «на столе N»): раскладка — только если столы надёжны.
+    public var reliableLayout: DesktopLayout? {
+        desktopsReliable ? desktopLayout : nil
     }
 
     /// Обычные окна, которые попадают в профили.

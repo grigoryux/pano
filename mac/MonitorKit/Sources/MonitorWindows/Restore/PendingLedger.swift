@@ -1,4 +1,5 @@
 import Foundation
+import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Отложенные записи. Запись, для которой не нашлось живого окна, не пропадает: она «отложена» с причиной и
@@ -12,6 +13,9 @@ public enum PendingReason: String, Sendable, Codable, Equatable, CaseIterable {
     case appNotRunning
     /// Окно известно оконному серверу, но Accessibility его не видит: другой стол, свёрнуто, приложение скрыто.
     case windowNotVisible
+    /// Окно записи — на неоткрытом рабочем столе, известном точному источнику (`PendingRecord.desktop`): встанет на место, когда
+    /// этот стол откроют.
+    case otherDesktop
     /// Приложение запущено, видимых окон нет или ни одно не похоже на запись.
     case noMatch
     /// Приложение не отвечает.
@@ -24,11 +28,28 @@ public struct PendingRecord: Sendable, Equatable {
     public var recordID: UUID
     public var bundleID: String
     public var reason: PendingReason
+    /// Для `.otherDesktop`: на каком столе ждёт окно.
+    public var desktop: PendingDesktop?
 
-    public init(recordID: UUID, bundleID: String, reason: PendingReason) {
+    public init(recordID: UUID, bundleID: String, reason: PendingReason, desktop: PendingDesktop? = nil) {
         self.recordID = recordID
         self.bundleID = bundleID
         self.reason = reason
+        self.desktop = desktop
+    }
+}
+
+/// Неоткрытый рабочий стол, на котором ждёт окно записи: место экрана, которому стол принадлежит СЕЙЧАС, номер обычного стола на
+/// этом экране (считается по раскладке опроса) и ключ стола (только память).
+public struct PendingDesktop: Sendable, Equatable, Hashable {
+    public var slot: SlotID
+    public var number: Int
+    public var id: String
+
+    public init(slot: SlotID, number: Int, id: String) {
+        self.slot = slot
+        self.number = number
+        self.id = id
     }
 }
 

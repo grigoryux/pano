@@ -57,8 +57,9 @@ final class LiveRuntime {
             probe: probe, modes: CGModeCatalog(), applier: DisplayLayoutApplier(api: CGDisplayConfigAPI()),
             store: store, sink: log, clock: ContinuousClock())
 
-        // Окна: режим тени, пока владелец не включит автовосстановление.
-        let windowLayer = LiveWindowLayer.make(paths: paths, events: log)
+        // Окна: режим тени, пока владелец не включит автовосстановление. Места экранов для показа рабочих столов, пока набор не
+        // подтверждён (первый запуск, неполный набор), — те же, что на холсте окна.
+        let windowLayer = LiveWindowLayer.make(paths: paths, events: log, screenSlots: ScreenSlotsAdapter(probe: probe, store: store))
         let windowAdapter = WindowControlAdapter(backend: windowLayer.coordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
             coordinator: displayCoordinator, store: store, probe: probe, sink: log,

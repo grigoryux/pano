@@ -2,16 +2,21 @@ import CoreGraphics
 import Foundation
 import MonitorCore
 import Synchronization
+import Testing
 @testable import MonitorWindows
 
-/// Шлагбаум для тестов: пока закрыт, `pass()` стоит; можно дождаться, что кто-то у него встал.
+/// Шлагбаум для тестов: пока закрыт, `pass()` стоит; можно дождаться, что кто-то у него встал. Ожидание «кто-то дошёл» — со сроком
+/// настоящего времени: код, пошедший мимо шлагбаума, даёт красный тест, а не вешает прогон (ожидание продолжения не прерывает и
+/// `.timeLimit`, а прогон держит общий замок гейта).
 actor Latch {
     private var isOpen = true
     private var waiters: [CheckedContinuation<Void, Never>] = []
-    private var arrivalWaiters: [CheckedContinuation<Void, Never>] = []
-    private var arrivals = 0
+    private var holdNext = 0
 
     func close() { isOpen = false }
+
+    /// Задержать только СЛЕДУЮЩИЙ вызов (до `open()`); остальные проходят.
+    func holdNextPass() { holdNext += 1 }
 
     func open() {
         isOpen = true
@@ -21,18 +26,31 @@ actor Latch {
     }
 
     func pass() async {
-        arrivals += 1
-        let awaiting = arrivalWaiters
-        arrivalWaiters = []
-        for waiter in awaiting { waiter.resume() }
-        if isOpen { return }
+        if holdNext > 0 {
+            holdNext -= 1
+        } else if isOpen {
+            return
+        }
         await withCheckedContinuation { waiters.append($0) }
     }
 
-    /// Возвращается, как только хоть один вызов дошёл до шлагбаума.
-    func waitForArrival() async {
-        if arrivals > 0 { return }
-        await withCheckedContinuation { arrivalWaiters.append($0) }
+    /// Возвращается, как только кто-то стоит у шлагбаума; не дождались за `timeout` — провал теста, и ожидание кончается.
+    func waitForArrival(timeout: Duration = .seconds(30), sourceLocation: SourceLocation = #_sourceLocation) async {
+        if await held(within: timeout) { return }
+        Issue.record("у шлагбаума никто не встал за \(timeout): код пошёл мимо него", sourceLocation: sourceLocation)
+    }
+
+    /// Стоит ли кто-нибудь у шлагбаума прямо сейчас (задержан); ждёт до `timeout` настоящего времени. Прошедших раньше не считает:
+    /// «задержан ли нужный вызов», а не «был ли вызов вообще». Иначе тест идёт дальше, не дождавшись, и задержанным оказывается
+    /// его собственный следующий вызов, который уже никто не отпустит, — так висел прогон 20.10.2026.
+    func held(within timeout: Duration) async -> Bool {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: timeout)
+        while waiters.isEmpty {
+            guard clock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        return true
     }
 }
 
@@ -219,14 +237,27 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         state.withLock { $0.scanCount += 1 }
         await scanLatch.pass()
         return state.withLock { state in
-            WindowScan(
-                windows: state.windows.values.filter { !state.unresponsive.contains($0.bundleID) }.sorted { $0.handle.token < $1.handle.token },
+            // Как у настоящей склейки описи: окно Accessibility несёт номер своего окна сервера (здесь — номер окна стенда), и
+            // не свёрнутые окна — на экране.
+            let windows = state.windows.values
+                .filter { !state.unresponsive.contains($0.bundleID) }
+                .sorted { $0.handle.token < $1.handle.token }
+                .map { window -> LiveWindow in
+                    var numbered = window
+                    numbered.windowNumber = numbered.windowNumber ?? Int(window.handle.token)
+                    return numbered
+                }
+            let onScreen = Set(windows.filter { !$0.isMinimized }.compactMap(\.windowNumber))
+                .union(state.cgOnly.filter { $0.classification == .notExposed }.map(\.number))
+            return WindowScan(
+                windows: windows,
                 cgOnly: state.cgOnly,
                 runningBundleIDs: state.running,
                 runningPIDs: Set(state.windows.values.map(\.handle.pid)),
                 unresponsiveBundleIDs: state.unresponsive,
                 appsScanned: state.running.count,
-                windowServerCount: state.windows.count + state.cgOnly.count
+                windowServerCount: state.windows.count + state.cgOnly.count,
+                onScreenNumbers: onScreen
             )
         }
     }
@@ -350,7 +381,8 @@ struct Harness {
         windows: [LiveWindow] = Scenario.dumped(),
         settings: WindowSettings = Harness.settings(),
         rawStoreContents: String? = nil,
-        desktops: (any DesktopSource)? = nil
+        desktops: (any DesktopSource)? = nil,
+        screenSlots: (any ScreenSlotsSource)? = nil
     ) throws {
         dir = TempDir()
         storeURL = dir.file("windows.json")
@@ -364,6 +396,7 @@ struct Harness {
         events = MemoryEventLog()
         coordinator = WindowCoordinator(
             source: desktop, mover: desktop, permission: desktop, drag: desktop, areas: desktop, desktops: desktops ?? NoDesktops(),
+            screenSlots: screenSlots ?? NoScreenSlots(),
             store: WindowsStore(url: storeURL), events: events, clock: clock,
             mode: mode, settings: settings, startDate: Self.startDate
         )
@@ -403,3 +436,21 @@ struct Harness {
         WindowsStore(url: storeURL).load().document
     }
 }
+
+/// Выполняет `body` с потолком настоящего времени; `false` — не уложилось (задача брошена и отменена). Для проверок «не ждёт чужого»:
+/// зависшее ожидание продолжения не прерывают ни `.timeLimit`, ни отмена, а гонка с таймером — прерывает.
+func finishes(within seconds: Double, _ body: @escaping @Sendable () async -> Void) async -> Bool {
+    let done = Mutex(false)
+    let task = Task {
+        await body()
+        done.withLock { $0 = true }
+    }
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+        if done.withLock({ $0 }) { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    task.cancel()
+    return done.withLock { $0 }
+}
+

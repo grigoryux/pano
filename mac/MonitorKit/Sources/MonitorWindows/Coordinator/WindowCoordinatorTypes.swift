@@ -65,11 +65,13 @@ public struct RestoreSummary: Sendable, Equatable {
     /// Почему записи не вернулись, по причинам (только числа): отложенные (`pending`) и пропущенные (`skipped`).
     public var pendingReasons: [PendingReason: Int]
     public var skippedReasons: [PlanSkipReason: Int]
+    /// Отложенные «на столе N» — сколько записей ждёт каждый неоткрытый стол (место, номер; ключ стола — только память).
+    public var pendingDesktops: [PendingDesktop: Int]
 
     public init(
         at: Date, origin: String, dryRun: Bool, wouldMove: Int = 0, moved: Int = 0, clamped: Int = 0, refused: Int = 0,
         unresponsive: Int = 0, skipped: Int = 0, pending: Int = 0, aborted: Bool = false,
-        pendingReasons: [PendingReason: Int] = [:], skippedReasons: [PlanSkipReason: Int] = [:]
+        pendingReasons: [PendingReason: Int] = [:], skippedReasons: [PlanSkipReason: Int] = [:], pendingDesktops: [PendingDesktop: Int] = [:]
     ) {
         self.at = at
         self.origin = origin
@@ -84,6 +86,7 @@ public struct RestoreSummary: Sendable, Equatable {
         self.aborted = aborted
         self.pendingReasons = pendingReasons
         self.skippedReasons = skippedReasons
+        self.pendingDesktops = pendingDesktops
     }
 }
 
@@ -177,14 +180,17 @@ public struct GhostRecord: Sendable, Equatable, Identifiable {
     /// Идентификатор пакета приложения записи (`WindowRecord.bundleID`). Нужен только значку в окне программы и живёт в памяти:
     /// в журнал, статус и новые файлы он не попадает.
     public var bundleID: String
+    /// Стол записи (`WindowRecord.desktopID`); `nil` — неизвестен.
+    public var desktopID: String?
 
-    public init(id: String, slot: SlotID, frac: CGRect, isPinned: Bool, state: GhostState, bundleID: String) {
+    public init(id: String, slot: SlotID, frac: CGRect, isPinned: Bool, state: GhostState, bundleID: String, desktopID: String? = nil) {
         self.id = id
         self.slot = slot
         self.frac = frac
         self.isPinned = isPinned
         self.state = state
         self.bundleID = bundleID
+        self.desktopID = desktopID
     }
 }
 
@@ -244,10 +250,13 @@ public struct SaveReport: Sendable, Equatable {
 
     public var outcome: Outcome
     public var records: Int
+    /// `.aborted` потому, что открытый рабочий стол сменился за время опроса (окна опроса — с разных столов).
+    public var desktopChanged: Bool
 
-    public init(outcome: Outcome, records: Int = 0) {
+    public init(outcome: Outcome, records: Int = 0, desktopChanged: Bool = false) {
         self.outcome = outcome
         self.records = records
+        self.desktopChanged = desktopChanged
     }
 }
 

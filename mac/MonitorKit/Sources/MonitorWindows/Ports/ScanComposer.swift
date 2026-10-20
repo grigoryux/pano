@@ -5,7 +5,9 @@ import Foundation
 // Склейка описи: ответы приложений (Accessibility) + опись оконного сервера (без заголовков) → `WindowScan`.
 // Чистая функция без обращений к системе — живой слой подаёт ей готовые значения, тесты — подставные.
 //
-//   • окно сервера связывается с окном Accessibility по ПРОЦЕССУ и ТОЧНЫМ границам (±0,5 пт на плавающую точку);
+//   • окно сервера связывается с окном Accessibility по ПРОЦЕССУ и ТОЧНЫМ границам (±0,5 пт на плавающую точку) в два прохода:
+//     сначала окна на экране с окнами, которые обязаны быть на экране, потом остальное; номер окна сервера остаётся у окна
+//     Accessibility (`windowNumber`) — по нему узнаётся стол окна;
 //   • непарные окна сервера классифицируются: приложение скрыто → `hidden`; окно на экране, а Accessibility его не
 //     отдаёт, и все окна приложения, которое не ответило или не успело, → `notExposed` (нельзя сказать, «где» они: на
 //     другом столе или просто не прочитаны); вне экрана → `minimized` (если у приложения есть свёрнутые окна
@@ -114,7 +116,7 @@ public enum ScanComposer {
         var windows: [LiveWindow] = []
         var unresponsive = Set<String>()
         var ordinalByBundle: [String: Int] = [:]
-        var axByPID: [Int32: [(index: Int, frame: CGRect, isMinimized: Bool)]] = [:]
+        var axByPID: [Int32: [Candidate]] = [:]
 
         let ordered = reads.sorted { ($0.target.bundleID, $0.target.pid) < ($1.target.bundleID, $1.target.pid) }
         for (target, reading) in ordered {
@@ -140,21 +142,32 @@ public enum ScanComposer {
                         ordinal: ordinal
                     )
                 )
-                axByPID[target.pid, default: []].append((windows.count - 1, raw.frame, raw.isMinimized))
+                axByPID[target.pid, default: []].append(Candidate(
+                    index: windows.count - 1, frame: raw.frame, isMinimized: raw.isMinimized,
+                    mustBeOnScreen: !raw.isMinimized && !target.isHidden,
+                    mayBeOffScreen: raw.isMinimized || raw.isFullScreen || target.isHidden))
             }
         }
         for target in timedOut { unresponsive.insert(target.bundleID) }
 
-        // Связывание по процессу и точным границам; каждое окно Accessibility занимается не больше одним окном сервера.
+        // Связывание по процессу и точным границам в два прохода; каждое окно Accessibility занимается не больше одним окном сервера.
+        //   1) окна сервера НА ЭКРАНЕ — с окнами Accessibility, которые обязаны быть на экране (не свёрнуты, приложение не скрыто):
+        //      иначе двойник того же размера на другом столе, стоящий в описи раньше, отдал бы видимому окну свой номер и свой стол;
+        //   2) остальные окна сервера — с оставшимися окнами Accessibility, которых на экране может и не быть (свёрнутые, во весь экран
+        //      на другом столе, окна скрытого приложения). Видимое окно, не нашедшее пары на экране, остаётся без номера: стол его
+        //      неизвестен, и это безопаснее чужого стола.
         var claimed = Set<Int>()
         var paired = Set<Int>()
-        for record in known {
-            guard let candidates = axByPID[record.pid] else { continue }
-            if let match = candidates.first(where: { !claimed.contains($0.index) && nearlyEqual($0.frame, record.bounds) }) {
-                claimed.insert(match.index)
-                paired.insert(record.number)
-            }
+        func pair(_ record: ServerWindow, eligible: (Candidate) -> Bool) {
+            guard !paired.contains(record.number), let candidates = axByPID[record.pid],
+                  let match = candidates.first(where: { !claimed.contains($0.index) && eligible($0) && nearlyEqual($0.frame, record.bounds) })
+            else { return }
+            claimed.insert(match.index)
+            paired.insert(record.number)
+            windows[match.index].windowNumber = record.number
         }
+        for record in known where record.isOnScreen { pair(record) { $0.mustBeOnScreen } }
+        for record in known { pair(record) { $0.mayBeOffScreen } }
         // Свёрнутые окна Accessibility без пары: на них «сажаем» непарные окна сервера вне экрана.
         var unpairedMinimized: [Int32: Int] = [:]
         for (pid, frames) in axByPID {
@@ -190,8 +203,20 @@ public enum ScanComposer {
             unresponsiveBundleIDs: unresponsive,
             appsScanned: targets.count,
             windowServerCount: known.count,
-            deadlineHit: !timedOut.isEmpty
+            deadlineHit: !timedOut.isEmpty,
+            onScreenNumbers: Set(known.filter(\.isOnScreen).map(\.number))
         )
+    }
+
+    /// Окно Accessibility — кандидат в пару окну сервера.
+    private struct Candidate {
+        var index: Int
+        var frame: CGRect
+        var isMinimized: Bool
+        /// Не свёрнуто, приложение не скрыто: такое окно на экране, и пара ему — окно сервера на экране.
+        var mustBeOnScreen: Bool
+        /// Свёрнуто, во весь экран или приложение скрыто: такого окна на экране может и не быть.
+        var mayBeOffScreen: Bool
     }
 
     private static func nearlyEqual(_ a: CGRect, _ b: CGRect) -> Bool {
