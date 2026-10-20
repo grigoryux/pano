@@ -130,7 +130,7 @@ public enum JournalPresenter {
         "window.revert_generation": ("Окна: возврат к прежнему снимку", "macwindow", .attention),
         "window.undo": ("Возврат окон отменён", "macwindow", .attention),
         "window.owner_override": ("Окно сдвинуто владельцем: не трогаю", "macwindow", .neutral),
-        "window.permission": ("Право «Универсальный доступ» изменилось", "accessibility", .attention),
+        "window.permission": ("Право «Универсальный доступ»", "accessibility", .attention),
         "window.store": ("Файл окон прочитан", "tray.full", .neutral),
         "window.store_error": ("Файл окон не записан", "macwindow", .bad),
         "window.store_readonly": ("Файл окон только для чтения", "macwindow", .attention),
@@ -351,6 +351,12 @@ public enum JournalPresenter {
             if fields["aborted"] == .bool(true) { return .attention }
             if case .int(let planned)? = fields["planned"], planned > 0, fields["moved"] == .int(0) { return .attention }
             return .good
+        case "window.permission":
+            // Пишется при каждой смене, в том числе при запуске («неизвестно» → «доверено»): выдано — спокойно-зелёное, не тревога.
+            return fields["trusted"] == .bool(true) ? .good : .attention
+        case "window.restore_skipped":
+            // Окна для набора ещё не запомнены — обычный путь (первый запуск, новый набор), не тревога; без права — внимание.
+            return fields["reason"] == .string("no_profile") ? .neutral : .attention
         default:
             break
         }

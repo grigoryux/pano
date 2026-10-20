@@ -44,7 +44,7 @@ struct JournalPresenterTests {
             ("window.freeze", ["reason": "unstable"], "Окна замерли: экраны меняются", "причина: экраны меняются"),
             ("window.shadow", ["origin": "verified", "would_move": 3], "Само не возвращаю: окна не двигаю", "когда: после подтверждения · сдвинула бы 3"),
             ("window.collapse", ["windows": 5, "from_displays": 2], "Окна сгреблись на один экран", "с экранов 2 · окон 5"),
-            ("window.permission", ["trusted": false], "Право «Универсальный доступ» изменилось", "доверено: нет"),
+            ("window.permission", ["trusted": false], "Право «Универсальный доступ»", "доверено: нет"),
         ]
         for (kind, fields, text, detail) in samples {
             let item = entry(kind, fields)
@@ -65,6 +65,11 @@ struct JournalPresenterTests {
         #expect(entry("apply.plan", ["ok": false]).tone == .bad, "ok: false краснит любое событие")
         #expect(entry("power.sleep").tone == .neutral)
         #expect(entry("display.reconfig").tone == .progress)
+        #expect(entry("window.restore_skipped", ["reason": "no_profile"]).tone == .neutral,
+                "окна для набора ещё не запомнены — обычный путь первого запуска, не тревога")
+        #expect(entry("window.restore_skipped", ["reason": "no_permission"]).tone == .attention, "без права — внимание")
+        #expect(entry("window.permission", ["trusted": true]).tone == .good, "запуск с выданным правом — не тревога")
+        #expect(entry("window.permission", ["trusted": false]).tone == .attention)
     }
 
     @Test("Незнакомое не прячется: вид события виден как есть, поля — по порядку ключей")
