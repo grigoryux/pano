@@ -15,20 +15,22 @@ extension DisplayRecorderCore: DisplayHintReceiver {}
 /// По умолчанию автоприменение ВЫКЛЮЧЕНО (режим тени): координатор оценивает набор и пишет в журнал, что сделал бы,
 /// но ничего не меняет. Включает владелец.
 public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration == Duration {
-    private let probe: any DisplayProbe
-    private let modes: any ModeCatalog
-    private let applier: any LayoutApplier
-    private let store: LayoutStore
-    private let sink: any EventSink
-    private let clock: C
-    private let config: StabilizerConfig
-    private let wallTime: @Sendable () -> Date
-    private let startInstant: C.Instant
+    let probe: any DisplayProbe
+    let modes: any ModeCatalog
+    let applier: any LayoutApplier
+    let store: LayoutStore
+    let sink: any EventSink
+    let clock: C
+    let config: StabilizerConfig
+    let wallTime: @Sendable () -> Date
+    let startInstant: C.Instant
 
-    private var state = StabilizerState()
+    var state = StabilizerState()
     private var timers: [StabilizerTimer: Task<Void, Never>] = [:]
     private var probeSequence = 0
     private var stopped = false
+    /// Идёт проверка записи: колбэки от неё самой не должны запускать сбор и применение.
+    var checking = false
 
     /// Фазы для слоя окон: `.unstable` на первый же колбэк, `.verified` — раскладка подтверждена, `.degraded` — нет.
     public nonisolated let phases: AsyncStream<DisplayPhase>
@@ -74,6 +76,20 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
         handle(.hint(hint))
     }
 
+    /// Проверка записи начинается: стабилизатор замирает (таймеры сняты, события игнорируются), чтобы он не вмешивался в наши сдвиги.
+    func beginCheckPause() {
+        checking = true
+        for task in timers.values { task.cancel() }
+        timers.removeAll()
+    }
+
+    /// Проверка записи закончилась: стабилизатор оживает и заново оценивает набор экранов.
+    func endCheckPause() {
+        checking = false
+        state.phase = .idle
+        handle(.started)
+    }
+
     /// Раскладки изменились (владелец сохранил профиль): перечитать.
     public func reloadDocument() async {
         state.document = await store.document
@@ -103,8 +119,8 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
 
     // MARK: - Ход событий
 
-    private func handle(_ event: StabilizerEvent) {
-        guard !stopped else { return }
+    func handle(_ event: StabilizerEvent) {
+        guard !stopped, !checking else { return }
         let now = startInstant.duration(to: clock.now)
         let effects = Stabilizer.reduce(&state, event, now: now, wall: wallTime(), config: config)
         for effect in effects { run(effect) }
