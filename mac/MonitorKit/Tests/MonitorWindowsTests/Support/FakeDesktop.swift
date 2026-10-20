@@ -59,6 +59,9 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         var finishWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
         var scanCount = 0
         var snapshotCount = 0
+        var inventoryCount = 0
+        /// Полная опись оконного сервера, если тест задал её сам; иначе она строится из окон и окон «только сервера».
+        var inventory: [CGWindowEntry]?
         var trusted = true
         var dragIdle = 1_000.0
     }
@@ -68,6 +71,8 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     let scanLatch = Latch()
     /// Шлагбаум на пробу права: тест может остановить её посреди ожидания, пока меняется всё остальное.
     let permissionLatch = Latch()
+    /// Шлагбаум на полную опись оконного сервера: пересчёт столов можно остановить посреди описи.
+    let inventoryLatch = Latch()
 
     init(windows: [LiveWindow] = []) {
         state.withLock { state in
@@ -83,6 +88,7 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     var moveCalls: [MoveRequest] { state.withLock { $0.moveCalls } }
     var scanCount: Int { state.withLock { $0.scanCount } }
     var snapshotCount: Int { state.withLock { $0.snapshotCount } }
+    var inventoryCount: Int { state.withLock { $0.inventoryCount } }
     var finishedMoves: Int { state.withLock { $0.finishedMoves } }
     var cancelledMoves: Int { state.withLock { $0.cancelledMoves } }
 
@@ -136,6 +142,11 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         state.withLock { $0.cgOnly = windows }
     }
 
+    /// Полная опись оконного сервера (окна всех столов) — как её отдал бы оконный сервер; `nil` — строить из окон.
+    func setInventory(_ entries: [CGWindowEntry]?) {
+        state.withLock { $0.inventory = entries }
+    }
+
     func setTrusted(_ trusted: Bool) {
         state.withLock { $0.trusted = trusted }
     }
@@ -184,6 +195,23 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
                 CGWindowEntry(number: Int($0.handle.token), pid: $0.handle.pid, bounds: $0.frame)
             }
             return CGWindowSnapshot(entries: entries)
+        }
+    }
+
+    /// Полная опись: заданная тестом, иначе окна Accessibility (на экране, если не свёрнуты) и окна «только сервера» (не на экране,
+    /// кроме «на экране, но Accessibility не отдаёт»).
+    func inventory() async -> [CGWindowEntry] {
+        state.withLock { $0.inventoryCount += 1 }
+        await inventoryLatch.pass()
+        return state.withLock { state in
+            if let inventory = state.inventory { return inventory }
+            let visible = state.windows.values.sorted { $0.handle.token < $1.handle.token }.map {
+                CGWindowEntry(number: Int($0.handle.token), pid: $0.handle.pid, bounds: $0.frame, bundleID: $0.bundleID, isOnScreen: !$0.isMinimized)
+            }
+            let serverOnly = state.cgOnly.map {
+                CGWindowEntry(number: $0.number, pid: $0.pid, bounds: $0.bounds, bundleID: $0.bundleID, isOnScreen: $0.classification == .notExposed)
+            }
+            return visible + serverOnly
         }
     }
 
@@ -321,7 +349,8 @@ struct Harness {
         document: WindowsDocument? = Scenario.document(),
         windows: [LiveWindow] = Scenario.dumped(),
         settings: WindowSettings = Harness.settings(),
-        rawStoreContents: String? = nil
+        rawStoreContents: String? = nil,
+        desktops: (any DesktopSource)? = nil
     ) throws {
         dir = TempDir()
         storeURL = dir.file("windows.json")
@@ -334,7 +363,7 @@ struct Harness {
         clock = TestClock()
         events = MemoryEventLog()
         coordinator = WindowCoordinator(
-            source: desktop, mover: desktop, permission: desktop, drag: desktop, areas: desktop,
+            source: desktop, mover: desktop, permission: desktop, drag: desktop, areas: desktop, desktops: desktops ?? NoDesktops(),
             store: WindowsStore(url: storeURL), events: events, clock: clock,
             mode: mode, settings: settings, startDate: Self.startDate
         )

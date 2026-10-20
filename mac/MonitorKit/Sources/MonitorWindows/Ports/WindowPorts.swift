@@ -169,16 +169,23 @@ public struct WindowScan: Sendable, Equatable {
     }
 }
 
-/// Окно в дешёвом снимке оконного сервера: номер, владелец, границы. Заголовков нет.
+/// Окно в описи оконного сервера: номер, владелец, границы, на экране ли и приложение. Заголовков нет.
 public struct CGWindowEntry: Sendable, Equatable, Hashable {
     public var number: Int
     public var pid: Int32
     public var bounds: CGRect
+    /// Идентификатор пакета приложения окна (по процессу) — только для значков в окне программы; в журнал, статус и файлы не попадает.
+    /// В дешёвом снимке его нет.
+    public var bundleID: String?
+    /// Окно сейчас на экране (на открытом столе своего экрана, не свёрнуто, приложение не скрыто).
+    public var isOnScreen: Bool
 
-    public init(number: Int, pid: Int32, bounds: CGRect) {
+    public init(number: Int, pid: Int32, bounds: CGRect, bundleID: String? = nil, isOnScreen: Bool = true) {
         self.number = number
         self.pid = pid
         self.bounds = bounds
+        self.bundleID = bundleID
+        self.isOnScreen = isOnScreen
     }
 }
 
@@ -222,6 +229,17 @@ public protocol WindowSource: Sendable {
     /// Полный опрос через Accessibility с классификацией того, чего Accessibility не видит. Сам держит дедлайн
     /// и ограничение числа приложений параллельно; зависшее приложение не задерживает остальные.
     func scan() async -> WindowScan
+    /// Полная опись оконного сервера БЕЗ Accessibility и без заголовков: окна ВСЕХ столов (и свёрнутые, и не на экране) — слой 0,
+    /// обычные приложения с идентификатором пакета (не скрытые: их окон не видно ни на одном столе), от 100×100 пт, по порядку описи
+    /// (спереди назад). Дороже дешёвого снимка (десятки миллисекунд), поэтому слой окон берёт её, только пока открыто окно программы.
+    func inventory() async -> [CGWindowEntry]
+}
+
+extension WindowSource {
+    /// Источник без полной описи (подставные стенды): то, что на экране сейчас.
+    public func inventory() async -> [CGWindowEntry] {
+        await cgSnapshot().entries
+    }
 }
 
 /// Просьба поставить окно.

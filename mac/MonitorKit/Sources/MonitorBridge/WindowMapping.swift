@@ -41,7 +41,8 @@ enum WindowMapping {
             status: shown,
             counts: WindowCounts(seen: status.seenWindows ?? 0, known: status.knownWindows ?? 0, saved: status.profileRecords),
             hasProfile: status.profileRecords > 0,
-            canUndo: status.canUndo)
+            canUndo: status.canUndo,
+            desksRevision: status.desksRevision)
     }
 
     /// «Призрак» окна на холсте по записи слоя окон. Номер записи непрозрачный: имени приложения и заголовка в нём нет;
@@ -58,25 +59,34 @@ enum WindowMapping {
 
     // MARK: Рабочие столы
 
-    /// Рабочие столы экранов для окна по сводкам слоя окон. ПОКА слой окон не знает столов (номера появятся вместе с источником
-    /// столов), отдаётся честное «столы неизвестны»: открытый стол без номера — то, что сейчас на экране, остальное — «стол
-    /// неизвестен». Пустые экраны не отдаются; экраны идут по месту (`SlotID`), а не по порядку слоя. Порядок приложений внутри
-    /// экрана (по убыванию числа окон) слой уже задал — переводчик его не меняет. Идентификатор пакета идёт только в значок.
-    static func desks(_ summaries: [ScreenAppsSummary]) -> DesksSnapshot {
-        let screens = summaries
-            .filter { !$0.isEmpty }
-            .sorted { $0.slot < $1.slot }
-            .map { summary in
-                ScreenDesktops(
-                    slot: summary.slot,
-                    desktops: [DesktopOnScreen(
-                        id: "now.\(summary.slot.rawValue)", kind: .regular(number: nil), isCurrent: true,
-                        apps: summary.here.map(appOnScreen)
-                    )],
-                    unknown: summary.otherDesktops.map(appOnScreen)
-                )
-            }
-        return DesksSnapshot(source: .none, screens: screens)
+    /// Рабочие столы для окна по тому, что знает слой окон: источник (точно — ответ системы; приблизительно — файл настроек; нет),
+    /// столы каждого экрана по порядку Mission Control (номер обычного стола, во весь экран, открытый) с приложениями, «на всех
+    /// столах», «стол неизвестен» и окна для холста. Экраны идут по месту, порядок приложений и окон задал слой — переводчик его не
+    /// меняет. Идентификатор пакета идёт только в значок, ключ стола — только в выбор стола; номер окна — непрозрачная строка.
+    static func desks(_ report: DesksReport) -> DesksSnapshot {
+        let source: DesktopsSource = switch report.source {
+        case .exact: .exact
+        case .file: .approximate
+        case .none: .none
+        }
+        let screens = report.screens.sorted { $0.slot < $1.slot }.map { screen in
+            ScreenDesktops(
+                slot: screen.slot,
+                desktops: screen.desktops.map { desk in
+                    DesktopOnScreen(
+                        id: desk.id, kind: desk.isFullScreen ? .fullScreen : .regular(number: desk.number), isCurrent: desk.isCurrent,
+                        apps: desk.apps.map(appOnScreen))
+                },
+                everywhere: screen.everywhere.map(appOnScreen),
+                unknown: screen.unknown.map(appOnScreen),
+                sharedAcrossScreens: screen.sharedAcrossScreens)
+        }
+        let windows = report.windows.map { window in
+            DeskWindow(
+                id: String(window.number), slot: window.slot, frame: window.frame, desktopID: window.desktopID, bundleID: window.bundleID,
+                order: window.order)
+        }
+        return DesksSnapshot(source: source, screens: screens, windows: windows)
     }
 
     private static func appOnScreen(_ count: AppCount) -> AppOnScreen {

@@ -4,7 +4,9 @@
 #   ⛔ Фокус и окна владельца: программа не выхватывает фокус (`activate`) нигде, кроме обработчика клика владельца.
 #   ⛔ Приватность: заголовки окон из оконного сервера (`kCGWindowName`) не читаем — заголовки берём через
 #      Accessibility, иначе macOS спросит право на запись экрана.
-#   ⛔ Закрытые вызовы: `_AXUIElementGetWindow` не используем (окна опознаём открытыми средствами).
+#   ⛔ Закрытые вызовы: `_AXUIElementGetWindow` не используем (окна опознаём открытыми средствами). Единственное исключение —
+#      три функции ЧТЕНИЯ рабочих столов (решение владельца 20.10.2026), только в MonitorMac/Windows/SkyLightSpaces.swift:
+#      `dlopen`/`dlsym`, имя библиотеки и имена `SLS…` — только там, и строкой — только эти три имени.
 #   ⛔ Запись: Accessibility-запись окон — только в MonitorMac/Windows/, запись конфигурации экранов — только
 #      в MonitorMac/Displays/. Остальной код (и тесты) ничего на экране и в окнах изменить не может.
 #   ⛔ Окна на экране: «вывести окно вперёд» (`orderFront*`, `makeKey*`) — только в обработчике клика владельца
@@ -43,6 +45,25 @@ forbid "захват фокуса (activate) вне MonitorFeatures/OwnerAction.
   'MonitorKit/Sources/MonitorFeatures/OwnerAction\.swift'
 forbid "заголовки окон из оконного сервера (kCGWindowName)" 'kCGWindowName'
 forbid "закрытый _AXUIElementGetWindow" '_AXUIElementGetWindow'
+# Шаблон `CGS[A-Z]` здесь нельзя: он ловит открытый ключ сеанса `CGSSessionScreenIsLocked` (SelfChecks+Windows.swift).
+forbid "закрытые вызовы (только чтение столов в SkyLightSpaces.swift)" 'dlopen|dlsym|SkyLight|\bSLS[A-Z]' \
+  'MonitorKit/Sources/MonitorMac/Windows/SkyLightSpaces\.swift'
+
+# В самом SkyLightSpaces.swift: имена функций строкой — только три разрешённых (ничего пишущего), `dlsym` — только с ними,
+# `dlopen` — только уже загруженной библиотеки (RTLD_NOLOAD), без загрузки чего-то нового.
+spaces_file="MonitorKit/Sources/MonitorMac/Windows/SkyLightSpaces.swift"
+if [ -f "$spaces_file" ]; then
+  allowed_sls='SLSMainConnectionID|SLSCopyManagedDisplaySpaces|SLSCopySpacesForWindows'
+  code="$(grep -nE '.' "$spaces_file" | grep -vE '^[0-9]+:[[:space:]]*//' || true)"
+  extra_names="$(printf '%s\n' "$code" | grep -oE '"SLS[A-Za-z0-9_]*"' | grep -vxE "\"($allowed_sls)\"" || true)"
+  odd_dlsym="$(printf '%s\n' "$code" | grep -E 'dlsym\(' | grep -vE "dlsym\([^,]+, *\"($allowed_sls)\"\)" || true)"
+  odd_dlopen="$(printf '%s\n' "$code" | grep -E 'dlopen\(' | grep -vE 'dlopen\("/System/Library/PrivateFrameworks/SkyLight\.framework/SkyLight", *RTLD_NOLOAD' || true)"
+  if [ -n "$extra_names$odd_dlsym$odd_dlopen" ]; then
+    echo "ЗАПРЕЩЕНО: в SkyLightSpaces.swift — только три функции чтения столов и только уже загруженная библиотека"
+    printf '%s\n' "$extra_names" "$odd_dlsym" "$odd_dlopen" | sed '/^$/d' | head -20 | sed 's/^/  /'
+    violations=$((violations + 1))
+  fi
+fi
 forbid "запись в окна чужих программ (Accessibility) вне MonitorMac/Windows/" \
   'AXUIElementSetAttributeValue|AXUIElementPerformAction|AXUIElementPostKeyboardEvent' \
   'MonitorKit/Sources/MonitorMac/Windows/'

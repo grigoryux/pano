@@ -38,6 +38,22 @@ enum CGInventory {
         return result
     }
 
+    /// Полная опись для рабочих столов: окна ВСЕХ столов (и не на экране) — слой 0, обычные приложения с Dock с идентификатором
+    /// пакета (не сама программа и не скрытые ⌘H: их окон не видно ни на одном столе), не меньше 100×100 пт; по порядку описи
+    /// оконного сервера (спереди назад). Приложение — по процессу (`NSRunningApplication`), заголовков нет.
+    static func inventory() -> [CGWindowEntry] {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        var bundleByPID: [pid_t: String] = [:]
+        for app in NSWorkspace.shared.runningApplications
+        where app.activationPolicy == .regular && !app.isTerminated && !app.isHidden && app.processIdentifier != ownPID {
+            if let bundleID = app.bundleIdentifier { bundleByPID[app.processIdentifier] = bundleID }
+        }
+        return allWindows().compactMap { window in
+            guard window.isKnown, let bundleID = bundleByPID[window.pid] else { return nil }
+            return CGWindowEntry(number: window.number, pid: window.pid, bounds: window.bounds, bundleID: bundleID, isOnScreen: window.isOnScreen)
+        }
+    }
+
     /// Дешёвая сводка для ритма снимков: только то, что может попасть в профили, — окна слоя 0 приложений с Dock (не
     /// считая самой программы) размером не меньше 120×80 пт. Мерцание служебных окон (оверлеи, окна фоновых программ)
     /// сюда не входит: иначе оно бесконечно сбрасывало бы пятисекундное затишье, и опрос не наступал бы никогда.

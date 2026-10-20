@@ -14,7 +14,8 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         var modes: [WindowMode] = []
         var calls: [String] = []
         var ghostRecords: [GhostRecord] = []
-        var screenAppsRecords: [ScreenAppsSummary] = []
+        var desksReport = DesksReport.empty
+        var watched: [Bool] = []
         var movePlacementResult = true
         var deleteResult = false
     }
@@ -64,7 +65,9 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
 
     func ghosts() async -> [GhostRecord] { state.withLock { $0.ghostRecords } }
 
-    func screenApps() async -> [ScreenAppsSummary] { state.withLock { $0.screenAppsRecords } }
+    func desks() async -> DesksReport { state.withLock { $0.desksReport } }
+
+    func setDesksWatched(_ watched: Bool) async { state.withLock { $0.watched.append(watched) } }
 
     func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) async -> Bool {
         state.withLock {
@@ -85,9 +88,11 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
     func set(restore report: RestoreReport) { state.withLock { $0.restore = report } }
     func set(undo report: UndoReport) { state.withLock { $0.undo = report } }
     func set(ghosts records: [GhostRecord]) { state.withLock { $0.ghostRecords = records } }
-    func set(screenApps summaries: [ScreenAppsSummary]) { state.withLock { $0.screenAppsRecords = summaries } }
+    func set(desks report: DesksReport) { state.withLock { $0.desksReport = report } }
     func set(movePlacementResult result: Bool) { state.withLock { $0.movePlacementResult = result } }
     func set(deleteResult result: Bool) { state.withLock { $0.deleteResult = result } }
     var calls: [String] { state.withLock { $0.calls } }
     var modes: [WindowMode] { state.withLock { $0.modes } }
+    /// Что окно программы говорило слою: открыто (`true`) или закрыто (отдельно от `calls`: это не действие владельца).
+    var watched: [Bool] { state.withLock { $0.watched } }
 }

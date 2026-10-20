@@ -134,6 +134,7 @@ public enum JournalPresenter {
         "window.store": ("Файл окон прочитан", "tray.full", .neutral),
         "window.store_error": ("Файл окон не записан", "macwindow", .bad),
         "window.store_readonly": ("Файл окон только для чтения", "macwindow", .attention),
+        "window.desktops": ("Рабочие столы: откуда программа их знает", "macwindow.on.rectangle", .neutral),
         // Устаревшие виды (первые наброски; `screens.*` писались без `power.`)
         "screens.sleep": ("Экраны уснули", "display", .neutral),
         "screens.wake": ("Экраны проснулись", "display", .neutral),
@@ -176,6 +177,7 @@ public enum JournalPresenter {
         "failed": "не удалось", "aborted": "прервано", "trusted": "доверено", "error": "ошибка", "slots": "мест",
         "step": "шаг", "code": "код", "screens": "экраны", "dy": "сдвиг", "win": "окон на экранах", "win_all": "окон всего",
         "found": "версия файла", "current": "набор подключён сейчас",
+        "source": "источник",
     ]
 
     /// Единицы у чисел: число и единица стоят вместе («заняло: 25031 мс»).
@@ -229,6 +231,10 @@ public enum JournalPresenter {
             "fresh": "первый запуск", "loaded": "прочитаны", "recovered_from_backup": "взяты из копии",
             "corrupt_moved_aside": "файл повреждён, отложен", "read_only_newer_schema": "файл от новой версии",
             "corrupt": "файл повреждён, отложен", "newer_schema": "файл от новой версии", "recovered": "взяты из копии",
+        ],
+        // Рабочие столы (`window.desktops`): точно и сразу — ответ самой системы; по файлу настроек — с задержкой, только для показа.
+        "source": [
+            "skylight": "ответ системы, точно и сразу", "file": "файл настроек системы, с задержкой", "none": "столы неизвестны",
         ],
     ]
 

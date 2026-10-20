@@ -16,8 +16,10 @@ import MonitorCore
 //   • «призраки» для холста (`ghosts()`): записи активного слоя профиля и их состояние (на месте / сдвинет / ждёт) по
 //     последнему плану или опросу, без нового живого опроса; владелец переносит призрака (`movePlacement`) и убирает
 //     профиль набора (`deleteProfile`) — координатор держит документ в памяти и сам перезаписывает файл целиком;
-//   • «приложения по экранам» (`screenApps()`): по последнему опросу, какие приложения держат окна на каждом экране набора — на виду
-//     и на других столах этого экрана; из памяти, без нового опроса; опрос, начатый при другой фазе экранов, в сводку не идёт.
+//   • рабочие столы (`desks()`): каждый такт — раскладка столов (дёшево: доли миллисекунды); пока открыто окно программы
+//     (`setDesksWatched`) — ещё полная опись оконного сервера и столы окон (с кэшем по номеру окна): приложения по столам и окна
+//     для холста. Смена стола — пересчёт сразу и ещё раз через 0,5 с. Любая смена — `desksRevision` растёт; опрос Accessibility для
+//     столов не нужен. Источник столов пишется в журнал (`window.desktops`) при запуске и при смене источника.
 //
 // Порядок работы: один проход (восстановление или отмена) за раз; запрос, пришедший во время прохода, не теряется, а
 // откладывается и запускается сразу после него. Обращения к Accessibility (опрос, перемещение) не пересекаются.
@@ -90,6 +92,7 @@ public actor WindowCoordinator {
     private let permission: any PermissionProbe
     private let drag: any DragProbe
     private let areaProvider: any DisplayAreaProvider
+    private let desktops: any DesktopSource
     private let store: WindowsStore
     private let events: any EventSink
     private let time: TimeSource
@@ -122,10 +125,6 @@ public actor WindowCoordinator {
     /// Что о каждой записи активного слоя сказал последний план или опрос (для призраков на холсте). Ключ — номер записи;
     /// память не шире активного слоя и сбрасывается при смене набора экранов.
     private var ghostStates: [UUID: GhostState] = [:]
-    /// Какие приложения держат окна на каждом экране подтверждённого набора по последнему опросу (для карточек экранов и значков в
-    /// окне программы). Считается там же, где `lastScanCounts`; не шире набора экранов (по сводке на экран) и сбрасывается при смене
-    /// набора, как память призраков: границы прежнего набора новому не годятся.
-    private var screenAppsMemory: [ScreenAppsSummary] = []
     /// Ход идущего возврата окон.
     private var restoreProgress: RestoreProgress?
 
@@ -141,6 +140,30 @@ public actor WindowCoordinator {
     private var retryTimer: Wakeup?
     private var verifyTimer: Wakeup?
 
+    // MARK: Рабочие столы
+
+    /// Окно программы открыто: держим свежими приложения по столам и окна для холста (полная опись — только тогда).
+    private var desksWatched = false
+    /// Что слой знает о столах сейчас (для окна программы). Без подтверждённого набора экранов — пусто: места экранов неизвестны.
+    private var desksMemory = DesksReport.empty
+    /// Растёт при каждой смене `desksMemory`.
+    private var desksRevision = 0
+    /// Последняя раскладка столов по местам: сменилось её строение — запомненные столы окон сбрасываются.
+    private var desktopLayout: DesktopLayout?
+    /// Столы окон по номерам окон — ответы источника (не выводы по видимости). Сбрасывается при смене набора экранов, пробуждении,
+    /// смене раскладки столов, открытии окна программы.
+    private var desktopCache: [Int: WindowDesktop] = [:]
+    /// Растёт при каждом сбросе кэша: пересчёт, на время которого пришёлся сброс, свой устаревший кэш не записывает.
+    private var desktopCacheReset = 0
+    /// Какой источник столов назван в журнале последним.
+    private var loggedDesktopSource: DesktopSourceKind?
+    /// Пересчёты столов идут по одному; просьба во время пересчёта — ещё один проход сразу после него.
+    private var desksRefreshRunning = false
+    private var desksRefreshAgain = false
+    private var desksRefreshWaiters: [CheckedContinuation<Void, Never>] = []
+    /// Повторный пересчёт через 0,5 с после смены стола.
+    private var desksTimer: Wakeup?
+
     private let statusContinuation: AsyncStream<WindowStatus>.Continuation
     /// Состояние для интерфейса при каждом изменении (только числа). Хранится последнее значение.
     public nonisolated let statuses: AsyncStream<WindowStatus>
@@ -151,12 +174,14 @@ public actor WindowCoordinator {
     ///   - mode: `.shadow` по умолчанию — ничего не двигаем, только пишем в журнал, что сделали бы.
     ///   - clock: любые часы с `Duration` (в программе `ContinuousClock`, в тестах ручные).
     ///   - startDate: настенное время начала работы; нужно для отметок в профиле и журнале (в тестах задаётся).
+    ///   - desktops: источник рабочих столов; по умолчанию — «столов не знаю».
     public init(
         source: any WindowSource,
         mover: any WindowMover,
         permission: any PermissionProbe,
         drag: any DragProbe,
         areas: any DisplayAreaProvider = BoundsDisplayAreas(),
+        desktops: any DesktopSource = NoDesktops(),
         store: WindowsStore,
         events: any EventSink = NullEventSink(),
         clock: some Clock<Duration>,
@@ -169,6 +194,7 @@ public actor WindowCoordinator {
         self.permission = permission
         self.drag = drag
         self.areaProvider = areas
+        self.desktops = desktops
         self.store = store
         self.events = events
         self.time = TimeSource(clock)
@@ -205,6 +231,7 @@ public actor WindowCoordinator {
     /// оба потока закончились или задачу отменили.
     public func run(phases: AsyncStream<DisplayPhase>, triggers: AsyncStream<WindowTrigger>) async {
         await refreshPermission(force: true)
+        await refreshDesks()  // источник столов — в журнал при запуске (столы по местам появятся с подтверждённым набором)
         publishStatus()
         await withTaskGroup(of: Bool.self) { group in
             group.addTask {
@@ -253,7 +280,8 @@ public actor WindowCoordinator {
             knownWindows: lastScanCounts?.known,
             canUndo: !undoJournal.isEmpty && undoEpoch == epoch?.number,
             restoring: restoreProgress,
-            fingerprint: epoch?.fingerprint
+            fingerprint: epoch?.fingerprint,
+            desksRevision: desksRevision
         )
     }
 
@@ -273,7 +301,7 @@ public actor WindowCoordinator {
             ledger.clear()
             forgetUndoJournal()
             ghostStates = [:]
-            screenAppsMemory = []
+            forgetDesks()
             gate.displaysUnstable()
             log("window.freeze", ["reason": "unstable"])
         case .degraded:
@@ -281,7 +309,7 @@ public actor WindowCoordinator {
             ledger.clear()
             forgetUndoJournal()
             ghostStates = [:]
-            screenAppsMemory = []
+            forgetDesks()
             gate.displaysDegraded()
             log("window.freeze", ["reason": "degraded"])
         case .verified(let verified):
@@ -290,7 +318,7 @@ public actor WindowCoordinator {
                 epochStateNumber = verified.number
                 ledger.clear()  // отложенные записи прежнего набора экранов новому не нужны
                 ghostStates = [:]  // и план прежнего набора новому не годится
-                screenAppsMemory = []  // и сводка по границам прежних экранов тоже
+                forgetDesks()  // и столы по местам прежних экранов тоже: до ближайшего такта столов не знаем
             }
             if undoEpoch != verified.number { forgetUndoJournal() }
             epoch = verified
@@ -301,7 +329,7 @@ public actor WindowCoordinator {
         publishStatus()
     }
 
-    func handle(trigger: WindowTrigger) {
+    func handle(trigger: WindowTrigger) async {
         let now = time.now()
         switch trigger {
         case .willSleep:
@@ -315,10 +343,16 @@ public actor WindowCoordinator {
             gate.systemAwake(since: now)
             cadence.invalidate()
             updater.invalidateBaseline()
-        case .activeSpaceChanged, .appLaunched:
+            resetDesktopCache()  // за время сна окна могли разойтись по столам как угодно
+        case .activeSpaceChanged:
+            // Открытый стол сменился: столы — сразу (до статуса, чтобы окно получило новую ревизию одним сообщением) и ещё раз
+            // через 0,5 с, когда оконный сервер доложит окна нового стола.
+            await refreshDesks()
+            scheduleDesksSettle()
+        case .appLaunched:
             break
         }
-        if epoch != nil, ledger.trigger(trigger, at: now) {
+        if epoch != nil, ledger.trigger(trigger, at: time.now()) {
             scheduleRetry()
         }
         publishStatus()
@@ -344,6 +378,8 @@ public actor WindowCoordinator {
             return
         }
         let gen = generation
+        await refreshDesks()
+        guard gen == generation else { return }
         let snapshot = await source.cgSnapshot()
         guard gen == generation else { return }
         let now = time.now()
@@ -380,7 +416,7 @@ public actor WindowCoordinator {
         scanRunning = true
         defer { scanRunning = false }
         let gen = generation
-        let scan = await exclusiveScan(epoch: epoch, generation: gen)
+        let scan = await exclusiveScan()
         guard gen == generation else {
             log("window.capture_discarded", ["why": "phase_changed"])
             return
@@ -430,7 +466,7 @@ public actor WindowCoordinator {
             let status = gate.status(at: time.now())
             if !status.isOpen { return SaveReport(outcome: .captureClosed(status.blocks)) }
         }
-        let scan = await exclusiveScan(epoch: epoch, generation: gen)
+        let scan = await exclusiveScan()
         guard gen == generation else { return SaveReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return SaveReport(outcome: .aborted) }
@@ -496,12 +532,130 @@ public actor WindowCoordinator {
         }
     }
 
-    /// Приложения по экранам для окна программы: кто держит окна на каждом экране подтверждённого набора — на виду и на других столах
-    /// этого экрана, по последнему опросу (снимок профиля, возврат, отмена, «Сохранить окна»). Живого опроса не делает, только читает
-    /// память, поэтому вызывать можно при каждой перерисовке. Набор экранов не подтверждён или опроса ещё не было — пусто.
-    /// ⛔ Идентификаторы пакетов — только для значков: в журнал, статус и файлы они не попадают.
-    public func screenApps() -> [ScreenAppsSummary] {
-        screenAppsMemory
+    // MARK: Рабочие столы
+
+    /// Рабочие столы для окна программы: столы каждого экрана подтверждённого набора, а пока окно программы открыто — ещё приложения
+    /// по столам и окна для холста. Только память (пересчитывает такт и смена стола), поэтому вызывать можно при каждой перерисовке.
+    /// Набор экранов не подтверждён — пусто.
+    /// ⛔ Идентификаторы пакетов и ключи столов — только для значков и выбора стола: в журнал, статус и файлы они не попадают.
+    public func desks() -> DesksReport {
+        desksMemory
+    }
+
+    /// Окно программы открыто (`true`) или закрыто. Пока открыто, каждый такт берётся полная опись оконного сервера и столы окон;
+    /// закрыто — только раскладка столов (дёшево), приложения и окна из памяти убираются.
+    public func setDesksWatched(_ watched: Bool) async {
+        guard watched != desksWatched else { return }
+        desksWatched = watched
+        resetDesktopCache()  // пока окно было закрыто, столы окон не проверялись: запомненное могло устареть
+        if watched {
+            await refreshDesks()
+        } else if let desktopLayout, epoch != nil {
+            updateDesks(DesksComposer.layoutOnly(desktopLayout))
+        }
+        publishStatus()
+    }
+
+    /// Пересчитывает столы. Пересчёты идут по одному: просьба во время идущего — ещё один проход сразу после него; вызвавший
+    /// возвращается, когда столы отражают мир не раньше его просьбы.
+    func refreshDesks() async {
+        if desksRefreshRunning {
+            desksRefreshAgain = true
+            await withCheckedContinuation { desksRefreshWaiters.append($0) }
+            return
+        }
+        desksRefreshRunning = true
+        repeat {
+            desksRefreshAgain = false
+            await refreshDesksOnce()
+        } while desksRefreshAgain
+        desksRefreshRunning = false
+        let waiters = desksRefreshWaiters
+        desksRefreshWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
+
+    /// Один пересчёт: раскладка (каждый раз), при открытом окне программы — опись и столы окон. После каждого ожидания — проверка
+    /// поколения: пришла новая фаза экранов — результат относится к прежним местам и выбрасывается.
+    private func refreshDesksOnce() async {
+        let gen = generation
+        let reading = await desktops.reading()
+        guard gen == generation else { return }
+        noteDesktopSource(reading.source)
+        guard let epoch, case .verified = phase else { return }
+        let layout = DesktopLayout.make(reading, slots: epoch.slots)
+        if layout.structure != desktopLayout?.structure { resetDesktopCache() }
+        desktopLayout = layout
+        guard desksWatched else {
+            updateDesks(DesksComposer.layoutOnly(layout))
+            return
+        }
+        let cacheReset = desktopCacheReset
+        let windows = await source.inventory()
+        guard gen == generation else { return }
+        let ask = DesktopAnnotator.numbersToAsk(windows, layout: layout, cache: desktopCache)
+        let answers = ask.isEmpty ? [:] : await desktops.desktops(of: ask)
+        guard gen == generation else { return }
+        guard desksWatched else {
+            updateDesks(DesksComposer.layoutOnly(layout))
+            return
+        }
+        guard cacheReset == desktopCacheReset else {
+            desksRefreshAgain = true  // кэш сбросили, пока шли запросы: пересчитать с чистого
+            return
+        }
+        let slotBounds = epoch.slots.mapValues(\.bounds)
+        let marked = DesktopAnnotator.annotate(
+            windows, layout: layout, slotBounds: slotBounds, cache: desktopCache, asked: Set(ask), answers: answers)
+        desktopCache = marked.cache
+        updateDesks(DesksComposer.compose(layout: layout, windows: windows, desktops: marked.desktops, slotBounds: slotBounds))
+    }
+
+    /// Новое знание о столах: ревизия растёт, окно получает статус сразу (не дожидаясь конца такта, где может идти опрос окон).
+    private func updateDesks(_ report: DesksReport) {
+        guard report != desksMemory else { return }
+        desksMemory = report
+        desksRevision += 1
+        publishStatus()
+    }
+
+    /// Места экранов сменились или стали неизвестны: столы прежних мест не годятся.
+    private func forgetDesks() {
+        desktopLayout = nil
+        resetDesktopCache()
+        desksTimer?.task.cancel()
+        desksTimer = nil
+        guard desksMemory != .empty else { return }
+        desksMemory = .empty
+        desksRevision += 1
+    }
+
+    private func resetDesktopCache() {
+        desktopCache = [:]
+        desktopCacheReset += 1
+    }
+
+    /// Источник столов — в журнал при первом чтении и при каждой смене (не каждый такт).
+    private func noteDesktopSource(_ kind: DesktopSourceKind) {
+        guard kind != loggedDesktopSource else { return }
+        loggedDesktopSource = kind
+        log("window.desktops", ["source": .string(kind.rawValue)])
+    }
+
+    /// Ещё один пересчёт через 0,5 с после смены стола; новая смена стола откладывает его (пачка переключений — один пересчёт).
+    private func scheduleDesksSettle() {
+        guard epoch != nil else { return }
+        desksTimer?.task.cancel()
+        let gen = generation
+        let at = time.now() + settings.spaceSettleDelay
+        desksTimer = Wakeup(
+            task: Task {
+                do { try await time.sleepUntil(at) } catch { return }
+                guard gen == generation else { return }
+                await refreshDesks()
+            },
+            at: at
+        )
     }
 
     /// Владелец перенёс призрака: запись активного слоя получает новый экран и положение в долях экрана (`frac` берётся как есть,
@@ -707,7 +861,7 @@ public actor WindowCoordinator {
         var awaited = Set<Task<Void, Never>>()
         while true {
             let now = time.now()
-            let due = [restoreTimer, retryTimer, verifyTimer].compactMap { $0 }.filter { $0.at <= now && !awaited.contains($0.task) }
+            let due = [restoreTimer, retryTimer, verifyTimer, desksTimer].compactMap { $0 }.filter { $0.at <= now && !awaited.contains($0.task) }
             if due.isEmpty { return }
             for wakeup in due {
                 awaited.insert(wakeup.task)
@@ -734,9 +888,11 @@ public actor WindowCoordinator {
         restoreTimer?.task.cancel()
         retryTimer?.task.cancel()
         verifyTimer?.task.cancel()
+        desksTimer?.task.cancel()
         restoreTimer = nil
         retryTimer = nil
         verifyTimer = nil
+        desksTimer = nil
         deferredPass = nil
     }
 
@@ -760,21 +916,17 @@ public actor WindowCoordinator {
         }
     }
 
-    private func exclusiveScan(epoch: DisplayEpoch, generation: Int) async -> WindowScan {
+    private func exclusiveScan() async -> WindowScan {
         await acquireAccess()
         defer { releaseAccess() }
         let scan = await source.scan()
-        noteScan(scan, epoch: epoch, generation: generation)
+        noteScan(scan)
         return scan
     }
 
-    /// Запоминает, что показал опрос: сколько окон видно и известно, и какие приложения на каком экране. `epoch` и `generation` —
-    /// набор экранов и поколение, при которых опрос начат. Если поколение с тех пор сменилось, окна в опросе стоят по прежним
-    /// границам (или посреди сгребания), и сводка по ним была бы неверной: она не запоминается.
-    private func noteScan(_ scan: WindowScan, epoch: DisplayEpoch, generation scanGeneration: Int) {
+    /// Запоминает, что показал опрос: сколько окон видно Accessibility и сколько знает оконный сервер (строка «видно N из M»).
+    private func noteScan(_ scan: WindowScan) {
         lastScanCounts = (seen: scan.windows.count, known: scan.windowServerCount)
-        guard scanGeneration == generation else { return }
-        screenAppsMemory = ScreenAppsComposer.compose(scan: scan, slotBounds: epoch.slots.mapValues(\.bounds))
     }
 
     /// Перемещение с потолком по времени: зависший порт не должен держать проход (и условия снимка) вечно. Отмена
@@ -834,7 +986,7 @@ public actor WindowCoordinator {
         defer { releaseAccess() }
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let scan = await source.scan()
-        noteScan(scan, epoch: epoch, generation: gen)
+        noteScan(scan)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
@@ -1035,7 +1187,7 @@ public actor WindowCoordinator {
         verifyTimer?.task.cancel()
         verifyTimer = nil
         let scan = await source.scan()
-        noteScan(scan, epoch: epoch, generation: gen)
+        noteScan(scan)
         guard gen == generation else { return UndoReport(outcome: .aborted) }
 
         var report = UndoReport(outcome: .undone)

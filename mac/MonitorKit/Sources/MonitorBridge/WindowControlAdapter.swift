@@ -25,8 +25,10 @@ public protocol WindowLayerBackend: Sendable {
     func setMode(_ mode: WindowMode) async
     /// «Призраки» окон для холста: записи активного слоя профиля текущего набора (по памяти, без опроса).
     func ghosts() async -> [GhostRecord]
-    /// Приложения по экранам: кто держит окна на каждом экране набора — на виду и на других столах (по памяти, без опроса).
-    func screenApps() async -> [ScreenAppsSummary]
+    /// Рабочие столы: столы каждого экрана, приложения по столам и окна для холста (по памяти, без опроса).
+    func desks() async -> DesksReport
+    /// Окно программы открыто или закрыто: пока открыто, слой держит свежими приложения по столам и окна для холста.
+    func setDesksWatched(_ watched: Bool) async
     /// Перенос призрака владельцем; `false` — записи нет, набор не подтверждён или файл не записался.
     func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) async -> Bool
     /// Удаляет окна набора экранов по отпечатку; `false` — для набора окон не записано или файл не записался.
@@ -104,8 +106,10 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         broadcast.stream()
     }
 
+    /// Переводит состояние слоя и рассылает его окну — только если оно отличается от прошлого: слой отдаёт состояние каждый такт
+    /// (2 с), и одинаковые подряд заставляли бы окно перечитывать холст и файл окон впустую, даже закрытое.
     private func publish(_ status: MonitorWindows.WindowStatus) {
-        let state = book.withLock { book -> WindowLayerState in
+        let changed = book.withLock { book -> WindowLayerState? in
             if let last = status.lastRestore, WindowMapping.isEventful(last), last.at != book.lastReal?.at {
                 book.lastReal = last
                 book.lastRealSet = status.fingerprint ?? ""
@@ -117,10 +121,11 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
             var shown = book.lastReal
             if let set = status.fingerprint, let boundTo = book.lastRealSet, set != boundTo { shown = nil }
             let state = WindowMapping.layerState(status, lastReal: shown)
+            guard state != book.current else { return nil }
             book.current = state
             return state
         }
-        broadcast.emit(state)
+        if let changed { broadcast.emit(changed) }
     }
 
     // MARK: Что видно окну
@@ -130,14 +135,16 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         await backend.ghosts().map(WindowMapping.ghost)
     }
 
-    /// Рабочие столы экранов и приложения на них (по последнему опросу слоя окон, без нового). Идентификатор пакета нужен окну
-    /// только для значка.
+    /// Рабочие столы экранов, приложения по столам и окна для холста — что слой окон знает сейчас, без нового опроса. Идентификатор
+    /// пакета нужен окну только для значка, ключ стола — только для выбора стола.
     public func desks() async -> DesksSnapshot {
-        WindowMapping.desks(await backend.screenApps())
+        WindowMapping.desks(await backend.desks())
     }
 
-    /// Окно программы открыто или закрыто. Пока слой окон не держит столы отдельно, сказать ему нечего.
-    public func setDesksWatched(_ watched: Bool) async {}
+    /// Окно программы открыто или закрыто: слой окон держит приложения по столам и окна для холста свежими только при открытом.
+    public func setDesksWatched(_ watched: Bool) async {
+        await backend.setDesksWatched(watched)
+    }
 
     public func profileInfo() async -> [WindowProfileInfo] {
         guard let windowsFile else { return [] }
