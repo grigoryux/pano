@@ -40,9 +40,11 @@ public final class AppModel {
     @ObservationIgnored public var timeZone: TimeZone = .current
     /// «0.1.0 (12)» — версия работающей программы; ставит оболочка. Нет — строка в настройках не показывается.
     @ObservationIgnored public var versionText: String?
+    /// Значки приложений из системы (ставит оболочка; в тестах значков нет — вид рисует запасной знак).
+    @ObservationIgnored public var icons: any AppIconProviding = NoAppIcons.shared
     /// Как программа называется в списке системных настроек («Monitor», у отладочной сборки другое имя); ставит оболочка.
     /// Нужно тексту права: «включите Monitor в списке…».
-    @ObservationIgnored public var appName = "Monitor"
+    @ObservationIgnored public var appName = "PANO"
 
     // MARK: Состояние
     public internal(set) var displayState = DisplayLayerState(status: .idle, hasProfile: false, setIsComplete: false)
@@ -87,6 +89,12 @@ public final class AppModel {
         didSet { if oldValue != selectedPane { paneChanged() } }
     }
 
+    /// В настройках раскрыт блок «Для тонкой настройки» (отдельные действия, проверка записи, паузы). Свёрнутый блок вопросов не держит:
+    /// «Начать?» из проверки записи не должна дожидаться за закрытой дверью.
+    public var settingsAdvancedOpen = false {
+        didSet { if oldValue, !settingsAdvancedOpen { pendingWriteCheck = nil } }
+    }
+
     // MARK: Задачи (не наблюдаются)
     @ObservationIgnored var started = false
     @ObservationIgnored var streamTasks: [Task<Void, Never>] = []
@@ -107,6 +115,8 @@ public final class AppModel {
     /// Хвост цепочки передач настроек слою экранов: каждая следующая ждёт предыдущую.
     @ObservationIgnored var configPush: Task<Void, Never>?
     @ObservationIgnored var bannerCounter = 0
+    /// Затемнение менялось, пока тянули ползунок, и ещё не записано в файл настроек.
+    @ObservationIgnored var dimmingNeedsSave = false
     @ObservationIgnored var permissionWatchGeneration = 0
 
     public init(
@@ -402,11 +412,12 @@ public final class AppModel {
         }
     }
 
-    /// Опросы живут, только пока владелец смотрит на нужную панель: журнал — раз в 2 с, право — раз в 2 с до 2 минут.
+    /// Опросы живут, только пока открыто окно: журнал — раз в 2 с, право (на панели «Права») — раз в 2 с до 2 минут.
     /// Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто их не отменил бы).
     func updatePolling() {
         guard started else { return }
-        let wantsJournal = isWindowVisible && selectedPane == .journal
+        // Журнал виден и на главной странице (карточка «События»), поэтому читается, пока открыто окно, а не только на панели «Журнал».
+        let wantsJournal = isWindowVisible
         if wantsJournal, journalWatch == nil {
             journalWatch = Task { [weak self] in
                 while !Task.isCancelled {

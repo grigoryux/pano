@@ -118,7 +118,8 @@ struct LayerBusyTests {
         #expect(!model.availability.saveLayout && !model.availability.applyLayout)
         #expect(model.layoutHint == "Подождите: экраны ещё меняются", "кнопки выключены не молча, хотя общее состояние — отказ окон")
         #expect(model.windowsHint == "Система не отвечает на запросы к окнам")
-        #expect(!model.menuSpec.command(.saveLayout)!.enabled && !model.menuSpec.command(.applyLayout)!.enabled)
+        #expect(model.menuSpec.command(.remember)?.enabled == false && model.menuSpec.command(.restore)?.enabled == false,
+                "в панели из строки меню «Запомнить» и «Вернуть» погашены тем же правилом")
     }
 
     // MARK: Подсказки

@@ -80,7 +80,7 @@ public enum PermissionChecklist {
     /// - Parameters:
     ///   - isChecking: проба идёт прямо сейчас — вместо «Не проверено» показываем «Проверяю…».
     ///   - appName: как программа называется в списке системных настроек (у отладочной сборки имя другое); ставит оболочка.
-    public static func rows(for state: PermissionState, isChecking: Bool = false, appName: String = "Monitor") -> [PermissionRow] {
+    public static func rows(for state: PermissionState, isChecking: Bool = false, appName: String = "PANO") -> [PermissionRow] {
         [accessibility(state, isChecking: isChecking, appName: appName), screenRecording]
     }
 

@@ -1,9 +1,9 @@
 import Foundation
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Системное меню в строке меню — чистое описание, без единой строчки интерфейса. Живое меню (`MenuBarMenu`) и
-// его макет на листах состояний рисуются по этому описанию, а правила «что включено, что нет» проверяются тестами
-// без экрана. Те же правила ведут кнопки окна (`ActionAvailability`): меню и окно не могут разойтись.
+// Панель из строки меню — чистое описание, без единой строчки интерфейса. Живая панель (`MenuPopover`) и её макет на листах
+// состояний рисуются по этому описанию, а правила «что включено, что нет, что показывать» проверяются тестами без экрана.
+// Те же правила ведут кнопки окна (`ActionAvailability`): панель и окно не могут разойтись.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Подписи двух кнопок сохранения. На них ссылаются подсказки («нажмите «Сохранить текущую раскладку», а затем …»), поэтому они
@@ -79,11 +79,17 @@ public struct ActionAvailability: Sendable, Equatable {
     public var writeCheck: Bool
     /// Удаление профиля (кнопка в строке списка «Профили»). В меню его нет.
     public var deleteProfile: Bool
+    /// «Запомнить» (раскладка и окна): доступно, когда можно сохранить раскладку; окна пишутся следом, если есть право.
+    public var remember: Bool
+    /// «Вернуть» (раскладка, затем окна): доступно, когда есть что возвращать — раскладку или окна.
+    public var restore: Bool
 
     public init(
         saveLayout: Bool, previewChanges: Bool, applyLayout: Bool, saveWindows: Bool, applyWindows: Bool, undo: Bool, autoRestore: Bool,
-        writeCheck: Bool = false, deleteProfile: Bool = false
+        writeCheck: Bool = false, deleteProfile: Bool = false, remember: Bool? = nil, restore: Bool? = nil
     ) {
+        self.remember = remember ?? saveLayout
+        self.restore = restore ?? (applyLayout || applyWindows)
         self.saveLayout = saveLayout
         self.previewChanges = previewChanges
         self.applyLayout = applyLayout
@@ -142,6 +148,8 @@ public struct ActionAvailability: Sendable, Equatable {
 
     public func isEnabled(_ command: AppCommand) -> Bool {
         switch command {
+        case .remember: remember
+        case .restore: restore
         case .saveLayout: saveLayout
         case .previewChanges: previewChanges
         case .applyLayout: applyLayout
@@ -154,11 +162,11 @@ public struct ActionAvailability: Sendable, Equatable {
     }
 }
 
-/// Пункт-команда меню.
+/// Пункт-команда панели.
 public struct MenuCommand: Equatable, Sendable, Identifiable {
     public var command: AppCommand
     public var title: String
-    /// Значок пункта (SF Symbols); у «Выйти» значка нет.
+    /// Значок пункта (SF Symbols).
     public var symbol: String?
     public var enabled: Bool
     /// Сочетание клавиш с ⌘.
@@ -175,25 +183,26 @@ public struct MenuCommand: Equatable, Sendable, Identifiable {
     public var id: String { "command.\(command)" }
 }
 
-/// Описание системного меню.
+/// Описание панели из строки меню.
 public struct MenuSpec: Equatable, Sendable {
     public enum Item: Equatable, Sendable, Identifiable {
-        /// Строка состояния (неактивная): значок, заголовок, смысл цвета.
-        case status(title: String, symbol: String, tone: StatusTone)
-        /// Что программа сделала последним (неактивная строка): «Последнее действие: Раскладка сохранена · 15:42».
+        /// Состояние: значок, заголовок, пояснение, смысл цвета.
+        case status(title: String, subtitle: String?, symbol: String, tone: StatusTone)
+        /// Что сделать, когда это не «Запомнить» и не «Вернуть»: открыть «Права» или журнал.
+        case callToAction(MenuCommand)
+        /// Что программа сделала последним: «Последнее действие: Раскладка сохранена · 15:42».
         case lastAction(title: String, symbol: String, tone: StatusTone)
         case command(MenuCommand)
-        /// Переключатель «Автовосстановление».
+        /// Переключатель «Возвращать само».
         case autoRestore(isOn: Bool, enabled: Bool)
-        case divider(Int)
 
         public var id: String {
             switch self {
             case .status: "status"
+            case .callToAction(let command): "callToAction.\(command.id)"
             case .lastAction: "lastAction"
             case .command(let command): command.id
             case .autoRestore: "toggle.autoRestore"
-            case .divider(let index): "divider.\(index)"
             }
         }
     }
@@ -204,7 +213,7 @@ public struct MenuSpec: Equatable, Sendable {
         self.items = items
     }
 
-    /// Все команды меню по порядку (без строки состояния и разделителей).
+    /// Все команды панели по порядку (без строки состояния, призыва и переключателя).
     public var commands: [MenuCommand] {
         items.compactMap { if case .command(let command) = $0 { command } else { nil } }
     }
@@ -213,51 +222,74 @@ public struct MenuSpec: Equatable, Sendable {
         commands.first { $0.command == command }
     }
 
-    /// Описание меню для состояния. Порядок сверху вниз: строка состояния · «Последнее действие» (10 минут после действия) ·
-    /// раскладка экранов · окна · переключатель · «Перезапустить» (только если поверх открытой поставили новую сборку),
-    /// «Открыть окно», «Выйти».
+    /// Состояние: заголовок, пояснение, значок, цвет.
+    public var status: (title: String, subtitle: String?, symbol: String, tone: StatusTone)? {
+        for case .status(let title, let subtitle, let symbol, let tone) in items { return (title, subtitle, symbol, tone) }
+        return nil
+    }
+
+    /// Призыв, не закрытый главными кнопками (открыть «Права», журнал).
+    public var callToAction: MenuCommand? {
+        for case .callToAction(let command) in items { return command }
+        return nil
+    }
+
+    /// «Последнее действие» (10 минут после действия).
+    public var lastAction: (title: String, symbol: String, tone: StatusTone)? {
+        for case .lastAction(let title, let symbol, let tone) in items { return (title, symbol, tone) }
+        return nil
+    }
+
+    public var autoRestore: (isOn: Bool, enabled: Bool)? {
+        for case .autoRestore(let isOn, let enabled) in items { return (isOn, enabled) }
+        return nil
+    }
+
+    /// Описание панели для состояния. Порядок: состояние · призыв (если это не «Запомнить»/«Вернуть») · «Последнее действие»
+    /// (10 минут после действия) · «Запомнить» · «Вернуть» · «Отменить» (только когда есть что отменять) · «Возвращать само» ·
+    /// «Перезапустить» (только если поверх открытой поставили новую сборку) · «Настройки» · «Открыть окно» · «Выйти».
+    ///
+    /// Отдельные «Сохранить раскладку», «Сохранить окна», «Применить раскладку», «Применить окна» и «Показать, что изменится» в панель
+    /// не входят: «Запомнить» и «Вернуть» делают оба шага, а отдельные шаги лежат в окне («Настройки → Для тонкой настройки»).
     ///
     /// - Parameter timeZone: пояс для времени в строке «Последнее действие» (в тестах и на листах задан явно).
     public static func make(
         status: RestoreStatus, presentation: StatusPresentation, context: ActionContext, timeZone: TimeZone = .current
     ) -> MenuSpec {
         let available = ActionAvailability.make(status: status, context: context)
+        func command(_ command: AppCommand, _ title: String, symbol: String?, shortcut: Character? = nil) -> MenuCommand {
+            MenuCommand(command, title: title, symbol: symbol, enabled: available.isEnabled(command), shortcut: shortcut)
+        }
         var items: [Item] = []
-        var dividers = 0
-        func divider() {
-            items.append(.divider(dividers))
-            dividers += 1
-        }
-        func command(_ command: AppCommand, _ title: String, symbol: String?, shortcut: Character? = nil) {
-            items.append(.command(MenuCommand(command, title: title, symbol: symbol, enabled: available.isEnabled(command), shortcut: shortcut)))
-        }
 
-        items.append(.status(title: presentation.title, symbol: presentation.symbol, tone: presentation.tone))
+        items.append(.status(title: presentation.title, subtitle: presentation.subtitle, symbol: presentation.symbol, tone: presentation.tone))
+        if let action = presentation.callToAction, !action.isCoveredByMainButtons {
+            items.append(.callToAction(command(action.command, action.title, symbol: callToActionSymbol(action.command))))
+        }
         if let last = context.lastAction {
             items.append(.lastAction(title: last.menuTitle(timeZone: timeZone), symbol: last.symbol, tone: last.tone))
         }
-        divider()
-        command(.saveLayout, SaveButtonTitles.layout, symbol: "square.and.arrow.down")
-        command(.previewChanges, "Показать, что изменится", symbol: "eye")
-        command(.applyLayout, "Применить сейчас", symbol: "checkmark.circle")
-        divider()
-        if case .needsPermission = status {
-            // Пункт только открывает панель «Права»: многоточие («Выдать доступ…») обещало бы системный запрос, а он есть лишь
-            // у кнопки в самой панели.
-            command(.openWindow(.permissions), "Открыть «Права»", symbol: "hand.raised")
+        items.append(.command(command(.remember, "Запомнить", symbol: "bookmark.fill")))
+        items.append(.command(command(.restore, "Вернуть", symbol: "arrow.uturn.backward")))
+        if available.undo {
+            items.append(.command(command(.undo, "Отменить последний возврат", symbol: "arrow.uturn.left")))
         }
-        command(.saveWindows, SaveButtonTitles.windows, symbol: "macwindow.badge.plus")
-        command(.applyWindows, "Применить окна", symbol: "macwindow")
-        command(.undo, "Отменить", symbol: "arrow.uturn.backward")
-        divider()
         items.append(.autoRestore(isOn: context.autoRestore, enabled: available.autoRestore))
-        divider()
         if context.updateAvailable {
             let title = context.updateVersion.map { "Перезапустить — стоит версия \($0)" } ?? "Перезапустить — стоит новая версия"
-            command(.relaunch, title, symbol: "arrow.clockwise.circle")
+            items.append(.command(command(.relaunch, title, symbol: "arrow.clockwise.circle")))
         }
-        command(.openWindow(nil), "Открыть окно", symbol: "arrow.up.forward.app", shortcut: "o")
-        command(.quit, "Выйти", symbol: nil, shortcut: "q")
+        items.append(.command(command(.openWindow(.settings), "Настройки", symbol: "gearshape")))
+        items.append(.command(command(.openWindow(nil), "Открыть окно", symbol: "macwindow", shortcut: "o")))
+        items.append(.command(command(.quit, "Выйти", symbol: "power", shortcut: "q")))
         return MenuSpec(items: items)
+    }
+
+    private static func callToActionSymbol(_ command: AppCommand) -> String {
+        switch command {
+        case .openWindow(.permissions): "hand.raised"
+        case .openWindow(.journal): "list.bullet.rectangle"
+        default: "arrow.right"
+        }
     }
 }

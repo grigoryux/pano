@@ -60,25 +60,31 @@ struct WindowMock<Content: View>: View {
     let title: String
     let width: CGFloat
     @ViewBuilder let content: Content
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Circle().fill(Color(hex: 0xFF5F57)).frame(width: 12, height: 12)
-                Circle().fill(Color(hex: 0xFEBC2E)).frame(width: 12, height: 12)
-                Circle().fill(Color(hex: 0x28C840)).frame(width: 12, height: 12)
-                Spacer()
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Color.clear.frame(width: 52, height: 12)
+        // Полосы заголовка нет (окно программы живёт со скрытым заголовком): светофор системы лежит поверх верхней строки страницы.
+        content
+            .frame(width: width)
+            .overlay(alignment: .topLeading) {
+                HStack(spacing: 8) {
+                    Circle().fill(Color(hex: 0xFF5F57)).frame(width: 12, height: 12)
+                    Circle().fill(Color(hex: 0xFEBC2E)).frame(width: 12, height: 12)
+                    Circle().fill(Color(hex: 0x28C840)).frame(width: 12, height: 12)
+                }
+                .padding(.leading, 18)
+                .padding(.top, 21)
             }
-            .padding(.horizontal, 16)
-            .frame(height: 38)
-            content
-        }
+            .accessibilityLabel(title)
+            .modifier(WindowMockChrome(width: width))
+    }
+}
+
+private struct WindowMockChrome: ViewModifier {
+    let width: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        content
         .frame(width: width)
         .background(scheme == .dark ? Color(hex: 0x1E2026).opacity(0.80) : Color.white.opacity(0.58))
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))

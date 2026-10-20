@@ -84,7 +84,7 @@ struct AppModelTests {
         #expect(model.presentation.subtitle == "Слой не подключён")
         #expect(await eventually { model.permission == .unknown }, "проверять нечем — право «не проверено»")
         let enabled = Set(model.menuSpec.commands.filter(\.enabled).map(\.command))
-        #expect(enabled == [.openWindow(nil), .quit])
+        #expect(enabled == [.openWindow(.settings), .openWindow(nil), .quit])
         model.stop()
     }
 
@@ -117,11 +117,12 @@ struct AppModelTests {
         rig.model.windowAppeared()
         rig.model.perform(.recheckPermission)
         await rig.model.waitForActions()
-        await rig.waitForSleepers()
-        await rig.advance(30, step: 2)
+        // Двое спящих: опрос права и опрос журнала (журнал читается, пока открыто окно: карточка «События» на главной странице).
+        await rig.waitForSleepers(2)
+        await rig.advance(30, step: 2, sleepers: 2)
         rig.model.perform(.openAccessibilitySettings)
-        await rig.waitForSleepers()
-        await rig.advance(10, step: 2)
+        await rig.waitForSleepers(2)
+        await rig.advance(10, step: 2, sleepers: 2)
         #expect(rig.permissions.requestCount == 0, "ничего, кроме кнопки, запрос не показывает")
         #expect(rig.permissions.probeCount >= 3, "проба шла много раз")
 
@@ -594,7 +595,7 @@ struct AppModelTests {
 
     // MARK: Журнал
 
-    @Test("Журнал: читается при запуске, при открытии панели и раз в 2 секунды, пока панель на виду; без панели — не опрашивается")
+    @Test("Журнал: читается при запуске и при открытии окна; пока окно открыто — раз в 2 секунды (карточка «События» на главной странице живая), окна нет — не опрашивается")
     func journalPolling() async {
         let rig = ModelRig()
         rig.journal.events = [LogEvent("power.wake", at: rig.time.now)]
@@ -603,24 +604,29 @@ struct AppModelTests {
         let initial = rig.journal.readCount
 
         await rig.time.advance(10)
-        #expect(rig.journal.readCount == initial, "панель журнала закрыта — опроса нет")
+        #expect(rig.journal.readCount == initial, "окна нет — опроса нет")
 
         rig.model.windowAppeared()
-        rig.model.selectedPane = .journal
         #expect(await eventually { rig.journal.readCount > initial })
         let opened = rig.journal.readCount
         rig.journal.append(LogEvent("display.reconfig", ["count": 2], at: rig.time.now))
         await rig.waitForSleepers()
         await rig.time.advance(2)
-        #expect(await eventually { rig.model.journal.count == 2 }, "новая строка подхвачена опросом")
+        #expect(await eventually { rig.model.journal.count == 2 }, "новая строка подхвачена опросом на главной странице")
         #expect(rig.journal.readCount > opened)
 
+        rig.model.selectedPane = .journal  // ящик с журналом: читается сразу, второго опроса не заводится
+        #expect(await eventually { rig.journal.readCount > opened + 1 })
+        await rig.waitForSleepers()
+        #expect(rig.time.clock.sleeperCount == 1, "опрос один, а не по одному на каждую панель")
         rig.model.selectedPane = .now
-        try? await Task.sleep(for: .milliseconds(150))  // чтение, начатое до ухода с панели, успевает закончиться
+        await rig.waitForSleepers()
+
+        rig.model.windowDisappeared()
+        try? await Task.sleep(for: .milliseconds(150))  // чтение, начатое до закрытия окна, успевает закончиться
         let left = rig.journal.readCount
         await rig.time.advance(10)
-        #expect(rig.journal.readCount == left, "ушли с панели — опрос остановился")
-        rig.model.windowDisappeared()
+        #expect(rig.journal.readCount == left, "окно закрыли — опрос остановился")
         rig.model.stop()
     }
 }

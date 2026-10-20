@@ -25,7 +25,7 @@ struct ProfilesPane: View {
                     }
                 }
             }
-            HintLine(text: "Профиль появляется, когда вы нажимаете «\(SaveButtonTitles.layout)» и «\(SaveButtonTitles.windows)» на панели «Сейчас».")
+            HintLine(text: "Профиль появляется, когда вы нажимаете «Запомнить» на главной странице.")
         }
     }
 
@@ -37,11 +37,11 @@ struct ProfilesPane: View {
                     .foregroundStyle(Palette.neutral)
                 Text("Профилей пока нет")
                     .font(Typo.title)
-                Text("Расставьте окна как нужно и на панели «Сейчас» нажмите «\(SaveButtonTitles.layout)», а затем «\(SaveButtonTitles.windows)».")
+                Text("Расставьте окна как нужно и нажмите «Запомнить» на главной странице.")
                     .font(Typo.row.weight(.regular))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Перейти к «Сейчас»") { model.selectedPane = .now }
+                Button("К столу") { model.selectedPane = .now }
                     .buttonStyle(GlassButtonStyle(.prominent))
                     .registerFrame("profiles.goNow")
             }
@@ -57,33 +57,37 @@ private struct ProfileRowView: View {
     @Environment(\.timeZone) private var timeZone
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            IconBadge(symbol: "display.2", tone: row.isCurrent ? Palette.green : Palette.neutral, size: 34)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(row.title)
-                        .font(Typo.row)
-                    if row.isCurrent {
-                        StatusPill("Подключён сейчас", tone: Palette.green, symbol: "checkmark")
+        // Ящик узкий (430 pt): сведения о наборе — сверху на всю ширину, кнопки удаления — отдельной строкой снизу у правого края. Рядом они
+        // сжимали бы друг друга: «Удалить» превращалась в столбик букв, а «Отмена» уезжала с места корзины.
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                IconBadge(symbol: "display.2", tone: row.isCurrent ? Palette.green : Palette.neutral, size: 34)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Text(row.title)
+                            .font(Typo.row)
+                        if row.isCurrent {
+                            StatusPill("Подключён сейчас", tone: Palette.green, symbol: "checkmark")
+                        }
                     }
-                }
-                FlowLayout(spacing: 6, lineSpacing: 4) {
-                    ForEach(row.screens, id: \.slot) { screen in
-                        Text(screen.name)
-                            .font(Typo.caption.weight(.medium))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Palette.chip))
+                    FlowLayout(spacing: 6, lineSpacing: 4) {
+                        ForEach(row.screens, id: \.slot) { screen in
+                            Text(screen.name)
+                                .font(Typo.caption.weight(.medium))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Palette.chip))
+                        }
                     }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(row.layoutLine(now: model.now, timeZone: timeZone))
+                        Text(row.windowsLine(now: model.now, timeZone: timeZone))
+                    }
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.layoutLine(now: model.now, timeZone: timeZone))
-                    Text(row.windowsLine(now: model.now, timeZone: timeZone))
-                }
-                .font(Typo.caption)
-                .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 8)
             deleteControls
         }
         .padding(.horizontal, 14)
@@ -93,11 +97,15 @@ private struct ProfileRowView: View {
 
     @ViewBuilder
     private var deleteControls: some View {
-        if model.pendingDeletion == row.id {
-            // «Отмена» — на правом краю, ровно где была корзина (и не уже её): двойной щелчок по корзине не удалит профиль, а
-            // «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса). Вопрос — подписью под кнопками поверх
-            // строки: она места не занимает, и кнопки не сдвигаются.
-            HStack(spacing: 6) {
+        HStack(spacing: 8) {
+            if model.pendingDeletion == row.id {
+                // Вопрос слева, кнопки справа. «Отмена» — на правом краю, ровно где была корзина (и не уже её): двойной щелчок по корзине
+                // не удалит профиль, а «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса).
+                Text("Удалить профиль?")
+                    .font(Typo.caption.weight(.semibold))
+                    .foregroundStyle(Palette.red)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 Button("Удалить") { model.confirmDeletionTapped() }
                     .buttonStyle(GlassButtonStyle(.destructive))
                     .disabled(!model.canConfirmDeletion)
@@ -107,18 +115,18 @@ private struct ProfileRowView: View {
                 }
                 .buttonStyle(GlassButtonStyle(.regular))
                 .registerFrame("profile.cancel")
+            } else {
+                Spacer(minLength: 0)
+                Button {
+                    model.requestDeletion(of: row.id)
+                } label: {
+                    Label("Удалить", systemImage: "trash")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(GlassButtonStyle(.quiet))
+                .disabled(model.activity != nil || !model.availability.deleteProfile)
+                .registerFrame("profile.delete.\(row.id)")
             }
-            .questionCaption("Удалить профиль?", tone: Palette.red)
-        } else {
-            Button {
-                model.requestDeletion(of: row.id)
-            } label: {
-                Label("Удалить", systemImage: "trash")
-                    .labelStyle(.titleAndIcon)
-            }
-            .buttonStyle(GlassButtonStyle(.quiet))
-            .disabled(model.activity != nil || !model.availability.deleteProfile)
-            .registerFrame("profile.delete.\(row.id)")
         }
     }
 }

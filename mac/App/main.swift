@@ -20,4 +20,6 @@ if let index = arguments.firstIndex(of: "--record-for"), index + 1 < arguments.c
     exit(SelfChecks.recordDisplays(seconds: seconds))
 }
 if arguments.contains("--smoke-runtime") { exit(RuntimeSmoke.run()) }
+// Вторая копия при работающей первой (прежняя Monitor.app и новая PANO.app) вела бы те же экраны и окна: уходим, значок первой уже в строке меню.
+if SingleInstance.anotherIsRunning() { exit(0) }
 MonitorApp.main()

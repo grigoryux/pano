@@ -6,6 +6,11 @@ import SwiftUI
 // В `staticRender` (листы состояний) никаких вещей на AppKit: прокрутка там — простая колонка.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+extension EnvironmentValues {
+    /// Панель стоит в ящике справа: заголовок рисует сам ящик, панель свой не повторяет.
+    @Entry var inDrawer: Bool = false
+}
+
 public extension StatusTone {
     /// Цвет по смыслу.
     var palette: Tone {
@@ -26,6 +31,7 @@ struct PaneContainer<Content: View>: View {
     let subtitle: String?
     @ViewBuilder let content: Content
     @Environment(\.staticRender) private var staticRender
+    @Environment(\.inDrawer) private var inDrawer
 
     init(title: String? = nil, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -35,7 +41,7 @@ struct PaneContainer<Content: View>: View {
 
     var body: some View {
         let column = VStack(alignment: .leading, spacing: 14) {
-            if let title {
+            if let title, !inDrawer {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
                         .font(.system(size: 17, weight: .semibold))
@@ -118,6 +124,66 @@ struct HintLine: View {
     }
 }
 
+/// Ссылка-призыв под состоянием: «Открыть журнал ›». Для того, что не решается кнопками «Запомнить» и «Вернуть».
+struct CallToActionLink: View {
+    let title: String
+    let tone: Tone
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .font(Typo.row.weight(.semibold))
+            .foregroundStyle(tone)
+            .padding(.top, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .registerFrame("status.callToAction")
+    }
+}
+
+/// Строка-«дверь»: название, пояснение и шеврон; по нажатию раскрывает или сворачивает блок под ней. Своя, а не `DisclosureGroup`:
+/// системная стоит на AppKit и на листах состояний рисуется «запрещающим знаком».
+struct FoldRow: View {
+    let title: String
+    let subtitle: String
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        Button {
+            isOpen.toggle()
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(Typo.row)
+                    Text(subtitle)
+                        .font(Typo.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isOpen ? "раскрыто" : "свёрнуто")
+        .motion(Motion.appear, value: isOpen)
+    }
+}
+
 /// Кнопка-строка действия: значок, название; пока действие идёт — «Применяю…».
 struct ActionButtonRow: View {
     let command: MenuCommand
@@ -189,24 +255,12 @@ enum QuestionButtons {
     static let cancelLabelMinWidth: CGFloat = 76
 }
 
-extension View {
-    /// Вопрос подписью ПОД кнопками. Подпись лежит поверх (`overlay`) и места не занимает: кнопки остаются ровно там, где стояла
-    /// кнопка, вызвавшая вопрос (не сдвигаются вниз), а строка не меняет высоту.
-    func questionCaption(_ text: String, tone: Tone) -> some View {
-        overlay(alignment: .bottomTrailing) {
-            Text(text)
-                .font(Typo.caption.weight(.semibold))
-                .foregroundStyle(tone)
-                .fixedSize()
-                .alignmentGuide(.bottom) { $0[.top] - 6 }
-        }
-    }
-}
-
 extension AppCommand {
     /// Короткое имя для рамок в тестах окна.
     var testName: String {
         switch self {
+        case .remember: "remember"
+        case .restore: "restore"
         case .saveLayout: "saveLayout"
         case .previewChanges: "previewChanges"
         case .applyLayout: "applyLayout"
@@ -228,6 +282,8 @@ extension AppModel {
     /// Какое «идёт действие» соответствует команде (для надписи «Применяю…» на кнопке).
     func busyActivity(for command: AppCommand) -> Activity? {
         switch command {
+        case .remember: .remembering
+        case .restore: .restoringAll
         case .saveLayout: .savingLayout
         case .previewChanges: .previewing
         case .applyLayout: .applyingLayout

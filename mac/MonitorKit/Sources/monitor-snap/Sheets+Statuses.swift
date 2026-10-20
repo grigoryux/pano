@@ -5,29 +5,28 @@ import MonitorFeatures
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Листы состояний: каждое состояние программы со своим значком в строке меню (с «3/4» и пометками), строкой
-// состояния и макетом системного меню — с тем, что включено и что выключено именно в этом состоянии.
+// Листы состояний: каждое состояние программы со своим значком в строке меню (с «3/4» и пометками) и панелью из него — с тем,
+// что включено и что выключено именно в этом состоянии. Панель рисуется настоящим `MenuPopover`.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// Контекст действий, в котором состояние встречается на деле: у «нужен доступ» права нет, у «нет раскладки» нет
-/// профиля, у «ждём экраны» набор неполный, после «вернула» есть что отменять.
-private func context(for name: String) -> ActionContext {
-    var context: ActionContext
-    switch name {
-    case "needsPermission": context = ActionContext(permission: .notGranted)
-    case "needsPermission-earlier-build": context = ActionContext(permission: .grantedToEarlierBuild)
-    case "assembling": context = ActionContext(autoRestore: true, setIsComplete: false)
-    case "assembling-shadow": context = ActionContext(autoRestore: false, setIsComplete: false)
-    case "noProfile": context = ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false)
-    case "incompleteSet": context = ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false, setIsComplete: false)
-    case "paused", "layoutDiffers": context = ActionContext(autoRestore: false)
-    case "applied", "partial": context = ActionContext(autoRestore: true, canUndo: true)
-    case "failed-storeCorrupt": context = ActionContext(hasLayoutProfile: false)
-    default: context = ActionContext(autoRestore: true)
+/// Модель, в которой состояние встречается на деле: у «нужен доступ» права нет, у «нет раскладки» нет профиля, у «ждём экраны» набор
+/// неполный и на столе пунктир, после «вернула» есть что отменять.
+@MainActor
+private func model(for name: String, status: RestoreStatus) -> AppModel {
+    AppModel.showcase { values in
+        values.setStatus(status)
+        switch name {
+        case "assembling-shadow": values.settings.autoRestore = false
+        case "applied", "partial": values.windows.canUndo = true
+        case "noProfile", "incompleteSet": values.profiles = []
+        default: break
+        }
+        switch status {
+        case .assembling(_, _, let since): values.canvas = MonitorFixtures.lateRight(waitingFor: MonitorFixtures.referenceNow.timeIntervalSince(since))
+        case .incompleteSet: values.canvas = MonitorFixtures.missingRight
+        default: break
+        }
     }
-    // На листах «экраны меняются», «возвращаю» и «ждём экраны» — это слой экранов в движении (как их собирает `Showcase`).
-    if ["settling", "restoring", "restoring-zero", "assembling", "assembling-shadow"].contains(name) { context.displayBusy = true }
-    return context
 }
 
 private struct StatusCell: View {
@@ -35,39 +34,15 @@ private struct StatusCell: View {
     let status: RestoreStatus
 
     var body: some View {
-        let context = context(for: name)
-        let presentation = StatusPresenter.present(
-            status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone, autoRestore: context.autoRestore
-        )
-        let spec = MenuSpec.make(status: status, presentation: presentation, context: context, timeZone: MonitorFixtures.timeZone)
+        let model = model(for: name, status: status)
+        let presentation = model.presentation
         VStack(alignment: .leading, spacing: 12) {
             CellLabel(text: name)
             HStack(spacing: 12) {
                 MenuBarMock(glyph: presentation.glyph)
                 StatusPill(presentation.compact, tone: presentation.tone.palette, symbol: presentation.symbol)
             }
-            HStack(alignment: .top, spacing: 10) {
-                IconBadge(symbol: presentation.symbol, tone: presentation.tone.palette, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(presentation.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let subtitle = presentation.subtitle {
-                        Text(subtitle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let action = presentation.callToAction {
-                        Text("кнопка: «\(action.title)»")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Palette.blue)
-                            .padding(.top, 2)
-                    }
-                }
-            }
-            .frame(width: 292, alignment: .leading)
-            MenuMock(spec: spec)
+            PopoverMock { MenuPopover(model: model) }
         }
     }
 }
@@ -75,7 +50,7 @@ private struct StatusCell: View {
 @MainActor
 private func statusSheet(name: String, title: String, subtitle: String, statuses: [(name: String, status: RestoreStatus)]) -> Sheet {
     Sheet(
-        name: name, width: 1090,
+        name: name, width: 1200,
         view: AnyView(
             SheetFrame(title: title, subtitle: subtitle) {
                 HStack(alignment: .top, spacing: 32) {
@@ -101,7 +76,7 @@ func statusSheets() -> [Sheet] {
     return [
         statusSheet(
             name: "statuses-a", title: "Состояния · доступ, покой, ожидание",
-            subtitle: "Значок в строке меню, плашка, строка состояния и системное меню: что включено и что выключено",
+            subtitle: "Значок в строке меню, плашка и панель: что включено и что выключено",
             statuses: pick(["needsPermission", "idle", "settling"])
         ),
         statusSheet(

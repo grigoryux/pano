@@ -124,16 +124,18 @@ struct ViewSnapshotTests {
         }
     }
 
-    @Test("Макет меню рисуется для каждого состояния, а значок в строке меню — на светлой и тёмной строке")
-    func menuMocksRender() async throws {
+    @Test("Панель из строки меню рисуется для каждого состояния в обеих темах без «запрещающего знака», а значок — на светлой и тёмной строке")
+    func menuPopoverRenders() async throws {
         for (name, status) in MonitorFixtures.allStatuses() {
             await Task.yield()
-            let presentation = StatusPresenter.present(status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone)
-            let spec = MenuSpec.make(status: status, presentation: presentation, context: ActionContext())
-            let menu = try #require(render(MenuMock(spec: spec), width: 340, scheme: .light), "\(name): меню")
-            #expect(menu.png.count > 5_000, "\(name)")
+            let model = AppModel.showcase { $0.setStatus(status) }
             for scheme in [ColorScheme.light, .dark] {
-                let bar = try #require(render(MenuBarMock(glyph: presentation.glyph), width: 260, scheme: scheme, height: 50), "\(name): строка меню")
+                let popover = try #require(
+                    render(PopoverMock { MenuPopover(model: model) }.padding(20), width: MenuPopover.width + 40, scheme: scheme), "\(name): панель")
+                #expect(popover.png.count > 12_000, "\(name) в \(scheme): непустая")
+                let pixels = try #require(Pixels(popover.image))
+                #expect(pixels.count(isForbiddenSignYellow) == 0, "\(name) в \(scheme): нет «запрещающего знака»")
+                let bar = try #require(render(MenuBarMock(glyph: model.presentation.glyph), width: 260, scheme: scheme, height: 50), "\(name): строка меню")
                 #expect(bar.png.count > 2_000)
             }
         }
@@ -196,7 +198,7 @@ struct ViewSnapshotTests {
 
     // MARK: Холст
 
-    @Test("Холст: отсутствующий экран пунктиром, опаздывающая панель оранжевая, призраки окон синие — пиксели отличаются от полного набора")
+    @Test("Холст: отсутствующий экран пунктиром, опаздывающая панель оранжевая, окна, которые вернутся, оранжевые — пиксели отличаются от полного набора")
     func canvasStatesDiffer() async throws {
         let now = MonitorFixtures.referenceNow
         func canvas(_ model: MonitorsCanvasModel) throws -> Pixels {
@@ -205,7 +207,6 @@ struct ViewSnapshotTests {
         }
         func orange(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 225 && g > 100 && g < 175 && b < 90 }
         func orangeish(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 200 && g > 90 && g < 190 && b < 150 && r - b > 80 }
-        func blue(_ r: Int, _ g: Int, _ b: Int) -> Bool { b > 190 && r < 140 && g < 170 && b - r > 70 }
 
         let complete = try canvas(MonitorFixtures.completeSet)
         let missing = try canvas(MonitorFixtures.missingRight)
@@ -219,8 +220,7 @@ struct ViewSnapshotTests {
 
         #expect(complete.count(orange) < 20, "в полном наборе оранжевого нет")
         #expect(late.count(orange) > 150, "опаздывающая панель нарисована оранжевым пунктиром")
-        #expect(complete.count(blue) < 20)
-        #expect(windows.count(blue) > 1_500, "окна на месте — синие призраки")
+        // Окна на месте — светлые стеклянные плитки со значком (их отличие от пустых экранов проверено выше), а окна, которые вернутся, — оранжевые.
         #expect(complete.count(orangeish) < 20 && windows.count(orangeish) > 150, "окна, которые вернутся, — оранжевые")
     }
 

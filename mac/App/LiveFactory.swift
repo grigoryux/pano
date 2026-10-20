@@ -18,9 +18,9 @@ import MonitorFeatures
 enum LiveFactory {
     private static var cached: LiveRuntime?
 
-    /// Показываемое имя программы («Monitor», у отладочной сборки — «Monitor (dev)»): одна переменная в `project.yml`.
+    /// Показываемое имя программы («PANO», у отладочной сборки — «PANO (dev)»): одна переменная в `project.yml`.
     static var displayName: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "Monitor"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String) ?? "PANO"
     }
 
     /// «0.1.0 (12)» из Info.plist работающей копии.
@@ -38,6 +38,7 @@ enum LiveFactory {
         let model = runtime.model
         model.versionText = versionText
         model.appName = displayName
+        model.icons = SystemAppIcons()
         model.activateApp = { OwnerAction.bringForward() }
         model.quitHandler = { NSApplication.shared.terminate(nil) }
         model.relauncher = { relaunch() }

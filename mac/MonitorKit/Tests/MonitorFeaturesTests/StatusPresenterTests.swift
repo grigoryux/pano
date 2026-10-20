@@ -17,7 +17,7 @@ struct StatusPresenterTests {
         let presentation = present(.assembling(have: 3, want: 4, since: now.addingTimeInterval(-7)))
         #expect(presentation.title == "Ждём экраны 3 из 4 · 7 с")
         #expect(presentation.subtitle == "Когда подключатся все экраны, программа покажет, что изменится",
-                "автовосстановление выключено (по умолчанию): раскладку программа не применит, обещать «применю» нельзя")
+                "«Возвращать само» выключено (по умолчанию): раскладку программа не применит, обещать «применю» нельзя")
         let enabled = present(.assembling(have: 3, want: 4, since: now.addingTimeInterval(-7)), autoRestore: true)
         #expect(enabled.subtitle == "Верну раскладку, когда подключатся все экраны")
         #expect(presentation.compact == "Ждём экраны 3 из 4")
@@ -59,16 +59,16 @@ struct StatusPresenterTests {
         #expect(present(.settling).tone == .progress)
         let differs = present(.layoutDiffers(changes: 2))
         #expect(differs.title == "Экраны стоят не так, как сохранено")
-        #expect(differs.subtitle == "Автовосстановление выключено: сдвинула бы 2 экрана")
+        #expect(differs.subtitle == "Само не возвращаю: сдвинула бы 2 экрана. Нажмите «Вернуть»")
         #expect(differs.tone == .attention)
-        #expect(differs.callToAction == StatusCallToAction(title: "Применить сейчас", command: .applyLayout))
+        #expect(differs.callToAction == StatusCallToAction(title: "Вернуть", command: .restore))
         #expect(differs.glyph.badge == .symbol("exclamationmark"))
-        #expect(present(.layoutDiffers(changes: 5)).subtitle?.hasSuffix("5 экранов") == true)
+        #expect(present(.layoutDiffers(changes: 5)).subtitle?.contains("5 экранов") == true)
         let incomplete = present(.incompleteSet(have: 3, want: 4))
         #expect(incomplete.title == "Подключено 3 из 4 экранов")
-        #expect(incomplete.callToAction == StatusCallToAction(title: "Сохранить для этого набора", command: .saveLayout))
+        #expect(incomplete.callToAction == StatusCallToAction(title: "Запомнить", command: .remember))
         #expect(incomplete.glyph.badge == .text("3/4") && incomplete.tone == .attention)
-        #expect(present(.paused).title == "Автовосстановление выключено")
+        #expect(present(.paused).title == "Само не возвращаю")
         #expect(present(.paused).tone == .neutral)
         #expect(present(.paused).subtitle?.contains("записывает в журнал") == true, "объясняет режим тени")
         #expect(present(.paused).glyph.badge == .symbol("pause.fill"))
@@ -109,11 +109,11 @@ struct StatusPresenterTests {
         #expect(many.subtitle == "2 окна: приложение не запущено; 3 окна: другой стол; и ещё 2")
     }
 
-    @Test("Нет раскладки: призыв «Сохранить» (команда — сохранить раскладку)")
+    @Test("Нет раскладки: призыв «Запомнить» (команда — запомнить стол)")
     func noProfile() {
         let presentation = present(.noProfile)
-        #expect(presentation.title == "Раскладка не сохранена")
-        #expect(presentation.callToAction == StatusCallToAction(title: "Сохранить", command: .saveLayout))
+        #expect(presentation.title == "Стол не запомнен")
+        #expect(presentation.callToAction == StatusCallToAction(title: "Запомнить", command: .remember))
         #expect(presentation.glyph.badge == .symbol("plus"))
     }
 
@@ -121,7 +121,7 @@ struct StatusPresenterTests {
     func failures() {
         let corrupt = present(.failed(.storeCorrupt))
         #expect(corrupt.title == "Файл раскладок повреждён")
-        #expect(corrupt.callToAction?.command == .saveLayout)
+        #expect(corrupt.callToAction?.command == .remember)
         let unresponsive = present(.failed(.axUnresponsive))
         #expect(unresponsive.title == "Окна не отвечают")
         #expect(unresponsive.callToAction?.command == .openWindow(.journal))

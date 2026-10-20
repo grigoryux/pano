@@ -1,4 +1,4 @@
-# Проект программы Monitor для XcodeGen.
+# Проект программы PANO (в коде и в идентификаторах — Monitor) для XcodeGen.
 #
 #   mac/scripts/build.sh      — генерирует mac/Monitor.xcodeproj и собирает (итог — строка TRUE_EXIT)
 #
@@ -6,9 +6,9 @@
 # пакете MonitorKit (там же тесты и снимки); цель Monitor — тонкая оболочка: сцены, Info.plist, подключение портов.
 #
 # Две сборки рядом, не мешая друг другу:
-#   Debug   → MonitorDev.app, agency.uxcode.monitor.dev, «Monitor (dev)»
-#   Release → Monitor.app,    agency.uxcode.monitor,     «Monitor»
-# В /Applications Release ставится как «Monitor.app» (scripts/install.sh).
+#   Debug   → MonitorDev.app, agency.uxcode.monitor.dev, «PANO (dev)»
+#   Release → Monitor.app,    agency.uxcode.monitor,     «PANO»
+# В /Applications Release ставится как «PANO.app» (scripts/install.sh); исполняемый файл внутри по-прежнему Monitor.
 # ⚠️ Идентификатор пакета входит в требование подписи, а значит и в выданное право «Универсальный доступ»:
 # переименовать после первой выдачи прав можно только ценой повторной выдачи. Показываемое имя меняется
 # только через MONITOR_DISPLAY_NAME ниже.
@@ -90,9 +90,9 @@ targets:
         Debug:
           PRODUCT_NAME: MonitorDev
           PRODUCT_BUNDLE_IDENTIFIER: agency.uxcode.monitor.dev
-          MONITOR_DISPLAY_NAME: "Monitor (dev)"
+          MONITOR_DISPLAY_NAME: "PANO (dev)"
         Release:
           PRODUCT_NAME: Monitor
           PRODUCT_BUNDLE_IDENTIFIER: agency.uxcode.monitor
-          MONITOR_DISPLAY_NAME: "Monitor"
+          MONITOR_DISPLAY_NAME: "PANO"
     scheme: {}

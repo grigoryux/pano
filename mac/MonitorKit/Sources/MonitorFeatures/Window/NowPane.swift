@@ -3,137 +3,9 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель «Сейчас»: состояние крупно, холст мониторов с призраками окон, две группы действий (экраны и окна) и
-// «Что изменится». Модель только читается; нажатия идут через `model.perform`.
+// Карточки главной страницы, которые живут отдельно от неё: «Экраны на столе» (холст с легендой, нужен и листам состояний) и «Что
+// изменится» (разница экранов и окон, способ записи). Сама страница — `Desk/`.
 // ═══════════════════════════════════════════════════════════════════════════════
-
-struct NowPane: View {
-    let model: AppModel
-
-    var body: some View {
-        PaneContainer {
-            StatusHero(model: model)
-            CanvasCard(canvas: model.canvas, now: model.now) { id, placement in
-                model.dropGhost(id, at: placement)
-            }
-            HStack(alignment: .top, spacing: 14) {
-                ActionGroupCard(
-                    title: "Экраны", caption: nil, commands: [.saveLayout, .previewChanges, .applyLayout],
-                    hint: model.layoutHint, model: model
-                )
-                ActionGroupCard(
-                    title: "Окна", caption: model.windowState.counts.caption, commands: [.saveWindows, .applyWindows, .undo],
-                    hint: model.windowsHint, model: model
-                )
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            if let preview = model.preview {
-                PreviewCard(preview: preview, model: model)
-                    .transition(.opacity)
-            }
-        }
-        .motion(Motion.appear, value: model.preview)
-    }
-
-}
-
-// MARK: - Состояние
-
-private struct StatusHero: View {
-    let model: AppModel
-
-    var body: some View {
-        let presentation = model.presentation
-        let tone = presentation.tone.palette
-        Card(padding: 16, radius: 18) {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center, spacing: 14) {
-                    IconBadge(symbol: presentation.symbol, tone: tone, size: 48)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(presentation.title)
-                            .font(.system(size: 17, weight: .semibold))
-                            .contentTransition(.numericText())
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let subtitle = presentation.subtitle {
-                            Text(subtitle)
-                                .font(Typo.row.weight(.regular))
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .motion(Motion.number, value: presentation.title)
-                    .accessibilityElement(children: .combine)
-                    Spacer(minLength: 12)
-                    if let action = presentation.callToAction {
-                        Button(action.title) { model.perform(action.command) }
-                            .buttonStyle(GlassButtonStyle(.prominent))
-                            .registerFrame("hero.callToAction")
-                    }
-                }
-                if !model.canvas.monitors.isEmpty {
-                    ScreenChips(canvas: model.canvas, now: model.now)
-                }
-            }
-        }
-    }
-}
-
-/// Экраны набора чипами: подключён, выключен или ждём.
-private struct ScreenChips: View {
-    let canvas: MonitorsCanvasModel
-    let now: Date
-
-    var body: some View {
-        FlowLayout(spacing: 8, lineSpacing: 6) {
-            ForEach(canvas.monitors) { monitor in
-                chip(monitor)
-            }
-        }
-    }
-
-    private func chip(_ monitor: CanvasMonitor) -> some View {
-        HStack(spacing: 6) {
-            marker(monitor)
-            Text(monitor.name)
-                .font(Typo.caption.weight(.medium))
-            if let note = note(monitor) {
-                Text(note)
-                    .font(Typo.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 4)
-        .background(Capsule().fill(Palette.chip))
-        .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private func marker(_ monitor: CanvasMonitor) -> some View {
-        switch monitor.presence {
-        case .active:
-            StateDot(Palette.green)
-        case .inactive:
-            StateDot(Palette.neutral)
-        case .ghost(let waiting):
-            Circle()
-                .strokeBorder(
-                    waiting == nil ? AnyShapeStyle(Palette.neutral) : AnyShapeStyle(Palette.orange),
-                    style: StrokeStyle(lineWidth: 1.5, dash: [2, 2])
-                )
-                .frame(width: 8, height: 8)
-        }
-    }
-
-    private func note(_ monitor: CanvasMonitor) -> String? {
-        switch monitor.presence {
-        case .active: nil
-        case .inactive: "выключен"
-        case .ghost(let waiting):
-            waiting.map { "ждём · \(RussianText.elapsed(Int(now.timeIntervalSince($0))))" } ?? "нет"
-        }
-    }
-}
 
 // MARK: - Холст
 
@@ -142,11 +14,18 @@ private struct ScreenChips: View {
 public struct CanvasCard: View {
     private let canvas: MonitorsCanvasModel
     private let now: Date
+    private let icons: any AppIconProviding
+    private let dimming: [String: Int]
     private let onDropGhost: (String, GhostPlacement) -> Void
 
-    public init(canvas: MonitorsCanvasModel, now: Date, onDropGhost: @escaping (String, GhostPlacement) -> Void = { _, _ in }) {
+    public init(
+        canvas: MonitorsCanvasModel, now: Date, icons: any AppIconProviding = NoAppIcons.shared, dimming: [String: Int] = [:],
+        onDropGhost: @escaping (String, GhostPlacement) -> Void = { _, _ in }
+    ) {
         self.canvas = canvas
         self.now = now
+        self.icons = icons
+        self.dimming = dimming
         self.onDropGhost = onDropGhost
     }
 
@@ -157,7 +36,7 @@ public struct CanvasCard: View {
                     text: "Экраны на столе",
                     trailing: canvas.monitors.isEmpty ? nil : "Подключено \(canvas.connectedCount) из \(canvas.monitors.count)"
                 )
-                MonitorsCanvas(canvas: canvas, now: now, onDropGhost: onDropGhost)
+                MonitorsCanvas(canvas: canvas, now: now, icons: icons, dimming: dimming, onDropGhost: onDropGhost)
                 if !canvas.monitors.isEmpty {
                     CanvasLegend(
                         showsWaiting: canvas.monitors.contains { if case .ghost(let since) = $0.presence { since != nil } else { false } },
@@ -204,48 +83,9 @@ private struct CanvasLegend: View {
     }
 }
 
-// MARK: - Действия
-
-private struct ActionGroupCard: View {
-    let title: String
-    let caption: String?
-    let commands: [AppCommand]
-    let hint: String?
-    let model: AppModel
-
-    var body: some View {
-        let spec = model.menuSpec
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(title)
-                    .font(Typo.title)
-                    .accessibilityAddTraits(.isHeader)
-                if let caption {
-                    Text(caption)
-                        .font(Typo.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                ForEach(commands, id: \.self) { command in
-                    if let item = spec.command(command), let busy = model.busyActivity(for: command) {
-                        ActionButtonRow(
-                            command: item, busyActivity: busy, activity: model.activity,
-                            prominent: command == .applyLayout && item.enabled, perform: { model.perform($0) }
-                        )
-                    }
-                }
-                if let hint {
-                    HintLine(text: hint)
-                }
-            }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-}
-
 // MARK: - Что изменится
 
-private struct PreviewCard: View {
+struct PreviewCard: View {
     let preview: ChangePreview
     let model: AppModel
 

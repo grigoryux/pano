@@ -100,14 +100,14 @@ public enum JournalPresenter {
         "coordinator.degraded": ("Набор экранов не подтверждён", "exclamationmark.triangle", .attention),
         "apply.start": ("Записываю раскладку", "rectangle.3.group", .progress),
         "apply.committed": ("Раскладка записана, проверяю", "rectangle.3.group", .progress),
-        "apply.shadow": ("Автовосстановление выключено: экраны не тронуты", "rectangle.3.group", .attention),
+        "apply.shadow": ("Само не возвращаю: экраны не тронуты", "rectangle.3.group", .attention),
         "apply.retry": ("Повтор применения раскладки", "rectangle.3.group", .attention),
         "apply.failed": ("Раскладку применить не удалось", "rectangle.3.group", .bad),
         // Сохранённые раскладки и настройки
         "layout.load": ("Раскладки загружены", "tray.full", .neutral),
         "layout.saved": ("Раскладка сохранена", "square.and.arrow.down", .good),
         "layout.deleted": ("Раскладка удалена", "trash", .neutral),
-        "layout.auto_apply": ("Автовосстановление переключено", "switch.2", .neutral),
+        "layout.auto_apply": ("«Возвращать само» переключено", "switch.2", .neutral),
         "settings.auto_apply_failed": ("Переключатель не удалось сохранить", "exclamationmark.octagon", .bad),
         // Проверка записи
         "write_check.start": ("Проверка записи: экраны сдвигаются", "arrow.left.arrow.right", .progress),
@@ -116,7 +116,7 @@ public enum JournalPresenter {
         "window.freeze": ("Окна замерли: экраны меняются", "snowflake", .progress),
         "window.epoch": ("Набор экранов подтверждён для окон", "macwindow", .neutral),
         "window.mode": ("Режим окон переключён", "switch.2", .neutral),
-        "window.shadow": ("Автовосстановление выключено: окна не двигаю", "macwindow", .attention),
+        "window.shadow": ("Само не возвращаю: окна не двигаю", "macwindow", .attention),
         "window.restore": ("Окна возвращены", "macwindow", .good),
         "window.restore_skipped": ("Возврат окон пропущен", "macwindow", .attention),
         "window.restore_busy": ("Возврат окон уже идёт", "macwindow", .neutral),
@@ -213,7 +213,7 @@ public enum JournalPresenter {
             "rate_limited": "слишком много записей за короткое время",
         ],
         "kind": [
-            "already_correct": "уже верно", "applied": "применено", "shadow": "автовосстановление выключено",
+            "already_correct": "уже верно", "applied": "применено", "shadow": "само не возвращаю",
             "swap": "обмен двух экранов местами", "nudge": "сдвиг одного экрана",
         ],
         "outcome": [

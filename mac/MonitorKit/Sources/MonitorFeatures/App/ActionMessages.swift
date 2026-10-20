@@ -34,6 +34,8 @@ extension StatusTone {
 
 /// Что сейчас делает программа по нажатию владельца: пока что-то идёт, остальные кнопки не нажимаются.
 public enum Activity: Sendable, Equatable {
+    case remembering
+    case restoringAll
     case savingLayout
     case previewing
     case applyingLayout
@@ -46,6 +48,8 @@ public enum Activity: Sendable, Equatable {
     /// Надпись на кнопке, пока действие идёт.
     public var title: String {
         switch self {
+        case .remembering: "Запоминаю…"
+        case .restoringAll: "Возвращаю…"
         case .savingLayout, .savingWindows: "Сохраняю…"
         case .previewing: "Считаю…"
         case .applyingLayout, .applyingWindows: "Применяю…"
@@ -110,6 +114,56 @@ enum ActionMessages {
             case .profile: return ("Не получилось удалить профиль\(reason)", tone)
             }
         }
+    }
+
+    /// Итог «Запомнить»: раскладка экранов и окна одним сообщением.
+    static func remembered(layout: ActionResult, windows: ActionResult?, permission: PermissionState) -> (text: String, tone: StatusTone) {
+        guard layout.isSuccess else { return text(for: layout, subject: .layout) }
+        let screens = layout.count.map { RussianText.screens($0) }
+        guard let windows else {
+            // Окна не писались: нет права (самое частое) — сказать прямо, чтобы владелец знал, что окна не запомнены.
+            let why = permission == .granted ? "окна не записаны" : "окна не записаны: нужен доступ"
+            return ("Экраны запомнены" + (screens.map { " · \($0)" } ?? "") + " · " + why, .attention)
+        }
+        switch windows.kind {
+        case .done:
+            let parts = [screens, windows.count.map { RussianText.windows($0) }].compactMap { $0 }
+            return ("Стол запомнен" + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")), .good)
+        case .nothingToDo:
+            return ("Стол запомнен" + (screens.map { " · \($0)" } ?? ""), .good)
+        case .refused, .failed:
+            let reason = windows.message.map { StatusPresenter.capitalized($0) } ?? "окна не записались"
+            return ("Экраны запомнены" + (screens.map { " · \($0)" } ?? "") + ", а окна нет: " + reason.lowercasedFirst, .attention)
+        }
+    }
+
+    /// Итог «Вернуть»: что сдвинуто на экранах и что вернулось из окон.
+    /// - Parameter windowsSkipped: почему окон не коснулись (нет права, окна не записаны, слой занят) — тогда «Всё уже на месте» было бы неправдой.
+    static func restored(layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String? = nil) -> (text: String, tone: StatusTone) {
+        guard layout.isSuccess else { return text(for: layout, subject: .layout) }
+        var parts: [String] = []
+        if layout.kind == .done {
+            parts.append(layout.count.map { "экраны сдвинуты (\($0))" } ?? "экраны возвращены")
+        }
+        guard let windows else {
+            if let skipped = windowsSkipped {
+                let tail = "окна не тронуты: " + skipped.lowercasedFirst
+                return (parts.isEmpty ? "Экраны на месте, " + tail : "Экраны возвращены, " + tail, .attention)
+            }
+            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Стол возвращён: " + parts.joined(separator: "; "), .good)
+        }
+        if let refusal = windows.refusal {
+            let head = parts.isEmpty ? "" : "Экраны возвращены, а окна нет: "
+            return (head + (parts.isEmpty ? StatusPresenter.capitalized(refusal) : refusal), .attention)
+        }
+        let windowsMessage = applyWindows(windows)
+        if windows.planned == 0, parts.isEmpty { return windowsMessage }
+        if windows.moved >= windows.planned, windows.reasons.isEmpty {
+            if windows.planned > 0 { parts.append("окна возвращены (\(windows.moved))") }
+            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Стол возвращён: " + parts.joined(separator: "; "), .good)
+        }
+        parts.append(windowsMessage.text.lowercasedFirst)
+        return ("Стол возвращён не полностью: " + parts.joined(separator: "; "), .attention)
     }
 
     /// Итог проверки записи раскладки. Работает — зелёное; отказ или «не держится» — красное: владельцу это нужно прочитать.

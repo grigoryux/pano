@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MonitorFeatures
 
-// «Что изменится» заранее говорит, как «Применить сейчас» запишет раскладку: постоянная запись меняет настройки macOS, и владелец
+// «Что изменится» заранее говорит, как «Вернуть» запишет раскладку: постоянная запись меняет настройки macOS, и владелец
 // должен узнать об этом до нажатия, а не из журнала после (лестница приёмки, ступень L3).
 
 @Suite("«Что изменится»: запишется насовсем или только на сеанс")
@@ -10,7 +10,7 @@ struct PersistenceLineTests {
     @Test("Постоянная запись названа «насовсем»; запись на сеанс — с причиной (набор неполный или экраны опознаны неоднозначно)")
     func lines() {
         let permanent = PreviewPresenter.persistenceLine(.permanent)
-        #expect(permanent.text.contains("«Применить сейчас» запишет раскладку насовсем"), "\(permanent.text)")
+        #expect(permanent.text.contains("«Вернуть» запишет раскладку насовсем"), "\(permanent.text)")
         #expect(permanent.symbol == "internaldrive" && permanent.tone == .neutral)
 
         let session = PreviewPresenter.persistenceLine(.session)

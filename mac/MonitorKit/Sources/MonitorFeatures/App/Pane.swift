@@ -37,6 +37,10 @@ public enum Pane: String, CaseIterable, Sendable, Identifiable {
 /// ⛔ `requestPermission` — ЕДИНСТВЕННЫЙ путь к системному запросу права: его запускает только нажатие кнопки владельцем.
 /// Запуск, открытие панели, проба и опрос запроса не вызывают.
 public enum AppCommand: Sendable, Hashable {
+    /// «Запомнить»: раскладка экранов и окна этого набора — одним нажатием (две пары кнопок были лишним путём).
+    case remember
+    /// «Вернуть»: раскладка экранов, затем окна — одним нажатием.
+    case restore
     case saveLayout
     case previewChanges
     case applyLayout

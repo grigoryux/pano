@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сборка и установка Monitor в /Applications/Monitor.app.
+# Сборка и установка PANO в /Applications/PANO.app (исполняемый файл внутри — Monitor, идентификатор agency.uxcode.monitor).
 #
 #   mac/scripts/install.sh            # собрать Release, проверить подпись, поставить
 #   mac/scripts/install.sh --wait     # если программа запущена — ждать её закрытия (до 2 часов)
@@ -13,12 +13,20 @@
 #
 # Программа живёт в строке меню постоянно, поэтому `--wait` (ждать, пока владелец нажмёт ⌘Q) подходит плохо:
 # обычный путь — `--now`, а запущенная копия сама заметит подмену файла и предложит «Перезапустить».
+#
+# Имя. До 20.10.2026 программа ставилась как Monitor.app; теперь она называется PANO. Это та же программа (тот же идентификатор
+# пакета, а значит и выданное право «Универсальный доступ»), поэтому прежняя копия под старым именем убирается, как только из неё
+# вышли. Запущенную прежнюю копию скрипт не закрывает: владелец сам выходит из неё и открывает PANO (вторая копия при работающей
+# первой тут же уходит сама, см. SingleInstance).
 set -uo pipefail
 
 MAC="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-APPNAME="Monitor"
+APPNAME="PANO"
 TARGET="/Applications/$APPNAME.app"
+# Исполняемый файл и папка сборки называются по-прежнему Monitor: имя файла входит в требование подписи и пути данных.
 EXECUTABLE="Monitor"
+LEGACY="/Applications/$EXECUTABLE.app"
+BUNDLE_ID="agency.uxcode.monitor"
 code=1
 finish() {
   [ -n "${STAGE:-}" ] && rm -rf "$STAGE"
@@ -61,8 +69,9 @@ if running; then
   fi
 fi
 
-# Старые копии, из которых уже ничего не запущено, — убрать (их кладёт сюда установка при запущенной программе).
-for old in "/Applications/.$APPNAME.old"*.app; do
+# Старые копии, из которых уже ничего не запущено, — убрать (их кладёт сюда установка при запущенной программе; до переименования
+# они назывались по-старому).
+for old in "/Applications/.$APPNAME.old"*.app "/Applications/.$EXECUTABLE.old"*.app; do
   [ -e "$old" ] || continue
   lsof -a -c "$EXECUTABLE" -t "$old/Contents/MacOS/$EXECUTABLE" > /dev/null 2>&1 || rm -rf "$old"
 done
@@ -92,5 +101,15 @@ fi
 
 echo "установлено: $TARGET (версия $(defaults read "$TARGET/Contents/Info" CFBundleShortVersionString), сборка $(defaults read "$TARGET/Contents/Info" CFBundleVersion))"
 [ "$RESTART" = 1 ] && echo "программа была запущена — в меню появится «Перезапустить»; новая версия заработает после перезапуска"
+
+# Прежняя копия под старым именем (только наша: идентификатор тот же). Не запущена — убираем; запущена — оставляем и говорим, что делать.
+if [ -e "$LEGACY" ] && [ "$(defaults read "$LEGACY/Contents/Info" CFBundleIdentifier 2> /dev/null)" = "$BUNDLE_ID" ]; then
+  if pgrep -f "$LEGACY/Contents/MacOS/$EXECUTABLE" > /dev/null 2>&1; then
+    echo "прежняя копия $LEGACY ещё запущена: выйдите из неё (значок в строке меню → «Выйти») и откройте PANO; прежняя копия уберётся при следующей установке"
+  else
+    rm -rf "$LEGACY"
+    echo "прежняя копия $LEGACY убрана: программа теперь называется PANO"
+  fi
+fi
 code=0
 exit 0

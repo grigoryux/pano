@@ -31,15 +31,15 @@ public enum ActionHints {
         return nil
     }
 
-    /// Подсказка у переключателя автовосстановления, когда он недоступен.
+    /// Подсказка у переключателя «Возвращать само», когда он недоступен.
     public static let autoRestoreUnavailable =
         "Сейчас переключить нельзя: часть программы, которая следит за экранами, не работает, или файл раскладок повреждён."
 
-    /// Почему проверку записи на панели «Настройки» сейчас не начать (нет — можно, или она уже идёт).
+    /// Почему проверку записи в настройках сейчас не начать (нет — можно, или она уже идёт).
     public static func writeCheck(availability: ActionAvailability, context: ActionContext, isChecking: Bool) -> String? {
         guard !availability.writeCheck, !isChecking else { return nil }
         if context.displayBusy { return "Подождите: экраны ещё меняются." }
-        if !context.hasLayoutProfile { return "Сначала сохраните раскладку на панели «Сейчас»: из неё берутся места экранов." }
+        if !context.hasLayoutProfile { return "Сначала нажмите «Запомнить» на главной странице: из сохранённой раскладки берутся места экранов." }
         if !context.setIsComplete { return "Набор неполный — подождите, пока подключатся все экраны." }
         return "Сейчас проверку не начать: часть программы, которая следит за экранами, не работает."
     }

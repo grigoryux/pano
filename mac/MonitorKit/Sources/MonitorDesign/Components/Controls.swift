@@ -16,30 +16,34 @@ public struct GlassButtonStyle: ButtonStyle {
     }
 
     private let emphasis: Emphasis
+    private let large: Bool
 
-    public init(_ emphasis: Emphasis = .regular) {
+    /// - Parameter large: главная кнопка страницы (крупнее, жирнее шрифт).
+    public init(_ emphasis: Emphasis = .regular, large: Bool = false) {
         self.emphasis = emphasis
+        self.large = large
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        GlassButtonBody(configuration: configuration, emphasis: emphasis)
+        GlassButtonBody(configuration: configuration, emphasis: emphasis, large: large)
     }
 }
 
 private struct GlassButtonBody: View {
     let configuration: ButtonStyleConfiguration
     let emphasis: GlassButtonStyle.Emphasis
+    let large: Bool
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: large ? 12 : 9, style: .continuous)
         let pressed = configuration.isPressed
         configuration.label
-            .font(Typo.row)
+            .font(large ? .system(size: 13, weight: .semibold) : Typo.row)
             .foregroundStyle(foreground)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .frame(minHeight: 28)
+            .padding(.horizontal, large ? 18 : 12)
+            .padding(.vertical, large ? 10 : 7)
+            .frame(minHeight: large ? 38 : 28)
             .background(shape.fill(fill(pressed: pressed)))
             .overlay(shape.strokeBorder(stroke, lineWidth: 1))
             .opacity(isEnabled ? 1 : 0.42)

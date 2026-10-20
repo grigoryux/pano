@@ -48,6 +48,17 @@ public struct StatusCallToAction: Sendable, Equatable {
     }
 }
 
+public extension StatusCallToAction {
+    /// «Запомнить» и «Вернуть» (главные кнопки окна и панели) уже делают то, что обещает призыв «Сохранить» / «Применить сейчас»;
+    /// остальное (открыть «Права», журнал) показывается отдельной строкой.
+    var isCoveredByMainButtons: Bool {
+        switch command {
+        case .saveLayout, .applyLayout, .remember, .restore: true
+        default: false
+        }
+    }
+}
+
 public struct StatusPresentation: Sendable, Equatable {
     /// Строка состояния: «Ждём экраны 3 из 4 · 7 с».
     public var title: String
@@ -72,7 +83,7 @@ public enum StatusPresenter {
     /// - Parameters:
     ///   - now: «сейчас» — от него считаются секунды ожидания.
     ///   - timeZone: пояс для «сегодня в 14:32» (в тестах задан явно).
-    ///   - autoRestore: включено ли автовосстановление. От него зависит, что обещают тексты: при выключенном программа раскладку
+    ///   - autoRestore: включено ли «Возвращать само». От него зависит, что обещают тексты: при выключенном программа раскладку
     ///     не применяет, а только показывает, что изменится, — обещать «применю» нельзя. Умолчание — выключено (так и в настройках).
     public static func present(
         _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false
@@ -148,8 +159,8 @@ public enum StatusPresenter {
             )
         case .paused:
             return StatusPresentation(
-                title: "Автовосстановление выключено",
-                subtitle: "Программа лишь записывает в журнал, что сделала бы. Включить можно в настройках",
+                title: "Само не возвращаю",
+                subtitle: "Программа лишь записывает в журнал, что сделала бы. Включите «Возвращать само», когда проверите",
                 compact: "Выключено",
                 symbol: "pause.circle.fill",
                 tone: .neutral,
@@ -160,22 +171,22 @@ public enum StatusPresenter {
                 title: "Экраны стоят не так, как сохранено",
                 subtitle: autoRestore
                     ? "Сдвинула бы \(RussianText.screens(changes))"
-                    : "Автовосстановление выключено: сдвинула бы \(RussianText.screens(changes))",
+                    : "Само не возвращаю: сдвинула бы \(RussianText.screens(changes)). Нажмите «Вернуть»",
                 compact: "Не по раскладке",
                 symbol: "arrow.left.arrow.right",
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark")),
-                callToAction: StatusCallToAction(title: "Применить сейчас", command: .applyLayout)
+                callToAction: StatusCallToAction(title: "Вернуть", command: .restore)
             )
         case .incompleteSet(let have, let want):
             return StatusPresentation(
                 title: "Подключено \(RussianText.outOf(have, want)) экранов",
-                subtitle: "Подключите недостающий экран или сохраните раскладку для этого набора",
+                subtitle: "Подключите недостающий экран или нажмите «Запомнить»: раскладка сохранится для этого набора",
                 compact: "Неполный набор",
                 symbol: "display.trianglebadge.exclamationmark",
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(have)/\(want)")),
-                callToAction: StatusCallToAction(title: "Сохранить для этого набора", command: .saveLayout)
+                callToAction: StatusCallToAction(title: "Запомнить", command: .remember)
             )
         case .assembling(let have, let want, let since):
             let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)))
@@ -200,24 +211,24 @@ public enum StatusPresenter {
             )
         case .noProfile:
             return StatusPresentation(
-                title: "Раскладка не сохранена",
-                // «Сохранить» у этой кнопки сохраняет только экраны, окна — отдельной кнопкой: называем обе их настоящими подписями.
-                subtitle: "Расставьте окна как нужно, нажмите «\(SaveButtonTitles.layout)», а затем «\(SaveButtonTitles.windows)»",
+                title: "Стол не запомнен",
+                // «Запомнить» сохраняет и экраны, и окна одним нажатием.
+                subtitle: "Расставьте окна как нужно и нажмите «Запомнить»",
                 compact: "Не сохранено",
                 symbol: "square.and.arrow.down",
                 tone: .progress,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("plus")),
-                callToAction: StatusCallToAction(title: "Сохранить", command: .saveLayout)
+                callToAction: StatusCallToAction(title: "Запомнить", command: .remember)
             )
         case .failed(.storeCorrupt):
             return StatusPresentation(
                 title: "Файл раскладок повреждён",
-                subtitle: "Старый файл отложен в сторону, автовосстановление выключено. Сохраните раскладку заново",
+                subtitle: "Старый файл отложен в сторону, само не возвращаю. Нажмите «Запомнить», чтобы записать заново",
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
                 glyph: failureGlyph,
-                callToAction: StatusCallToAction(title: "Сохранить заново", command: .saveLayout)
+                callToAction: StatusCallToAction(title: "Запомнить заново", command: .remember)
             )
         case .failed(.axUnresponsive):
             return StatusPresentation(

@@ -37,22 +37,20 @@ struct TextsTests {
         #expect(model.presentation.subtitle == "Верну раскладку, когда подключатся все экраны")
     }
 
-    @Test("«Экраны стоят не так»: при выключенном автовосстановлении так и сказано, при включённом — без утверждения, что оно выключено")
+    @Test("«Экраны стоят не так»: при выключенном «Возвращать само» так и сказано, при включённом — без утверждения, что оно выключено")
     func layoutDiffersSubtitle() {
         let status = RestoreStatus.layoutDiffers(changes: 2)
-        #expect(present(status, autoRestore: false).subtitle == "Автовосстановление выключено: сдвинула бы 2 экрана")
+        #expect(present(status, autoRestore: false).subtitle == "Само не возвращаю: сдвинула бы 2 экрана. Нажмите «Вернуть»")
         #expect(present(status, autoRestore: true).subtitle == "Сдвинула бы 2 экрана", "включили, а слой ещё не принял значение: не говорим «выключено»")
     }
 
-    @Test("Нет раскладки: подсказка называет обе кнопки сохранения теми подписями, что стоят в меню")
-    func noProfileNamesBothButtons() throws {
+    @Test("Нет раскладки: подсказка называет кнопку той подписью, что стоит в панели и на странице")
+    func noProfileNamesTheButton() throws {
         let spec = menu(.noProfile, ActionContext(hasLayoutProfile: false, hasWindowProfile: false))
-        let saveLayout = try #require(spec.command(.saveLayout)).title
-        let saveWindows = try #require(spec.command(.saveWindows)).title
+        let remember = try #require(spec.command(.remember)).title
         let subtitle = try #require(present(.noProfile).subtitle)
-        #expect(subtitle.contains("«\(saveLayout)»") && subtitle.contains("«\(saveWindows)»"), "\(subtitle)")
-        #expect(subtitle == "Расставьте окна как нужно, нажмите «Сохранить текущую раскладку», а затем «Сохранить окна для этого набора»")
-        #expect(!subtitle.contains("«Сохранить»"), "«Сохранить» сохраняет только экраны — одной кнопки на всё нет")
+        #expect(subtitle.contains("«\(remember)»"), "\(subtitle)")
+        #expect(subtitle == "Расставьте окна как нужно и нажмите «Запомнить»")
     }
 
     @Test("«Возвращаю…» без счётчика, пока сделано ноль: ни «0 из 2» в подписи, ни «0/2» на значке; с настоящим счётчиком — как было")
@@ -91,8 +89,8 @@ struct TextsTests {
             if title.contains("Выдать доступ") { #expect(command == .requestPermission, "«\(title)» с многоточием обещает запрос, а команда — \(command)") }
             if case .openWindow = command { #expect(!title.hasSuffix("…"), "«\(title)» только открывает окно") }
         }
-        let permissionItem = menu(.needsPermission(.notGranted), ActionContext(permission: .notGranted)).command(.openWindow(.permissions))
-        #expect(permissionItem?.title == "Открыть «Права»")
+        let permissionItem = menu(.needsPermission(.notGranted), ActionContext(permission: .notGranted)).callToAction
+        #expect(permissionItem?.title == "Открыть «Права»" && permissionItem?.command == .openWindow(.permissions))
     }
 
     // MARK: Жаргон
@@ -140,7 +138,7 @@ struct TextsTests {
         }
         #expect(hint(ActionContext()) == nil, "проверка доступна — подсказки нет")
         #expect(hint(ActionContext(displayBusy: true), status: .settling) == "Подождите: экраны ещё меняются.")
-        #expect(hint(ActionContext(hasLayoutProfile: false), status: .noProfile) == "Сначала сохраните раскладку на панели «Сейчас»: из неё берутся места экранов.")
+        #expect(hint(ActionContext(hasLayoutProfile: false), status: .noProfile) == "Сначала нажмите «Запомнить» на главной странице: из сохранённой раскладки берутся места экранов.")
         #expect(hint(ActionContext(setIsComplete: false), status: .incompleteSet(have: 3, want: 4)) == "Набор неполный — подождите, пока подключатся все экраны.")
         #expect(hint(ActionContext(), status: .failed(.displayLayer(reason: "x"))) == "Сейчас проверку не начать: часть программы, которая следит за экранами, не работает.")
         #expect(hint(ActionContext(displayBusy: true), status: .settling, checking: true) == nil, "проверка уже идёт — о ней говорит другая строка")
@@ -152,17 +150,17 @@ struct TextsTests {
     func appNameInPermissionTexts() {
         for state in [PermissionState.notGranted, .grantedToEarlierBuild] {
             let normal = PermissionChecklist.rows(for: state)[0]
-            #expect(normal.detail.contains("Monitor"), "по умолчанию — «Monitor»")
+            #expect(normal.detail.contains("PANO"), "по умолчанию — «PANO»")
             let renamed = PermissionChecklist.rows(for: state, appName: "Тестовая программа")[0]
-            #expect(renamed.detail.contains("Тестовая программа") && !renamed.detail.contains("Monitor"), "\(state): имя взято из параметра")
+            #expect(renamed.detail.contains("Тестовая программа") && !renamed.detail.contains("PANO"), "\(state): имя взято из параметра")
         }
-        #expect(PermissionChecklist.rows(for: .notGranted, appName: "Monitor (dev)")[0].detail.contains("включите Monitor (dev) в списке «Универсальный доступ»"))
-        #expect(PermissionChecklist.rows(for: .grantedToEarlierBuild, appName: "Monitor (dev)")[0].detail.contains("удалите строку Monitor (dev) кнопкой «−»"))
+        #expect(PermissionChecklist.rows(for: .notGranted, appName: "PANO (dev)")[0].detail.contains("включите PANO (dev) в списке «Универсальный доступ»"))
+        #expect(PermissionChecklist.rows(for: .grantedToEarlierBuild, appName: "PANO (dev)")[0].detail.contains("удалите строку PANO (dev) кнопкой «−»"))
 
         let model = AppModel.showcase { $0.permission = .notGranted }
-        #expect(model.appName == "Monitor", "в тестах — по умолчанию")
-        model.appName = "Monitor (dev)"
-        #expect(model.checklist[0].detail.contains("включите Monitor (dev) в списке"), "модель отдаёт чек-листу имя, которое поставила оболочка")
+        #expect(model.appName == "PANO", "в тестах — по умолчанию")
+        model.appName = "PANO (dev)"
+        #expect(model.checklist[0].detail.contains("включите PANO (dev) в списке"), "модель отдаёт чек-листу имя, которое поставила оболочка")
     }
 
     // MARK: «Видно N окон»

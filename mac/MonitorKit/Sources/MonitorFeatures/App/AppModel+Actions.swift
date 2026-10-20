@@ -22,7 +22,7 @@ extension AppModel {
         case .requestPermission: requestPermission()
         case .openAccessibilitySettings: openAccessibilitySettings()
         case .setAutoRestore(let on): setAutoRestore(on)
-        case .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission:
+        case .remember, .restore, .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission:
             spawn { await $0.run(command) }
         }
     }
@@ -30,6 +30,10 @@ extension AppModel {
     /// То же, что `perform`, но с ожиданием итога (для тестов и для цепочек действий).
     public func run(_ command: AppCommand) async {
         switch command {
+        case .remember:
+            await exclusive(.remembering, if: availability.remember) { await self.remember() }
+        case .restore:
+            await exclusive(.restoringAll, if: availability.restore) { await self.restoreAll() }
         case .saveLayout:
             await exclusive(.savingLayout, if: availability.saveLayout) { await self.saveLayout() }
         case .previewChanges:
@@ -46,6 +50,16 @@ extension AppModel {
             await recheckPermission(showsProgress: true)
         case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore:
             perform(command)
+        }
+    }
+
+    /// «Обновить» (значок в углу окна): перечитать экраны, окна, профили, журнал и право по просьбе владельца.
+    public func refresh() {
+        spawn { model in
+            await model.reloadCanvas()
+            await model.reloadProfiles()
+            await model.reloadJournal()
+            await model.recheckPermission()
         }
     }
 
@@ -99,6 +113,65 @@ extension AppModel {
         self.activity = activity
         defer { self.activity = nil }
         await body()
+    }
+
+    // MARK: «Запомнить» и «Вернуть» — два главных действия
+
+    /// Сколько ждать, пока слой экранов успокоится после записи или сохранения раскладки, прежде чем заняться окнами.
+    static let calmTimeout: Duration = .seconds(8)
+
+    /// Ждёт, пока слой экранов перестанет двигаться (набор собирается, раскладка пишется): окна привязаны к подтверждённому набору,
+    /// и слой окон отказал бы «экраны ещё не подтверждены». Предел нужен на случай, если слой так и не успокоится.
+    func waitUntilDisplaysCalm() async {
+        var waited: Duration = .zero
+        let step: Duration = .milliseconds(200)
+        while displayState.status.isBusy, waited < Self.calmTimeout, !Task.isCancelled {
+            try? await time.sleep(step)
+            waited += step
+        }
+    }
+
+    /// «Запомнить»: раскладка экранов, затем окна набора (если есть право). Одно сообщение об итоге обоих.
+    func remember() async {
+        let layout = await displays.saveCurrentLayout()
+        var windowsResult: ActionResult?
+        if layout.isSuccess, permission == .granted {
+            await waitUntilDisplaysCalm()
+            windowsResult = await windows.saveWindows(pinned: true)
+        }
+        show(ActionMessages.remembered(layout: layout, windows: windowsResult, permission: permission))
+        if layout.isSuccess { preview = nil }
+        await reloadProfiles()
+        await reloadCanvas()
+    }
+
+    /// «Вернуть»: раскладка экранов (если стоят не так), затем окна. Раскладка не получилась — окна не трогаем: они привязаны к экранам.
+    func restoreAll() async {
+        var layout = ActionResult.nothingToDo
+        // Экраны трогаем, только когда слой сам говорит, что они стоят не так (или прежняя запись не удалась): «Применить сейчас» —
+        // полный цикл с паузой на тишину, и тратить её, когда всё и так на месте, незачем.
+        let layoutNeedsWork: Bool = switch displayState.status {
+        case .differs, .degraded: true
+        default: false
+        }
+        if layoutNeedsWork, availability.applyLayout {
+            layout = await displays.applyNow()
+        }
+        var report: WindowRestoreReport?
+        // Окна не тронуты — человек должен узнать почему, а не прочитать «Всё уже на месте» (нет права, окна не записаны, слой занят).
+        var windowsSkipped: String?
+        if layout.isSuccess {
+            await waitUntilDisplaysCalm()
+            if availability.applyWindows {
+                report = await windows.restoreNow(dryRun: false)
+            } else {
+                // Подсказки нет, когда право ещё не проверено (`.unknown`): окна всё равно не тронуты.
+                windowsSkipped = windowsHint ?? "доступ к окнам ещё не проверен"
+            }
+        }
+        show(ActionMessages.restored(layout: layout, windows: report, windowsSkipped: windowsSkipped))
+        preview = nil
+        await reloadCanvas()
     }
 
     // MARK: Раскладка экранов
@@ -279,15 +352,42 @@ extension AppModel {
         settings.dimming[slot.rawValue] ?? 0
     }
 
-    /// Задаёт затемнение экрана (проценты приводятся к шагу и пределу), запоминает и сразу применяет к подключённым экранам.
-    public func setDimming(_ percent: Int, for slot: SlotID) {
+    /// Задаёт затемнение экрана (проценты приводятся к шагу и пределу) и сразу применяет к подключённым экранам. `persist: false` —
+    /// пока ползунок тянут: слой видит каждое положение, а файл настроек пишется один раз в конце (`persistDimming`).
+    public func setDimming(_ percent: Int, for slot: SlotID, persist: Bool = true) {
         let value = DimmingRules.clamped(percent)
         var updated = settings.dimming
         if value > 0 { updated[slot.rawValue] = value } else { updated[slot.rawValue] = nil }
-        guard updated != settings.dimming else { return }
+        guard updated != settings.dimming else {
+            if persist { persistDimming() }
+            return
+        }
         settings.dimming = updated
-        settingsStore.save(settings)
         applyDimming()
+        if persist {
+            settingsStore.save(settings)
+            dimmingNeedsSave = false
+        } else {
+            dimmingNeedsSave = true
+        }
+    }
+
+    /// Записывает затемнение в файл настроек, если оно менялось без записи (конец движения ползунка).
+    public func persistDimming() {
+        guard dimmingNeedsSave else { return }
+        settingsStore.save(settings)
+        dimmingNeedsSave = false
+    }
+
+    /// Яркость экрана для окна: 100 % — без затемнения. Настоящей яркостью панелей программа не управляет (они не отвечают на команды,
+    /// а правая идёт через DisplayLink), поэтому «яркость» здесь — затемнение картинки поверх экрана; ниже `minimumBrightness` не опускается.
+    public func brightness(for slot: SlotID) -> Int { 100 - dimmingPercent(for: slot) }
+
+    /// Самая низкая яркость, которую можно выбрать: темнее экран перестаёт читаться, и владелец мог бы не найти, как его вернуть.
+    public static let minimumBrightness = 100 - DimmingRules.maximum
+
+    public func setBrightness(_ percent: Int, for slot: SlotID, persist: Bool = true) {
+        setDimming(100 - percent, for: slot, persist: persist)
     }
 
     /// Шаг кнопок «−» и «+» у экрана.

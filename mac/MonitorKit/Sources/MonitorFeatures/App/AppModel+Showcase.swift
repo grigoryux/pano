@@ -33,6 +33,7 @@ extension AppModel {
         package var pendingWriteCheck: WriteCheck?
         package var lastWriteCheck: WriteCheckRecord?
         package var pane: Pane = .now
+        package var settingsAdvancedOpen = false
         package var windowVisible = true
 
         package init() {}
@@ -72,7 +73,9 @@ extension AppModel {
         }
     }
 
-    /// Модель на подставных службах с выставленным состоянием.
+    /// Модель на подставных службах с выставленным состоянием. Значков приложений в ней нет (запасной знак окна): настоящие значки из системы
+    /// листы ставят себе сами (`model.icons = SystemAppIcons()`), а тесты видов — нет: у настоящих значков встречается чистый жёлтый
+    /// (Заметки), и детектор «запрещающего знака» ImageRenderer принял бы его за брак.
     package static func showcase(_ configure: (inout Showcase) -> Void = { _ in }) -> AppModel {
         var values = Showcase()
         configure(&values)
@@ -93,6 +96,7 @@ extension AppModel {
     package func load(_ values: Showcase) {
         // Панель — первой: смена панели снимает вопросы «Начать?» и «Удалить?», а лист показывает их заданными.
         selectedPane = values.pane
+        settingsAdvancedOpen = values.settingsAdvancedOpen
         timeZone = values.timeZone
         displayState = values.display
         windowState = values.windows

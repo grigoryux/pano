@@ -9,8 +9,8 @@ import MonitorCore
 
 /// Правила затемнения: что можно выбрать.
 public enum DimmingRules {
-    /// Шаг шаговика, процентов.
-    public static let step = 10
+    /// Шаг ползунка и кнопок, процентов.
+    public static let step = 5
     /// Предел: выше экран перестаёт читаться, и владелец может не найти, как его вернуть.
     public static let maximum = 70
 

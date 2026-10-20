@@ -51,6 +51,7 @@ func permissionSheets() -> [Sheet] {
 @MainActor
 func canvasSheets() -> [Sheet] {
     let now = MonitorFixtures.referenceNow
+    let icons = SystemAppIcons()
     let states: [(String, MonitorsCanvasModel)] = [
         ("1 · полный набор", MonitorFixtures.completeSet),
         ("2 · одного экрана нет — пунктиром", MonitorFixtures.missingRight),
@@ -68,7 +69,7 @@ func canvasSheets() -> [Sheet] {
                                 ForEach(pair, id: \.0) { item in
                                     VStack(alignment: .leading, spacing: 8) {
                                         CellLabel(text: item.0)
-                                        CanvasCard(canvas: item.1, now: now)
+                                        CanvasCard(canvas: item.1, now: now, icons: icons)
                                             .frame(width: 600)
                                     }
                                 }
@@ -82,7 +83,7 @@ func canvasSheets() -> [Sheet] {
             name: "canvas-missing-with-windows", width: 700,
             view: AnyView(
                 SheetFrame(title: "Холст · правой нет, её четыре окна ждут на пунктире", subtitle: "Окна вернутся, когда экран появится") {
-                    CanvasCard(canvas: MonitorFixtures.missingRightWithWindows, now: now)
+                    CanvasCard(canvas: MonitorFixtures.missingRightWithWindows, now: now, icons: icons)
                         .frame(width: 640)
                 }
             )

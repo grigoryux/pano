@@ -34,8 +34,8 @@ struct LastActionTests {
         let row = try #require(lastRow(menu))
         #expect(row.title == "Последнее действие: Раскладка сохранена · 4 экрана · 15:22")
         #expect(row.symbol == "checkmark.circle.fill" && row.tone == .good)
-        guard case .status = menu.items[0], case .lastAction = menu.items[1], case .divider = menu.items[2] else {
-            Issue.record("порядок: состояние, последнее действие, разделитель"); return
+        guard case .status = menu.items[0], case .lastAction = menu.items[1], case .command(let first) = menu.items[2], first.command == .remember else {
+            Issue.record("порядок: состояние, последнее действие, «Запомнить»"); return
         }
         #expect(menu.commands.map(\.title) == spec(ActionContext()).commands.map(\.title), "команды те же")
         #expect(Set(menu.items.map(\.id)).count == menu.items.count, "у пунктов разные идентификаторы")

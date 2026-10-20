@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MonitorFeatures
 
-@Suite("Системное меню: что включено в каждом состоянии")
+@Suite("Панель из строки меню: что показано и что включено в каждом состоянии")
 struct MenuSpecTests {
     let now = MonitorFixtures.referenceNow
 
@@ -14,147 +14,160 @@ struct MenuSpecTests {
         Set(spec.commands.filter(\.enabled).map(\.title))
     }
 
-    static let save = "Сохранить текущую раскладку"
-    static let preview = "Показать, что изменится"
-    static let apply = "Применить сейчас"
-    static let saveWindows = "Сохранить окна для этого набора"
-    static let applyWindows = "Применить окна"
-    static let undo = "Отменить"
+    static let remember = "Запомнить"
+    static let restore = "Вернуть"
+    static let undo = "Отменить последний возврат"
+    static let settings = "Настройки"
     static let open = "Открыть окно"
     static let quit = "Выйти"
+    static let always: Set<String> = [settings, open, quit]
 
-    @Test("Состав и порядок: строка состояния, раскладка, окна, переключатель, «Открыть окно», «Выйти»")
+    @Test("Состав и порядок: состояние, «Запомнить», «Вернуть», переключатель, «Настройки», «Открыть окно», «Выйти»")
     func structure() {
         let menu = spec(.idle)
-        #expect(menu.commands.map(\.title) == [
-            Self.save, Self.preview, Self.apply, Self.saveWindows, Self.applyWindows, Self.undo, Self.open, Self.quit,
-        ])
-        guard case .status(let title, _, let tone) = menu.items.first else { Issue.record("первая строка — состояние"); return }
-        #expect(title == "Всё на месте" && tone == .good)
+        #expect(menu.commands.map(\.title) == [Self.remember, Self.restore, Self.settings, Self.open, Self.quit])
+        guard let status = menu.status else { Issue.record("первая строка — состояние"); return }
+        #expect(status.title == "Всё на месте" && status.tone == .good && status.subtitle != nil)
         let kinds = menu.items.map { item -> String in
             switch item {
             case .status: "status"
+            case .callToAction: "callToAction"
             case .lastAction: "lastAction"
             case .command: "command"
             case .autoRestore: "toggle"
-            case .divider: "divider"
             }
         }
-        #expect(kinds == [
-            "status", "divider", "command", "command", "command", "divider", "command", "command", "command", "divider", "toggle",
-            "divider", "command", "command",
-        ])
+        #expect(kinds == ["status", "command", "command", "toggle", "command", "command", "command"])
         #expect(Set(menu.items.map(\.id)).count == menu.items.count, "у пунктов разные идентификаторы")
         #expect(menu.command(.quit)?.shortcut == "q" && menu.command(.openWindow(nil))?.shortcut == "o")
-        #expect(menu.command(.quit)?.symbol == nil, "у «Выйти» значка нет")
+        #expect(menu.command(.quit)?.symbol == "power" && menu.command(.openWindow(.settings))?.symbol == "gearshape")
+        #expect(menu.command(.openWindow(.settings))?.shortcut == nil)
     }
 
-    @Test("Всё на месте: доступно всё, а «Отменить» — только когда есть что отменять")
-    func idle() {
-        let all = Set([Self.save, Self.preview, Self.apply, Self.saveWindows, Self.applyWindows, Self.open, Self.quit])
-        #expect(enabled(spec(.idle)) == all)
-        #expect(enabled(spec(.idle, ActionContext(canUndo: true))) == all.union([Self.undo]))
-    }
-
-    @Test("Пока слой экранов в движении (экраны меняются, набор собирается, раскладка записывается), сохранять и применять нельзя")
-    func busy() {
-        let still = Set([Self.open, Self.quit])
-        for status in [RestoreStatus.settling, .assembling(have: 3, want: 4, since: now), .restoring(done: 2, total: 9)] {
-            #expect(enabled(spec(status, ActionContext(canUndo: true, displayBusy: true))) == still, "\(status)")
+    @Test("В панели нет отдельных шагов: сохранить раскладку, сохранить окна, применить раскладку, применить окна, «что изменится»")
+    func noSeparateSteps() {
+        for command in [AppCommand.saveLayout, .saveWindows, .applyLayout, .applyWindows, .previewChanges] {
+            #expect(spec(.idle, ActionContext(canUndo: true)).command(command) == nil, "\(command)")
         }
     }
 
-    @Test("Пока слой окон возвращает окна, выключены кнопки окон и «Отменить»; кнопки экранов работают")
+    @Test("Всё на месте: доступно всё, а «Отменить последний возврат» появляется, только когда есть что отменять")
+    func idle() {
+        let all = Self.always.union([Self.remember, Self.restore])
+        #expect(enabled(spec(.idle)) == all)
+        #expect(spec(.idle).command(.undo) == nil, "нечего отменять — пункта нет")
+        let withUndo = spec(.idle, ActionContext(canUndo: true))
+        #expect(enabled(withUndo) == all.union([Self.undo]))
+        #expect(withUndo.commands.map(\.title) == [Self.remember, Self.restore, Self.undo, Self.settings, Self.open, Self.quit], "«Отменить» сразу под «Вернуть»")
+    }
+
+    @Test("Пока слой экранов в движении (экраны меняются, набор собирается, раскладка записывается), запоминать и возвращать нельзя, отменять нечего")
+    func busy() {
+        for status in [RestoreStatus.settling, .assembling(have: 3, want: 4, since: now), .restoring(done: 2, total: 9)] {
+            let menu = spec(status, ActionContext(canUndo: true, displayBusy: true))
+            #expect(enabled(menu) == Self.always, "\(status)")
+            #expect(menu.command(.undo) == nil, "\(status): пока экраны меняются, «Отменить» не предлагается")
+        }
+    }
+
+    @Test("Пока слой окон возвращает окна, «Отменить» не предлагается; «Запомнить» и «Вернуть» работают по экранам")
     func windowsBusy() {
         let menu = spec(.restoring(done: 2, total: 9), ActionContext(canUndo: true, windowsBusy: true))
-        #expect(enabled(menu) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit])
+        #expect(enabled(menu) == Self.always.union([Self.remember, Self.restore]))
+        #expect(menu.command(.undo) == nil)
     }
 
-    @Test("Нет раскладки: сохранить можно, сравнить и применить нечего; окна — только если окна записаны")
+    @Test("Нет раскладки: запомнить можно, вернуть нечего (если нет и окон)")
     func noProfile() {
         let context = ActionContext(hasLayoutProfile: false, hasWindowProfile: false)
-        #expect(enabled(spec(.noProfile, context)) == [Self.save, Self.saveWindows, Self.open, Self.quit])
+        #expect(enabled(spec(.noProfile, context)) == Self.always.union([Self.remember]))
     }
 
-    @Test("Нет права: выдать доступ предлагается, окна выключены, раскладка экранов работает")
+    @Test("Раскладки нет, а окна для набора записаны: вернуть можно (окна), запомнить тоже")
+    func noLayoutButWindows() {
+        let context = ActionContext(hasLayoutProfile: false, hasWindowProfile: true)
+        #expect(enabled(spec(.noProfile, context)) == Self.always.union([Self.remember, Self.restore]))
+    }
+
+    @Test("Нет права: состояние зовёт открыть «Права» отдельной строкой, «Запомнить» и «Вернуть» работают по экранам")
     func needsPermission() {
         for permission in [PermissionState.notGranted, .grantedToEarlierBuild] {
             let status = RestoreStatus.needsPermission(permission == .notGranted ? .notGranted : .grantedToEarlierBuild)
             let menu = spec(status, ActionContext(permission: permission))
-            #expect(enabled(menu) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit, "Открыть «Права»"])
-            #expect(menu.command(.openWindow(.permissions))?.title == "Открыть «Права»",
-                    "пункт только открывает панель: многоточие обещало бы системный запрос")
+            #expect(enabled(menu) == Self.always.union([Self.remember, Self.restore]))
+            let action = menu.callToAction
+            #expect(action?.title == "Открыть «Права»" && action?.command == .openWindow(.permissions) && action?.enabled == true,
+                    "строка только открывает окно: многоточие обещало бы системный запрос")
         }
-        #expect(spec(.idle).command(.openWindow(.permissions)) == nil, "без нужды пункта нет")
+        #expect(spec(.idle).callToAction == nil, "без нужды строки нет")
     }
 
-    @Test("Набор неполный: применять и записывать окна нельзя (не применять к половине набора), сохранить можно")
+    @Test("Призыв, который уже закрывают «Запомнить» и «Вернуть» («Сохранить», «Применить сейчас»), отдельной строкой не показывается; «Открыть журнал» — показывается")
+    func callToActionOnlyWhenNotCovered() {
+        #expect(spec(.noProfile, ActionContext(hasLayoutProfile: false)).callToAction == nil, "«Сохранить» = «Запомнить»")
+        #expect(spec(.layoutDiffers(changes: 2), ActionContext(autoRestore: false)).callToAction == nil, "«Применить сейчас» = «Вернуть»")
+        for status in [RestoreStatus.failed(.axUnresponsive), .failed(.windowLayer(reason: "файл записан более новой версией")), .failed(.displayLayer(reason: "слой не подключён"))] {
+            let action = spec(status).callToAction
+            #expect(action?.command == .openWindow(.journal) && action?.title == "Открыть журнал", "\(status)")
+        }
+    }
+
+    @Test("Набор неполный: вернуть окна нельзя (не применять к половине набора), запомнить раскладку можно")
     func incompleteSet() {
         let context = ActionContext(setIsComplete: false)
-        #expect(enabled(spec(.partial(placed: 1, total: 9, reasons: []), context)) == [Self.save, Self.preview, Self.open, Self.quit])
+        #expect(enabled(spec(.partial(placed: 1, total: 9, reasons: []), context)) == Self.always.union([Self.remember]))
     }
 
-    @Test("Отказы: слой экранов не работает — выключено всё; файл повреждён — только «Сохранить»; Accessibility молчит — окна выключены")
+    @Test("Отказы: слой экранов не работает — выключено всё, кроме окна и выхода; файл повреждён — только «Запомнить»; Accessibility молчит — окна выключены")
     func failures() {
         let layer = spec(.failed(.displayLayer(reason: "слой не подключён")))
-        #expect(enabled(layer) == [Self.open, Self.quit])
-        guard case .autoRestore(_, let layerToggle) = layer.items.first(where: { if case .autoRestore = $0 { true } else { false } }) else {
-            Issue.record("нет переключателя"); return
-        }
-        #expect(!layerToggle, "переключатель при неработающем слое выключен")
+        #expect(enabled(layer) == Self.always)
+        #expect(layer.autoRestore?.enabled == false, "переключатель при неработающем слое выключен")
 
         let corrupt = spec(.failed(.storeCorrupt), ActionContext(hasLayoutProfile: false))
-        #expect(enabled(corrupt) == [Self.save, Self.open, Self.quit], "сохранить заново — это и есть лечение")
+        #expect(enabled(corrupt) == Self.always.union([Self.remember]), "запомнить заново — это и есть лечение")
 
         let ax = spec(.failed(.axUnresponsive))
-        #expect(enabled(ax) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit], "экраны работают, окна — нет")
+        #expect(enabled(ax) == Self.always.union([Self.remember, Self.restore]), "экраны работают, окна — нет")
 
         let applyFailed = spec(.failed(.displayApplyFailed(reason: "macOS вернула свою раскладку")))
-        #expect(enabled(applyFailed) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit],
-                "раскладку не применили: сохранить, показать разницу и применить снова можно, окна ждут")
-        guard case .autoRestore(_, let applyToggle) = applyFailed.items.first(where: { if case .autoRestore = $0 { true } else { false } }) else {
-            Issue.record("нет переключателя"); return
-        }
-        #expect(applyToggle, "переключатель автовосстановления после неудачного применения не выключается")
+        #expect(enabled(applyFailed) == Self.always.union([Self.remember, Self.restore]), "раскладку не применили: запомнить и вернуть снова можно")
+        #expect(applyFailed.autoRestore?.enabled == true, "переключатель автовосстановления после неудачного применения не выключается")
     }
 
-    @Test("Экраны стоят не так (режим тени): «Применить сейчас» доступно и предлагается; окна по-прежнему ждут права")
+    @Test("Экраны стоят не так (режим тени): «Вернуть» доступно и стоит главным; окна по-прежнему ждут права")
     func layoutDiffers() {
         let menu = spec(.layoutDiffers(changes: 2), ActionContext(permission: .notGranted, autoRestore: false))
-        #expect(enabled(menu).contains(Self.apply), "раскладку можно применить без права на окна")
-        #expect(!enabled(menu).contains(Self.saveWindows))
+        #expect(enabled(menu).contains(Self.restore), "раскладку можно вернуть без права на окна")
     }
 
-    @Test("Набор неполный и слой больше не ждёт: «Сохранить» доступно (раскладка для этого набора), «Применить» — нет")
-    func incompleteSetCanBeSaved() {
+    @Test("Набор неполный и слой больше не ждёт: «Запомнить» доступно (раскладка для этого набора), «Вернуть» — нет")
+    func incompleteSetCanBeRemembered() {
         let menu = spec(.incompleteSet(have: 3, want: 4), ActionContext(hasLayoutProfile: false, setIsComplete: false))
-        #expect(enabled(menu).contains(Self.save))
-        #expect(!enabled(menu).contains(Self.apply))
+        #expect(enabled(menu).contains(Self.remember))
+        #expect(!enabled(menu).contains(Self.restore))
     }
 
     @Test("Переключатель автовосстановления показывает текущее значение и выключается только при отказе слоя")
     func autoRestoreToggle() {
-        func toggle(_ menu: MenuSpec) -> (Bool, Bool)? {
-            for item in menu.items { if case .autoRestore(let isOn, let enabled) = item { return (isOn, enabled) } }
-            return nil
-        }
-        #expect(toggle(spec(.paused, ActionContext(autoRestore: false)))?.0 == false)
-        #expect(toggle(spec(.paused, ActionContext(autoRestore: false)))?.1 == true)
-        #expect(toggle(spec(.idle, ActionContext(autoRestore: true)))?.0 == true)
-        #expect(toggle(spec(.settling, ActionContext(autoRestore: true)))?.1 == true, "в движении переключать можно")
-        #expect(toggle(spec(.failed(.storeCorrupt)))?.1 == false, "при повреждённом файле автовосстановление не включить")
+        #expect(spec(.paused, ActionContext(autoRestore: false)).autoRestore?.isOn == false)
+        #expect(spec(.paused, ActionContext(autoRestore: false)).autoRestore?.enabled == true)
+        #expect(spec(.idle, ActionContext(autoRestore: true)).autoRestore?.isOn == true)
+        #expect(spec(.settling, ActionContext(autoRestore: true)).autoRestore?.enabled == true, "в движении переключать можно")
+        #expect(spec(.failed(.storeCorrupt)).autoRestore?.enabled == false, "при повреждённом файле автовосстановление не включить")
     }
 
-    @Test("«Перезапустить» появляется только когда поверх открытой программы поставили новую сборку")
+    @Test("«Перезапустить» появляется только когда поверх открытой программы поставили новую сборку, и стоит перед «Настройки»")
     func relaunchItem() {
         #expect(spec(.idle).command(.relaunch) == nil)
         let menu = spec(.idle, ActionContext(updateAvailable: true, updateVersion: "0.1.0 (75)"))
         #expect(menu.command(.relaunch)?.title == "Перезапустить — стоит версия 0.1.0 (75)")
         #expect(menu.command(.relaunch)?.enabled == true)
+        #expect(menu.commands.map(\.title) == [Self.remember, Self.restore, "Перезапустить — стоит версия 0.1.0 (75)", Self.settings, Self.open, Self.quit])
         #expect(spec(.idle, ActionContext(updateAvailable: true)).command(.relaunch)?.title == "Перезапустить — стоит новая версия")
     }
 
-    @Test("Доступность действий одна для меню и окна: пункты меню совпадают с `ActionAvailability`")
+    @Test("Доступность действий одна для панели и окна: пункты панели совпадают с `ActionAvailability`")
     func menuMatchesAvailability() {
         let contexts = [
             ActionContext(), ActionContext(permission: .notGranted), ActionContext(hasLayoutProfile: false, hasWindowProfile: false),
@@ -167,6 +180,8 @@ struct MenuSpecTests {
                 for command in menu.commands {
                     #expect(command.enabled == availability.isEnabled(command.command), "\(name): \(command.title)")
                 }
+                // «Отменить» показывается ровно тогда, когда его можно нажать.
+                #expect((menu.command(.undo) != nil) == availability.undo, "\(name): «Отменить» виден только когда доступен")
             }
         }
     }
