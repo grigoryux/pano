@@ -1,10 +1,9 @@
 import Foundation
-import MonitorCore
 import Testing
 @testable import MonitorWindows
 
 /// Ждёт (настоящим временем), пока на ручных часах уснёт нужное число задач: иначе `advance` мог бы опередить таймер.
-private func waitForSleepers(_ clock: ManualClock, _ count: Int) async {
+private func waitForSleepers(_ clock: TestClock, _ count: Int) async {
     for _ in 0..<2_000 {
         if clock.sleeperCount >= count { return }
         try? await Task.sleep(for: .milliseconds(1))
@@ -29,7 +28,7 @@ private actor Counter {
 struct BoundedFanOutTests {
     @Test("Зависшее приложение не задерживает остальные: по дедлайну возвращается всё, что успело")
     func hungAppDoesNotBlockTheOthers() async {
-        let clock = ManualClock()
+        let clock = TestClock()
         let hang = Latch()
         await hang.close()
         let run = Task {
@@ -51,7 +50,7 @@ struct BoundedFanOutTests {
 
     @Test("Без зависших приложений прогон возвращается сразу, не дожидаясь дедлайна")
     func finishesBeforeTheDeadline() async {
-        let clock = ManualClock()
+        let clock = TestClock()
         let result = await BoundedFanOut.run(Array(1...5), clock: clock) { key in key + 1 }
         #expect(result.completed.map(\.value) == [2, 3, 4, 5, 6])
         #expect(result.timedOut.isEmpty)
@@ -62,7 +61,7 @@ struct BoundedFanOutTests {
     @Test("Одновременно работает не больше шести приложений")
     func concurrencyIsBounded() async {
         let counter = Counter()
-        let clock = ManualClock()
+        let clock = TestClock()
         let result = await BoundedFanOut.run(Array(1...30), maxConcurrent: 6, deadline: .seconds(12), clock: clock) { key -> Int in
             await counter.enter()
             for _ in 0..<5 { await Task.yield() }
@@ -75,7 +74,7 @@ struct BoundedFanOutTests {
 
     @Test("Если зависших больше, чем мест, не начатые ключи тоже уходят в «не успели»")
     func moreHungThanSlots() async {
-        let clock = ManualClock()
+        let clock = TestClock()
         let hang = Latch()
         await hang.close()
         let run = Task {
@@ -94,7 +93,7 @@ struct BoundedFanOutTests {
 
     @Test("Поздний результат отбрасывается: он не попадает ни в этот прогон, ни в следующий")
     func lateResultIsDropped() async {
-        let clock = ManualClock()
+        let clock = TestClock()
         let hang = Latch()
         await hang.close()
         let first = Task {
@@ -118,7 +117,7 @@ struct BoundedFanOutTests {
 
     @Test("Пустой список ключей — пустой результат, часы не трогаются")
     func emptyKeys() async {
-        let clock = ManualClock()
+        let clock = TestClock()
         let result = await BoundedFanOut.run([Int](), clock: clock) { $0 }
         #expect(result.completed.isEmpty && result.timedOut.isEmpty)
         #expect(clock.sleeperCount == 0)

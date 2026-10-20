@@ -241,7 +241,7 @@ struct Harness {
     static let startDate = Date(timeIntervalSince1970: 1_760_000_000)
 
     let desktop: FakeDesktop
-    let clock: ManualClock
+    let clock: TestClock
     let events: MemoryEventLog
     let dir: TempDir
     let storeURL: URL
@@ -262,7 +262,7 @@ struct Harness {
             try WindowsStore(url: storeURL).save(document)
         }
         desktop = FakeDesktop(windows: windows)
-        clock = ManualClock()
+        clock = TestClock()
         events = MemoryEventLog()
         coordinator = WindowCoordinator(
             source: desktop, mover: desktop, permission: desktop, drag: desktop, areas: desktop,
