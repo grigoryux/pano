@@ -1,5 +1,6 @@
 import Foundation
 import MonitorCore
+import MonitorDesign
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Стол на странице окна: какой рабочий стол показывает плитка каждого экрана, правая панель и «Стекло окна».
@@ -58,7 +59,7 @@ extension AppModel {
     /// «Стекло окна»: 0 — сплошная подложка, 1 — самое прозрачное. `persist: false` — пока тянут ползунок: окно меняется сразу,
     /// файл настроек пишется один раз в конце (`persistWindowGlass`).
     public func setWindowGlass(_ amount: Double, persist: Bool = true) {
-        let value = (WindowGlassDefaults.clamped(amount) / WindowGlassDefaults.step).rounded() * WindowGlassDefaults.step
+        let value = Quantize.toStep(WindowGlassDefaults.clamped(amount), WindowGlassDefaults.step)
         guard value != settings.windowGlass else {
             if persist { persistWindowGlass() }
             return

@@ -125,7 +125,7 @@ public struct PanoSlider: View {
         Binding(
             get: { value },
             set: { raw in
-                let snapped = (raw / step).rounded() * step
+                let snapped = Quantize.toStep(raw, step)
                 let next = min(max(snapped, range.lowerBound), range.upperBound)
                 if next != value { value = next }
             }
@@ -218,5 +218,18 @@ private struct QuietLinkBody: View {
             .contentShape(Rectangle())
             .opacity(isEnabled ? 1 : 0.4)
             .onHover { hovering = $0 }
+    }
+}
+
+/// Значение, кратное шагу, без хвоста двоичной дроби: шаг меньше единицы (0,05) — через целое «шагов на единицу» (20), иначе
+/// `0.15000000000000002` попадало бы в файл настроек и в подписи.
+public enum Quantize {
+    public static func toStep(_ value: Double, _ step: Double) -> Double {
+        guard step > 0, value.isFinite else { return value }
+        if step < 1 {
+            let perUnit = (1 / step).rounded()
+            return (value * perUnit).rounded() / perUnit
+        }
+        return (value / step).rounded() * step
     }
 }

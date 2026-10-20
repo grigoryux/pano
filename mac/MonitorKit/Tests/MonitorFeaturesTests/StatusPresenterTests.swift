@@ -75,6 +75,35 @@ struct StatusPresenterTests {
                 "стол неизвестен — прежний текст")
     }
 
+    @Test("Вернула, а потом окна сдвинули: «Расстановка возвращена», а в пояснении — сколько окон сейчас не на своих местах")
+    func appliedWithMisplacedWindows() {
+        let at = now.addingTimeInterval(-120)
+        let calm = StatusPresenter.present(.applied(at: at), now: now, timeZone: zone)
+        let moved = StatusPresenter.present(.applied(at: at), now: now, timeZone: zone, misplacedWindows: 2)
+        #expect(moved.title == "Расстановка возвращена" && moved.tone == .good)
+        #expect(moved.subtitle == "\(calm.subtitle ?? "") · сейчас 2 окна стоят не на своих местах")
+        #expect(StatusPresenter.present(.applied(at: nil), now: now, misplacedWindows: 1).subtitle == "Только что · сейчас 1 окно стоит не на своём месте")
+    }
+
+    @Test("«N из M экранов»: после «из» слово согласуется с общим числом — «1 из 1 экрана», «3 из 21 экрана», «3 из 4 экранов»")
+    func screensOutOf() {
+        #expect(RussianText.screensOutOf(1, 1) == "1 из 1 экрана")
+        #expect(RussianText.screensOutOf(2, 2) == "2 из 2 экранов")
+        #expect(RussianText.screensOutOf(3, 4) == "3 из 4 экранов")
+        #expect(RussianText.screensOutOf(3, 21) == "3 из 21 экрана")
+        #expect(RussianText.screensOutOf(5, 11) == "5 из 11 экранов")
+        #expect(present(.incompleteSet(have: 3, want: 4)).title == "Подключено 3 из 4 экранов")
+    }
+
+    @Test("Подсказка под столом про оранжевое: одно окно — в единственном числе; в «Что изменится» — про пунктир")
+    func misplacedHint() {
+        #expect(DeskFooter.misplacedHint(1, preview: false) == "Окно в оранжевой рамке стоит не на своём месте: «Вернуть» поставит его обратно. Куда — покажет «Что изменится».")
+        #expect(DeskFooter.misplacedHint(3, preview: false).hasPrefix("Окна в оранжевой рамке стоят не на своих местах"))
+        #expect(DeskFooter.misplacedHint(21, preview: false).hasPrefix("Окно в оранжевой рамке"), "21 — как одно")
+        #expect(DeskFooter.misplacedHint(1, preview: true) == "Оранжевый пунктир — куда встанет окно. Место можно поправить: перетащите пунктир.")
+        #expect(DeskFooter.misplacedHint(2, preview: true).hasPrefix("Оранжевый пунктир — куда встанут окна"))
+    }
+
     @Test("Не на своих местах считаются только окна открытых столов: до окон неоткрытого «Вернуть» не дотянется")
     func misplacedCountsOpenDesktopsOnly() {
         var desks = MonitorFixtures.desks()

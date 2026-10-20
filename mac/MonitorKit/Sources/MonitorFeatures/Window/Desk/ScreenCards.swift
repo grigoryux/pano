@@ -193,8 +193,9 @@ struct DesktopList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Показать на плитке экрана окна: \(DesktopNames.long(desktop))")
-            .accessibilityLabel(accessibility(desktop))
+            .help(viewed ? "Вернуть плитке экрана открытый стол" : "Показать окна этого стола на плитке экрана")
+            .accessibilityLabel(accessibility(desktop, viewed: viewed))
+            .accessibilityAddTraits(viewed ? .isSelected : [])
             .registerFrame("desk.row.\(slot.rawValue).\(desktop.id)")
         } else {
             // Стол без номера (столов не знаем): просто окна на экране сейчас. Не кнопка — показывать на плитке нечего другого,
@@ -226,9 +227,9 @@ struct DesktopList: View {
         .accessibilityLabel("\(title): \(RussianText.windows(apps.reduce(0) { $0 + $1.windows }))")
     }
 
-    private func accessibility(_ desktop: DesktopOnScreen) -> String {
+    private func accessibility(_ desktop: DesktopOnScreen, viewed: Bool) -> String {
         var text = DesktopNames.long(desktop).capitalizedFirst
-        if desktop.isCurrent { text += ", открыт" }
+        if desktop.isCurrent { text += ", открыт" } else if viewed { text += ", показан на плитке" }
         text += desktop.isEmpty ? ", пусто" : ", \(RussianText.windows(desktop.windowCount))"
         return text
     }

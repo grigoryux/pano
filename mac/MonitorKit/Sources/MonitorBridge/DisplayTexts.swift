@@ -35,7 +35,7 @@ enum DisplayTexts {
         case .noProfile:
             return .refused("Для этого набора экранов раскладка не сохранена")
         case .partial(let have, let want):
-            return .refused("Набор неполный: подключено \(have) из \(want) экранов")
+            return .refused("Набор неполный: подключено \(RussianText.screensOutOf(have, want))")
         case .failed(let failure):
             return .failed(reason(failure))
         case .suspended:

@@ -342,6 +342,18 @@ public struct DesksSnapshot: Sendable, Equatable {
     }
 }
 
+extension WindowGhost {
+    /// Владелец перенёс место окна: новый экран и доли. Перенос на ДРУГОЙ экран снимает стол — прежний стол принадлежал прежнему
+    /// экрану (так же делает слой окон), и место видно на любом столе нового экрана; иначе холст, показывающий стол нового экрана,
+    /// прятал бы брошенный пунктир.
+    public mutating func move(to placement: GhostPlacement) {
+        if slot != placement.slot { desktopID = nil }
+        slot = placement.slot
+        fraction = placement.fraction
+        state = .willMove
+    }
+}
+
 /// Новое сохранённое положение окна, которое владелец выбрал перетаскиванием призрака.
 public struct GhostPlacement: Sendable, Equatable {
     public var slot: SlotID

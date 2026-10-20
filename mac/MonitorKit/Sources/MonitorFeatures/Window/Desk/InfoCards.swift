@@ -39,7 +39,7 @@ struct WindowsCard: View {
     /// «запомнено на 3 столах»: столы записей известны только у записей со столом.
     private func savedUnit(_ saved: Int) -> String {
         guard saved > 0 else { return "запомнено" }
-        let desktops = Set(model.canvas.ghosts.compactMap { ghost in ghost.desktopID.map { "\(ghost.slot.rawValue)/\($0)" } }).count
+        let desktops = Set(model.canvas.ghosts.compactMap(\.desktopID)).count
         guard desktops > 1 else { return "запомнено для этого набора" }
         return "запомнено на \(desktops) \(RussianText.plural(desktops, one: "столе", few: "столах", many: "столах"))"
     }

@@ -40,7 +40,7 @@ func windowSheets() -> [Sheet] {
     [
         windowSheet(name: "window-now-idle", title: "Окно · страница · всё на месте", subtitle: "Полный набор; на плитках — окна открытых столов, два окна не на своих местах (оранжевая рамка); у каждого экрана свои рабочие столы") { _ in },
 
-        windowSheet(name: "window-now-viewing-desktop", title: "Окно · страница · на левой показан неоткрытый стол", subtitle: "Владелец нажал точку «2» под плиткой левой панели: плитка показывает окна стола 2, подпись «стол 2 — не открыт», строка стола в карточке отмечена") { values in
+        windowSheet(name: "window-now-viewing-desktop", title: "Окно · страница · на левой показан неоткрытый стол", subtitle: "Владелец нажал точку «2» под плиткой левой панели: плитка показывает окна стола 2, подпись «· стол 2» и точка стола оранжевые, строка стола в карточке отмечена") { values in
             values.viewedDesktops = [MonitorFixtures.left: MonitorFixtures.Desks.left2]
         },
 
@@ -133,7 +133,7 @@ func windowSheets() -> [Sheet] {
 
         windowSheet(name: "window-inspector-profiles", title: "Окно · профили открыты справа", subtitle: "Значок профилей: сохранённые наборы экранов и окон, удаление с подтверждением", pane: .profiles) { _ in },
 
-        windowSheet(name: "window-inspector-permissions", title: "Окно · доступ к окнам не выдан", subtitle: "Оранжевая плашка «Нужен доступ к окнам» в углу открывает «Права» справа", pane: .permissions) { values in
+        windowSheet(name: "window-inspector-permissions", title: "Окно · доступ к окнам не выдан", subtitle: "Оранжевая кнопка «Нужен доступ» в шапке открывает «Права» справа", pane: .permissions) { values in
             values.permission = .notGranted
         },
 

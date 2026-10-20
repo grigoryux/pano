@@ -155,6 +155,8 @@ struct MonitorsCanvas: View {
                             rect: transform.canvasRect(monitor.bounds), compact: compact, onSelect: onSelectDesktop
                         )
                         .allowsHitTesting(!compact)
+                        // В панели из строки меню точки не нажимаются — и для озвучки они не кнопки (стол назван в подписи плитки).
+                        .accessibilityHidden(compact)
                     }
                 }
             }
@@ -421,7 +423,7 @@ private struct DesktopDots: View {
                     }
                     .buttonStyle(.plain)
                     .help(DesktopNames.long(desktop).capitalizedFirst)
-                    .accessibilityLabel(DesktopNames.long(desktop).capitalizedFirst)
+                    .accessibilityLabel(DesktopNames.long(desktop).capitalizedFirst + (desktop.isCurrent ? ", открыт" : ""))
                     .accessibilityAddTraits(desktop.id == shown ? .isSelected : [])
                     .registerFrame("desk.\(slot.rawValue).\(desktop.id)")
                 }

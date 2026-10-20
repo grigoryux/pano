@@ -35,7 +35,7 @@ struct WindowToolbarSpecTests {
     }
 }
 
-@Suite("«Стекло окна»: настройка и правило плотности")
+@Suite("«Стекло окна»: настройка и правило плотности", .timeLimit(.minutes(1)))
 struct WindowGlassTests {
     @Test("Файл настроек прежней версии без «Стекла окна» читается: стекло по умолчанию (0,55, как в DeskOS); версия схемы та же")
     func oldFileReads() throws {
@@ -55,6 +55,19 @@ struct WindowGlassTests {
         values.windowGlass = 0.3
         let back = try JSONDecoder().decode(AppSettingsValues.self, from: JSONEncoder().encode(values))
         #expect(back.windowGlass == 0.3)
+    }
+
+    @Test("Шаг 5 % без хвоста двоичной дроби: в файле настроек «0.15», а не «0.15000000000000002»; не число — по умолчанию")
+    func stepWithoutBinaryTail() throws {
+        for (raw, expected) in [(0.149, 0.15), (0.3, 0.3), (0.71, 0.7), (0.35, 0.35), (0.999, 1.0)] {
+            #expect(Quantize.toStep(raw, 0.05) == expected, "\(raw): ровно \(expected), без хвоста")
+            let json = try #require(String(data: JSONEncoder().encode(AppSettingsValues(windowGlass: Quantize.toStep(raw, 0.05))), encoding: .utf8))
+            #expect(json.range(of: #"\d{6,}"#, options: .regularExpression) == nil, "в файле нет хвоста двоичной дроби: \(json)")
+        }
+        #expect((0.15 / 0.05).rounded() * 0.05 != 0.15, "прежняя формула давала 0.15000000000000002 — потому и поправлено")
+        #expect(Quantize.toStep(73, 5) == 75, "шаг яркости — целые проценты")
+        #expect(WindowGlassRule.clamped(.nan) == WindowGlassRule.standard)
+        #expect(WindowGlassRule.overlayOpacity(amount: .nan, reduceTransparency: false).isFinite)
     }
 
     @Test("Плотность подложки: 0 — почти сплошная, 1 — прозрачная, «Уменьшить прозрачность» — сплошная")

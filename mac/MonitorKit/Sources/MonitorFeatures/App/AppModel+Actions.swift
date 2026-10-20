@@ -79,6 +79,20 @@ extension AppModel {
         configPush = task
     }
 
+    /// Слежение слоя окон за столами (полная опись и столы окон) — по порядку, своей цепочкой: быстрое «закрыл — открыл» не
+    /// оставит слой следить при закрытом окне (опись каждые 2 с впустую) или не следить при открытом. Значение читается в момент
+    /// отправки. Не через `pushConfig`: ответ слоя окон может ждать его пересчёта столов, и настройки слоя экранов (и
+    /// `waitForActions`) ждали бы вместе с ним.
+    func pushDesksWatch() {
+        guard started else { return }
+        let previous = desksWatchPush
+        desksWatchPush = Task { [weak self] in
+            await previous?.value
+            guard let self, self.started else { return }
+            await self.windows.setDesksWatched(self.isWindowVisible)
+        }
+    }
+
     func pushAutoRestore() {
         pushConfig { await $0.displays.setAutoApply($0.settings.autoRestore) }
     }
@@ -245,9 +259,7 @@ extension AppModel {
     /// Ставит призрак на новое место на холсте; `false` — такого призрака нет.
     private func placeGhost(_ id: String, at placement: GhostPlacement) -> Bool {
         guard let index = canvas.ghosts.firstIndex(where: { $0.id == id }) else { return false }
-        canvas.ghosts[index].slot = placement.slot
-        canvas.ghosts[index].fraction = placement.fraction
-        canvas.ghosts[index].state = .willMove
+        canvas.ghosts[index].move(to: placement)
         return true
     }
 

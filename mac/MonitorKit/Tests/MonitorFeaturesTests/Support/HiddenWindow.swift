@@ -169,6 +169,18 @@ final class HiddenWindow {
         for item in events { window.sendEvent(item) }
     }
 
+    /// Клавиша Esc этому окну (как сочетание клавиш: так её разбирает SwiftUI у `.keyboardShortcut(.cancelAction)`). Событие идёт
+    /// прямо окну тестов, а не в систему: клавиатура владельца не затрагивается. `true` — окно нашло, кому её отдать.
+    @discardableResult
+    func pressEscape() -> Bool {
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+            isARepeat: false, keyCode: 53
+        ) else { return false }
+        return window.performKeyEquivalent(with: event)
+    }
+
     func close() {
         window.orderOut(nil)
         window.contentView = nil

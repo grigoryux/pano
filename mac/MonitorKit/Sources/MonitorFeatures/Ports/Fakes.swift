@@ -278,9 +278,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         if result.isSuccess {
             config.withLock { config in
                 guard let index = config.ghosts.firstIndex(where: { $0.id == id }) else { return }
-                config.ghosts[index].slot = placement.slot
-                config.ghosts[index].fraction = placement.fraction
-                config.ghosts[index].state = .willMove
+                config.ghosts[index].move(to: placement)
             }
         }
         return result

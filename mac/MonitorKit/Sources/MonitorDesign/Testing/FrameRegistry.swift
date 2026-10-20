@@ -40,21 +40,29 @@ public extension EnvironmentValues {
     @Entry var frameRegistry: FrameRegistry?
 }
 
+/// Последняя рамка, которую записал сам вид (без перерисовки при записи).
+@MainActor
+private final class LastFrame {
+    var value: CGRect?
+}
+
 private struct RegisteredFrame: ViewModifier {
     let id: String
     @Environment(\.frameRegistry) private var registry
     @State private var owner = UUID()
+    @State private var last = LastFrame()
 
     func body(content: Content) -> some View {
         if let registry {
             content.onGeometryChange(for: CGRect.self) { proxy in
                 proxy.frame(in: .global)
             } action: { frame in
+                last.value = frame
                 registry.set(frame, for: id, owner: owner)
             }
             .onAppear {
-                // Вид вернулся (тот же вариант строки снова выбран): его рамка снова главная.
-                if let frame = registry.frame(id) { registry.set(frame, for: id, owner: owner) }
+                // Вид вернулся (тот же вариант строки снова выбран): главная — ЕГО последняя рамка, а не та, что записала другая копия.
+                if let frame = last.value { registry.set(frame, for: id, owner: owner) }
             }
             .onDisappear { registry.remove(id, owner: owner) }
         } else {

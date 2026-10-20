@@ -77,9 +77,9 @@ forbid "целые границы экранов (BoundsDisplayAreas) в жив�
   'BoundsDisplayAreas' \
   'MonitorKit/Sources/MonitorWindows/|MonitorKit/Tests/'
 forbid "градиент (владелец: «градиенты ненавижу»): цвет только ровный, по смыслу" \
-  'Gradient|\.gradient\b'
+  'Gradient|\.gradient\b|CGShading'
 forbid "системные переключатель, ползунок и стекло в обход обёрток (PanoSwitchStyle, PanoSlider, FloatingGlass): на листах состояний они не рисуются" \
-  '\bSlider\(|toggleStyle\(\.switch\)|buttonStyle\(\.glass|\.glassEffect\(' \
+  '\bSlider\(|toggleStyle\(\.switch\)|SwitchToggleStyle|buttonStyle\(\.glass|Glass(Prominent)?ButtonStyle\(|\.glassEffect\(|GlassEffectContainer|\bNS(Slider|Switch)\b' \
   'MonitorKit/Sources/MonitorDesign/Components/NativeControls\.swift|MonitorKit/Sources/MonitorDesign/Surface/FloatingGlass\.swift|MonitorKit/Tests/'
 
 if [ "$violations" -eq 0 ]; then

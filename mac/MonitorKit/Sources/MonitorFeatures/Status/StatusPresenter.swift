@@ -162,7 +162,8 @@ public enum StatusPresenter {
             let when = at.map { capitalized(RussianText.dayAndClock($0, now: now, timeZone: timeZone)) } ?? "Только что"
             return StatusPresentation(
                 title: "Расстановка возвращена",
-                subtitle: when,
+                // Вернула, а потом окна сдвинули (или открыли новые не на своих местах): иначе заголовок спорил бы с рамками на столе.
+                subtitle: misplacedWindows > 0 ? "\(when) · сейчас \(misplacedText(misplacedWindows))" : when,
                 compact: "Вернула",
                 symbol: "checkmark.circle.fill",
                 tone: .good,
@@ -191,7 +192,7 @@ public enum StatusPresenter {
             )
         case .incompleteSet(let have, let want):
             return StatusPresentation(
-                title: "Подключено \(RussianText.outOf(have, want)) экранов",
+                title: "Подключено \(RussianText.screensOutOf(have, want))",
                 subtitle: "Подключите недостающий экран или нажмите «Запомнить»: раскладка сохранится для этого набора",
                 compact: "Неполный набор",
                 symbol: "display.trianglebadge.exclamationmark",

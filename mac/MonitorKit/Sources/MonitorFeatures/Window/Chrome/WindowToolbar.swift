@@ -122,7 +122,7 @@ struct ToolbarPaneButton: View {
     let chrome: ToolbarChrome
 
     var body: some View {
-        let selected = model.selectedPane == pane
+        let selected = model.toolbarSpec.selected == pane
         switch chrome {
         case .system:
             Toggle(isOn: Binding(get: { selected }, set: { _ in model.togglePane(pane) })) {
@@ -154,7 +154,7 @@ struct ToolbarRelaunchButton: View {
     let chrome: ToolbarChrome
 
     var body: some View {
-        let title = model.relaunching ? "Перезапускаю…" : "Перезапустить"
+        let title = model.relaunching ? "Перезапускаю…" : (model.toolbarSpec.relaunch ?? "Перезапустить")
         let help = model.installedUpdate?.version.map { "Установлена версия \($0) — программа работает со старой" }
             ?? "Установлена новая версия — программа работает со старой"
         switch chrome {
@@ -191,13 +191,16 @@ struct WindowToolbar: ToolbarContent {
     let model: AppModel
 
     var body: some ToolbarContent {
+        let spec = model.toolbarSpec
         ToolbarItem(placement: .navigation) {
+            // Поля сверху и снизу на выносной элемент «p»: он внутри рамки элемента полосы (не обрежется), а строчные по центру.
             PanoWordmark(xHeight: 14)
+                .padding(.vertical, PanoWordmark.descender(xHeight: 14))
                 .padding(.horizontal, 8)
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarSpacer(.flexible)
-        if model.installedUpdate != nil {
+        if spec.relaunch != nil {
             ToolbarItem(placement: .primaryAction) {
                 ToolbarRelaunchButton(model: model, chrome: .system)
             }
@@ -209,7 +212,7 @@ struct WindowToolbar: ToolbarContent {
         }
         ToolbarSpacer(.fixed, placement: .primaryAction)
         ToolbarItemGroup(placement: .primaryAction) {
-            ForEach(WindowToolbarSpec.paneOrder) { pane in
+            ForEach(spec.panes) { pane in
                 ToolbarPaneButton(model: model, pane: pane, chrome: .system)
             }
         }
@@ -231,17 +234,19 @@ public struct WindowHeaderRow: View {
     public static let height: CGFloat = 52
 
     public var body: some View {
+        let spec = model.toolbarSpec
         HStack(spacing: 12) {
             // Светофор системы (на листе его рисует макет окна).
             Color.clear.frame(width: 64, height: 1)
             PanoWordmark(xHeight: 14)
+                .padding(.vertical, PanoWordmark.descender(xHeight: 14))
             Spacer(minLength: 12)
-            if model.installedUpdate != nil {
+            if spec.relaunch != nil {
                 ToolbarRelaunchButton(model: model, chrome: .drawn)
             }
             ToolbarAccessButton(model: model, chrome: .drawn)
             HStack(spacing: 0) {
-                ForEach(WindowToolbarSpec.paneOrder) { pane in
+                ForEach(spec.panes) { pane in
                     ToolbarPaneButton(model: model, pane: pane, chrome: .drawn)
                 }
             }

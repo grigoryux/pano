@@ -176,26 +176,36 @@ struct DeskFooter: View {
                 AutoRestoreSwitch(model: model)
                 Spacer(minLength: 8)
                 if !model.canvas.monitors.isEmpty {
-                    Text("\(model.canvas.connectedCount) из \(model.canvas.monitors.count) экранов")
+                    Text(RussianText.screensOutOf(model.canvas.connectedCount, model.canvas.monitors.count))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("Подключено \(model.canvas.connectedCount) из \(model.canvas.monitors.count) экранов")
+                        .accessibilityLabel("Подключено \(RussianText.screensOutOf(model.canvas.connectedCount, model.canvas.monitors.count))")
                 }
                 PreviewToggle(model: model)
             }
             if let hint = hint() {
                 HintLine(text: hint)
             }
-            if model.canvas.desks.misplacedOnOpenDesktops > 0 {
+            let misplaced = model.canvas.desks.misplacedOnOpenDesktops
+            if misplaced > 0 {
                 // Окна в оранжевой рамке: сохранённое место этих окон другое, чем нынешнее (только открытые столы — до окон
                 // неоткрытого «Вернуть» не дотянется).
-                HintLine(
-                    text: model.preview == nil
-                        ? "Окна в оранжевой рамке стоят не на своих местах: «Вернуть» поставит их обратно. Куда — покажет «Что изменится»."
-                        : "Оранжевый пунктир — куда встанут окна. Место можно поправить: перетащите пунктир.",
-                    symbol: "circle.fill", tone: Palette.orange)
+                HintLine(text: Self.misplacedHint(misplaced, preview: model.preview != nil), symbol: "circle.fill", tone: Palette.orange)
             }
         }
+    }
+
+    /// Что значит оранжевое на столе: рамка — окно не на своём месте; в «Что изменится» пунктир — куда оно встанет.
+    static func misplacedHint(_ count: Int, preview: Bool) -> String {
+        let one = RussianText.plural(count, one: true, few: false, many: false)
+        if preview {
+            return one
+                ? "Оранжевый пунктир — куда встанет окно. Место можно поправить: перетащите пунктир."
+                : "Оранжевый пунктир — куда встанут окна. Место можно поправить: перетащите пунктир."
+        }
+        return one
+            ? "Окно в оранжевой рамке стоит не на своём месте: «Вернуть» поставит его обратно. Куда — покажет «Что изменится»."
+            : "Окна в оранжевой рамке стоят не на своих местах: «Вернуть» поставит их обратно. Куда — покажет «Что изменится»."
     }
 
     /// Почему главная кнопка не нажимается (если не нажимается).

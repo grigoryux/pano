@@ -8,7 +8,7 @@ import MonitorCore
 
 public enum RussianText {
     /// Форма слова по числу: «1 экран», «2 экрана», «5 экранов», «11 экранов», «21 экран».
-    public static func plural(_ number: Int, one: String, few: String, many: String) -> String {
+    public static func plural<Form>(_ number: Int, one: Form, few: Form, many: Form) -> Form {
         let n10 = abs(number) % 10
         let n100 = abs(number) % 100
         if n10 == 1, n100 != 11 { return one }
@@ -46,6 +46,11 @@ public enum RussianText {
         }
         guard let place else { return "на экране «\(raw)»" }
         return "на \(place)\(suffix)"
+    }
+
+    /// «3 из 4 экранов», «1 из 1 экрана», «3 из 21 экрана»: после «из» слово согласуется с общим числом.
+    public static func screensOutOf(_ part: Int, _ whole: Int) -> String {
+        "\(part) из \(whole) \(plural(whole, one: "экрана", few: "экранов", many: "экранов"))"
     }
 
     /// «3 из 4» — две величины без единицы.

@@ -630,6 +630,53 @@ struct AppModelTests {
         rig.model.stop()
     }
 
+    @Test("Окна не на своих местах — в заголовке, только пока окно открыто: с закрытым окном столы не свежие, заголовок без числа")
+    func misplacedOnlyWhileWindowIsOpen() async {
+        let rig = ModelRig()  // «Возвращать само» включено, возвратов не было — спокойное состояние; в заготовке два окна в рамке
+        await rig.start()
+        #expect(await eventually { rig.model.canvas.desks.misplacedOnOpenDesktops == 2 })
+        #expect(rig.model.presentation.title == "Всё на месте", "окно закрыто — слой окон столы не держит, число не свежее")
+        rig.model.windowAppeared()
+        #expect(rig.model.presentation.title == "Экраны на месте")
+        #expect(rig.model.presentation.subtitle == "2 окна стоят не на своих местах")
+        rig.model.windowDisappeared()
+        #expect(rig.model.presentation.title == "Всё на месте")
+        rig.model.stop()
+    }
+
+    @Test("«Окно открыто / закрыто» доходит до слоя окон по порядку и по состоянию окна в момент отправки")
+    func desksWatchFollowsWindow() async {
+        let rig = ModelRig()
+        await rig.start()
+        rig.model.windowAppeared()
+        rig.model.windowDisappeared()
+        rig.model.windowAppeared()
+        await rig.model.desksWatchPush?.value
+        #expect(rig.windows.desksWatchChanges.last == true, "быстрое «открыл — закрыл — открыл»: слой следит")
+        #expect(rig.windows.desksWatchChanges.allSatisfy { $0 }, "промежуточные отправки повторяют последнее состояние, а не старое")
+        rig.model.windowDisappeared()
+        await rig.model.desksWatchPush?.value
+        #expect(rig.windows.desksWatchChanges.last == false, "окно закрыто — слой не следит")
+        rig.model.stop()
+    }
+
+    @Test("Право выдали прямо в «Системных настройках», а окно открыто на главной: «Нужен доступ» в шапке гаснет само")
+    func permissionRecheckedWhileWindowIsOpen() async {
+        let rig = ModelRig(permission: .notGranted)
+        await rig.start()
+        rig.model.windowAppeared()
+        #expect(await eventually { rig.model.backgroundTasks.isEmpty })
+        await rig.waitForSleepers()
+        #expect(rig.model.toolbarSpec.access == .needsAttention)
+        rig.permissions.state = .granted
+        await rig.time.advance(2)
+        await rig.waitForSleepers()
+        await rig.time.advance(2)
+        #expect(await eventually { rig.model.permission == .granted }, "тихая проба вместе с перечитыванием стола раз в 4 с")
+        #expect(rig.model.toolbarSpec.access == .granted)
+        rig.model.stop()
+    }
+
     @Test("Стол перечитывается раз в 4 секунды, пока окно открыто: приложения по экранам обновляются без нажатия; окно закрыто — не перечитывается")
     func canvasPollingWhileWindowIsOpen() async {
         let rig = ModelRig()

@@ -96,6 +96,13 @@ struct MainWindowTests {
         #expect(await window.click("inspector.close"))
         await window.settle(150)
         #expect(rig.model.selectedPane == .now, "крестик правой панели закрывает её")
+
+        #expect(await window.click("toolbar.pane.journal"))
+        await window.settle(150)
+        #expect(rig.model.selectedPane == .journal)
+        #expect(window.pressEscape(), "Esc нашёл кнопку «Закрыть» правой панели")
+        await window.settle(150)
+        #expect(rig.model.selectedPane == .now, "Esc закрывает правую панель")
     }
 
     @Test("Правая панель лежит справа от страницы и не закрывает её: её кнопки нажимаются, а стол остаётся на месте")
@@ -431,6 +438,10 @@ struct MainWindowTests {
         #expect(await eventually { rig.windows.calls.filter { $0 == .restoreNow(dryRun: true) }.count > dryRunsBefore },
                 "«Что изменится» пересчитано под новое место")
         #expect(rig.model.canvas.ghosts.first { $0.id == "w6" }?.slot == MonitorFixtures.left, "стол показывает место на новом экране")
+        #expect(rig.model.canvas.ghosts.first { $0.id == "w6" }?.desktopID == nil, "стол прежнего экрана снят")
+        await window.settle(300)
+        let moved = try #require(await window.frame("ghost.w6"), "брошенный пунктир не пропал со стола")
+        #expect(left.contains(CGPoint(x: moved.midX, y: moved.midY)), "пунктир стоит на левой: \(moved) в \(left)")
     }
 
     @Test("Нажатие на место окна без движения — не перенос; бросок далеко от экранов — место остаётся прежним; живые окна не тянутся")

@@ -10,14 +10,16 @@ public enum WindowGlassRule {
     /// По умолчанию — как в DeskOS.
     public static let standard: Double = 0.55
 
-    /// Насколько плотная подложка окна лежит поверх размытия: 1 − прозрачность, с запасом 8 %, чтобы окно не стало
-    /// совсем прозрачным. «Уменьшить прозрачность» — сплошная.
+    /// Насколько плотная подложка окна лежит поверх размытия: 1 − прозрачность, но не плотнее 92 % — даже самое плотное стекло
+    /// чуть пропускает рабочий стол (сплошным окно становится только с «Уменьшить прозрачность»).
     public static func overlayOpacity(amount: Double, reduceTransparency: Bool) -> Double {
         reduceTransparency ? 1 : (1 - clamped(amount)) * 0.92
     }
 
+    /// Пределы 0…1; не число — значение по умолчанию.
     public static func clamped(_ amount: Double) -> Double {
-        min(max(amount, 0), 1)
+        guard amount.isFinite else { return standard }
+        return min(max(amount, 0), 1)
     }
 }
 

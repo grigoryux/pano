@@ -125,6 +125,8 @@ public final class AppModel {
     @ObservationIgnored var pendingWriteCheckSince: Date?
     /// Хвост цепочки передач настроек слою экранов: каждая следующая ждёт предыдущую.
     @ObservationIgnored var configPush: Task<Void, Never>?
+    /// Цепочка «окно открыто / закрыто» для слоя окон (`pushDesksWatch`).
+    @ObservationIgnored var desksWatchPush: Task<Void, Never>?
     @ObservationIgnored var bannerCounter = 0
     /// Затемнение менялось, пока тянули ползунок, и ещё не записано в файл настроек.
     @ObservationIgnored var dimmingNeedsSave = false
@@ -165,8 +167,11 @@ public final class AppModel {
     }
 
     public var presentation: StatusPresentation {
+        // Окна не на своих местах — только пока окно открыто: тогда слой окон следит за столами и число свежее. С закрытым окном
+        // слой окна не держит (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
         StatusPresenter.present(
-            status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore, misplacedWindows: canvas.desks.misplacedOnOpenDesktops)
+            status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore,
+            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0)
     }
 
     public var actionContext: ActionContext {
@@ -263,6 +268,7 @@ public final class AppModel {
         backgroundTasks = [:]
         for task in [
             tickerTask, permissionWatch, windowWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
+            desksWatchPush,
         ] { task?.cancel() }
         tickerTask = nil
         permissionWatch = nil
@@ -273,6 +279,7 @@ public final class AppModel {
         reloadTask = nil
         bootstrapTask = nil
         configPush = nil
+        desksWatchPush = nil
     }
 
     /// Первичная загрузка: настройки уходят слою экранов, проверяется право, читаются экраны, профили, журнал.
@@ -379,7 +386,7 @@ public final class AppModel {
     /// Окно появилось на экране: «сейчас» обновляется, данные перечитываются, опросы включаются.
     public func windowAppeared() {
         isWindowVisible = true
-        background { await $0.windows.setDesksWatched(true) }
+        pushDesksWatch()
         // «Сейчас» обновляется событиями слоёв и секундным тиком лишь пока идёт ожидание; в тихий день оно могло отстать на часы,
         // и «Раскладка сохранена сегодня в 15:30» на панели «Профили» после полуночи стала бы неправдой.
         refreshClock()
@@ -407,7 +414,7 @@ public final class AppModel {
         // Ползунок могли бросить, не отпустив (клавиатура, озвучка): недописанное пишется сейчас.
         persistDimming()
         persistWindowGlass()
-        if started { Task { [windows] in await windows.setDesksWatched(false) } }
+        pushDesksWatch()
         updatePolling()
     }
 
@@ -454,7 +461,12 @@ public final class AppModel {
                     guard let self, !Task.isCancelled else { return }
                     await self.reloadJournal()
                     ticks += 1
-                    if ticks % 2 == 0, !Task.isCancelled { await self.reloadCanvas() }
+                    if ticks % 2 == 0, !Task.isCancelled {
+                        await self.reloadCanvas()
+                        // Право могли выдать прямо в «Системных настройках», не открывая «Права»: пока окно открыто и доступа нет,
+                        // оно перепроверяется тихо (без системного запроса), и «Нужен доступ» в шапке гаснет само.
+                        if self.permission != .granted, !Task.isCancelled { await self.recheckPermission() }
+                    }
                 }
             }
         } else if !wantsWatch {

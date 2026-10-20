@@ -83,6 +83,11 @@ public struct PanoWordmark: View {
         self.xHeight = xHeight
     }
 
+    /// Насколько выносной элемент «p» уходит ниже строки при такой высоте строчных (у файла: 861 против 636).
+    public static func descender(xHeight: CGFloat) -> CGFloat {
+        (PanoLogoGeometry.canvas.height - PanoLogoGeometry.xHeight) * xHeight / PanoLogoGeometry.xHeight
+    }
+
     public var body: some View {
         let scale = xHeight / PanoLogoGeometry.xHeight
         let size = CGSize(width: PanoLogoGeometry.canvas.width * scale, height: PanoLogoGeometry.canvas.height * scale)
