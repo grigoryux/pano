@@ -34,6 +34,8 @@ struct JournalPresenterTests {
             ("coordinator.verified", ["kind": "applied", "epoch": 3, "changed": 2], "Набор экранов подтверждён", "изменено 2 · эпоха 3 · что: применено"),
             ("coordinator.degraded", ["reason": "overridden_by_macos"], "Набор экранов не подтверждён", "причина: macOS вернула своё"),
             ("apply.start", ["attempt": 1, "option": "permanently", "moves": 2], "Записываю раскладку", "попытка 1 · сдвигов 2 · запись: постоянно"),
+            ("apply.start", ["attempt": 1, "option": "forSession", "moves": 1, "plan": "левая (8,-1280)→(-2048,-1280)"], "Записываю раскладку",
+             "попытка 1 · сдвигов 1 · запись: на сеанс · что сдвигаю: левая (8,-1280)→(-2048,-1280)"),
             ("apply.shadow", ["entries": 2], "Режим тени: экраны не тронуты", "расхождений 2"),
             ("layout.saved", ["displays": 4, "new_slots": 4], "Раскладка сохранена", "экранов 4 · новых мест 4"),
             ("layout.auto_apply", ["on": true], "Автовосстановление переключено", "включено: да"),

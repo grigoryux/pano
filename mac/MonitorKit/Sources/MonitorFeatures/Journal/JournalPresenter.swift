@@ -143,7 +143,7 @@ public enum JournalPresenter {
         "ids_changed": "номера сменились", "elapsed_ms": "мс", "mode": "режим", "origin": "когда", "would_move": "сдвинула бы",
         "pending": "отложено", "skipped": "пропущено", "untouched": "не тронуто", "clamped": "прижато", "refused": "отказали",
         "unresponsive": "не отвечают", "records": "записей", "added": "добавлено", "bound": "привязано", "pruned": "убрано",
-        "partial": "частично", "why": "почему", "from_displays": "с экранов", "locked_s": "закрыто, с", "restored": "возвращено",
+        "plan": "что сдвигаю", "partial": "частично", "why": "почему", "from_displays": "с экранов", "locked_s": "закрыто, с", "restored": "возвращено",
         "failed": "не удалось", "aborted": "прервано", "trusted": "доверено", "error": "ошибка", "slots": "мест",
     ]
 

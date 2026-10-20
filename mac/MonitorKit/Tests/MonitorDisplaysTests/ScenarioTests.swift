@@ -274,6 +274,14 @@ struct ScenarioTests {
         #expect(h.world.commits.count == 1)
         #expect(DisplayDiff.compare(snapshot: h.world.current, profile: Fixture.profile()).isEmpty)
         #expect(h.lastVerified?.number == 1)
+
+        let start = try #require(h.log.events.first { $0.kind == "apply.start" })
+        #expect(start.fields["moves"] == .int(2))
+        guard case .string(let plan)? = start.fields["plan"] else {
+            Issue.record("в записи «apply.start» нет поля plan: журнал не говорит, какие экраны сдвинуты")
+            return
+        }
+        #expect(plan.contains("левая (") && plan.contains("средняя (") && plan.contains("→"), "по журналу видно, какие места и куда сдвинуты: \(plan)")
     }
 
     @Test("Номера DisplayLink 22, 23, 8, 10 меняются, а места опознаются по имени; применять нечего")

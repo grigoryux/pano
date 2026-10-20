@@ -457,10 +457,14 @@ public enum Stabilizer {
                 state.applyTimes.append(now)
                 state.lastApplyChanged = max(plan.originSteps.filter { $0.from != $0.to }.count, plan.modeSteps.count)
                 setStatus(.applying)
+                // Что именно сдвигаем: места экранов (не приложения) и координаты — по журналу видно, что записано при неудаче.
+                let moved = plan.originSteps.filter { $0.from != $0.to }.map {
+                    "\($0.slot?.rawValue ?? "#\($0.runtimeID)") (\(Int($0.from.x)),\(Int($0.from.y)))→(\(Int($0.to.x)),\(Int($0.to.y)))"
+                }
                 effects.append(log("apply.start", [
                     "attempt": .int(state.attempt), "option": .string(plan.option.rawValue),
-                    "moves": .int(plan.originSteps.filter { $0.from != $0.to }.count), "modes": .int(plan.modeSteps.count),
-                    "parked": .int(plan.parkedExtras.count),
+                    "moves": .int(moved.count), "modes": .int(plan.modeSteps.count),
+                    "parked": .int(plan.parkedExtras.count), "plan": .string(moved.joined(separator: "; ")),
                 ]))
                 effects.append(.apply(plan))
             }
