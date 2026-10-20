@@ -33,6 +33,7 @@ public enum Activity: Sendable, Equatable {
     case applyingWindows
     case undoing
     case deleting
+    case checkingWrite
 
     /// Надпись на кнопке, пока действие идёт.
     public var title: String {
@@ -42,6 +43,7 @@ public enum Activity: Sendable, Equatable {
         case .applyingLayout, .applyingWindows: "Применяю…"
         case .undoing: "Отменяю…"
         case .deleting: "Удаляю…"
+        case .checkingWrite: "Проверяю запись…"
         }
     }
 }
@@ -102,6 +104,28 @@ enum ActionMessages {
         }
     }
 
+    /// Итог проверки записи раскладки. Работает — зелёное; отказ или «не держится» — красное: владельцу это нужно прочитать.
+    static func writeCheck(_ result: ActionResult) -> (text: String, tone: StatusTone) {
+        let detail = writeCheckDetail(result)
+        switch result.kind {
+        case .done: return (detail, .good)
+        case .nothingToDo: return (detail, .neutral)
+        case .refused: return (detail, .attention)
+        case .failed: return ("Проверка записи: " + detail.lowercasedFirst, .bad)
+        }
+    }
+
+    /// Итог проверки без приставки: он же стоит в панели рядом со словами «Последняя проверка».
+    static func writeCheckDetail(_ result: ActionResult) -> String {
+        if let message = result.message { return StatusPresenter.capitalized(message) }
+        switch result.kind {
+        case .done: return "Запись раскладки работает"
+        case .nothingToDo: return "Проверять нечего"
+        case .refused: return "Проверку сейчас не начать"
+        case .failed: return "Не удалось"
+        }
+    }
+
     /// Итог «Применить сейчас» для раскладки экранов.
     static func applyLayout(_ result: ActionResult) -> (text: String, tone: StatusTone) {
         switch result.kind {
@@ -125,5 +149,13 @@ enum ActionMessages {
             return ("Окна возвращены · \(RussianText.windows(report.moved))", .good)
         }
         return ("Вернула \(RussianText.windows(report.moved)) из \(report.planned)", .attention)
+    }
+}
+
+private extension String {
+    /// «Не удалось» → «не удалось»; название системы «macOS» остаётся как есть.
+    var lowercasedFirst: String {
+        guard let first, !hasPrefix("macOS") else { return self }
+        return first.lowercased() + dropFirst()
     }
 }

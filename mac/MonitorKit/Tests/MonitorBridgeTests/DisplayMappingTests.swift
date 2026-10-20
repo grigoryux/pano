@@ -21,13 +21,13 @@ struct DisplayMappingTests {
 
     // MARK: Состояния
 
-    @Test("«Уже верно», «тень» и сон — для окна просто покой; «применено» несёт момент; «нет раскладки» — как есть")
+    @Test("«Уже верно» и сон — для окна просто покой; «тень» — «стоят не так, сдвинула бы N»; «применено» несёт момент")
     func calmStates() {
         func map(_ status: DisplayLayerStatus) -> DisplayStatus {
             DisplayMapping.status(status, previous: nil, now: now, lastApplyChanged: 0)
         }
         #expect(map(.alreadyCorrect) == .idle)
-        #expect(map(.shadow(wouldChange: 2)) == .idle)
+        #expect(map(.shadow(wouldChange: 2)) == .differs(changes: 2))
         #expect(map(.suspended) == .idle)
         #expect(map(.idle) == .idle)
         #expect(map(.applied(changed: 2)) == .applied(at: now))

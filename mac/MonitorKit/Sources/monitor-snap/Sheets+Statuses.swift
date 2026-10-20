@@ -17,7 +17,7 @@ private func context(for name: String) -> ActionContext {
     case "needsPermission-earlier-build": ActionContext(permission: .grantedToEarlierBuild)
     case "assembling": ActionContext(setIsComplete: false)
     case "noProfile": ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false)
-    case "paused": ActionContext(autoRestore: false)
+    case "paused", "layoutDiffers": ActionContext(autoRestore: false)
     case "applied", "partial": ActionContext(autoRestore: true, canUndo: true)
     case "failed-storeCorrupt": ActionContext(hasLayoutProfile: false)
     default: ActionContext(autoRestore: true)
@@ -110,6 +110,11 @@ func statusSheets() -> [Sheet] {
             name: "statuses-e", title: "Состояния · остальное",
             subtitle: "Доступ выдан прежней сборке; раскладку не удалось применить; слой окон не работает",
             statuses: pick(["needsPermission-earlier-build", "failed-displayApply", "failed-windowLayer"])
+        ),
+        statusSheet(
+            name: "statuses-f", title: "Состояния · режим тени",
+            subtitle: "Автовосстановление выключено: программа покажет, что экраны стоят не так, как сохранено, и предложит применить",
+            statuses: pick(["paused", "layoutDiffers"])
         ),
         glyphSheet(),
     ]

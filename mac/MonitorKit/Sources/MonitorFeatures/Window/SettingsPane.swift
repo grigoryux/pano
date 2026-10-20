@@ -8,6 +8,7 @@ import SwiftUI
 
 struct SettingsPane: View {
     let model: AppModel
+    @Environment(\.timeZone) private var timeZone
 
     var body: some View {
         PaneContainer(title: "Настройки") {
@@ -37,6 +38,23 @@ struct SettingsPane: View {
                 if !model.availability.autoRestore {
                     HintLine(text: "Сейчас переключить нельзя: слой экранов не работает или файл раскладок повреждён.", symbol: "info.circle")
                 }
+            }
+            section("Проверка записи раскладки") {
+                RowGroup {
+                    ForEach(Array(WriteCheck.allCases.enumerated()), id: \.element) { index, check in
+                        if index > 0 { GroupDivider(inset: 14) }
+                        writeCheckRow(check)
+                    }
+                }
+                if model.activity == .checkingWrite {
+                    HintLine(text: "Идёт проверка: экраны сдвинулись и сами встанут на место, около 25 секунд. Ничего не нажимайте.", symbol: "hourglass", tone: Palette.blue)
+                } else if let last = model.lastWriteCheck {
+                    writeCheckResult(last)
+                }
+                if let hint = writeCheckHint {
+                    HintLine(text: hint)
+                }
+                HintLine(text: "Экраны на несколько секунд сдвинутся и вернутся сами, картинка может моргнуть. Запись только на сеанс: постоянная раскладка macOS не меняется. Запускайте проверку, когда окна не нужны: пока она идёт, всё на экранах движется.")
             }
             section("Паузы ожидания") {
                 RowGroup {
@@ -100,6 +118,62 @@ struct SettingsPane: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .registerFrame(testID)
+    }
+
+    private func writeCheckRow(_ check: WriteCheck) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(check.title)
+                    .font(Typo.row)
+                Text(check.hint)
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            if model.pendingWriteCheck == check {
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text("Экраны сдвинутся. Начать?")
+                        .font(Typo.caption.weight(.semibold))
+                        .foregroundStyle(Palette.orange)
+                    HStack(spacing: 6) {
+                        Button("Отмена") { model.cancelWriteCheck() }
+                            .buttonStyle(GlassButtonStyle(.regular))
+                            .registerFrame("settings.writeCheck.cancel")
+                        Button("Начать") { model.confirmWriteCheckTapped() }
+                            .buttonStyle(GlassButtonStyle(.prominent))
+                            .registerFrame("settings.writeCheck.start")
+                    }
+                }
+            } else {
+                Button("Проверить…") { model.requestWriteCheck(check) }
+                    .buttonStyle(GlassButtonStyle(.regular))
+                    .disabled(!model.availability.writeCheck || model.activity != nil || model.pendingWriteCheck != nil)
+                    .registerFrame("settings.writeCheck.\(check.rawValue)")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func writeCheckResult(_ record: WriteCheckRecord) -> some View {
+        let ok = record.result.kind == .done
+        let when = RussianText.when(record.at, now: model.now, timeZone: timeZone)
+        let message = ActionMessages.writeCheckDetail(record.result)
+        return HintLine(
+            text: "Последняя проверка (\(when)): \(message)",
+            symbol: ok ? "checkmark.circle.fill" : "xmark.octagon.fill",
+            tone: ok ? Palette.green : Palette.red)
+    }
+
+    /// Почему проверку сейчас не начать (нет — можно).
+    private var writeCheckHint: String? {
+        guard !model.availability.writeCheck, model.activity != .checkingWrite else { return nil }
+        if model.status.isBusy { return "Подождите: экраны ещё меняются." }
+        if !model.actionContext.hasLayoutProfile { return "Сначала сохраните раскладку на панели «Сейчас»: из неё берутся места экранов." }
+        if !model.actionContext.setIsComplete { return "Набор неполный — подождите, пока подключатся все экраны." }
+        return "Сейчас проверку не начать: слой экранов не работает."
     }
 
     private func tuningRow(_ field: RestoreTuning.Field) -> some View {

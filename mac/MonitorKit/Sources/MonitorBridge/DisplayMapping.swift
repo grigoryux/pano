@@ -19,9 +19,9 @@ enum DisplayMapping {
         switch status {
         case .idle, .alreadyCorrect, .suspended:
             return .idle
-        case .shadow:
-            // Автовосстановление выключено: «сдвинула бы» живёт в журнале, а окно говорит об этом общим «выключено».
-            return .idle
+        case .shadow(let wouldChange):
+            // Автовосстановление выключено, экраны стоят не так, как сохранено: окно показывает это с призывом «Применить сейчас».
+            return .differs(changes: wouldChange)
         case .assembling(let have, let want, let since):
             // «Ждём экраны 4 из 4» бессмысленно: все на месте, слой ждёт лишь тишины. Для окна это «экраны меняются».
             if have >= want {

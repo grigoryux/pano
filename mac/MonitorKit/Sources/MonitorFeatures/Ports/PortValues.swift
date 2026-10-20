@@ -49,6 +49,9 @@ public enum DisplayStatus: Sendable, Equatable {
     case applying(done: Int, total: Int)
     /// Раскладка подтверждена (применена или уже была верной).
     case applied(at: Date?)
+    /// Экраны стоят не так, как в сохранённой раскладке, а автовосстановление выключено (режим тени): `changes` экранов программа
+    /// сдвинула бы. Применить можно кнопкой «Применить сейчас».
+    case differs(changes: Int)
     /// Набор экранов неизвестен: сохранённой раскладки для него нет, ничего не применяем.
     case noProfile
     /// Подтвердить раскладку не удалось (macOS вернула своё, ошибка записи).
@@ -273,6 +276,49 @@ public struct DisplayProfileSummary: Sendable, Equatable, Identifiable {
         self.screens = screens
         self.savedAt = savedAt
         self.isCurrent = isCurrent
+    }
+}
+
+// MARK: - Проверка записи раскладки
+
+/// Живая проверка записи раскладки на ЭТИХ панелях: экраны на несколько секунд сдвигаются на сеанс (до выхода из системы) и
+/// возвращаются. Что именно сдвигать, решает слой экранов по тому, какие экраны подключены.
+public enum WriteCheck: String, Sendable, Equatable, CaseIterable, Identifiable {
+    /// Две внешние панели одного размера меняются местами (панели, подключённые напрямую).
+    case swapNeighbors
+    /// Крайняя правая внешняя панель сдвигается вниз на 24 точки (панель DisplayLink: держится ли запись, не пересоздаётся ли).
+    case nudgeRightmost
+
+    public var id: String { rawValue }
+
+    /// Сколько точек сдвигается панель в проверке «сдвиг».
+    public static let nudgePoints = 24
+
+    public var title: String {
+        switch self {
+        case .swapNeighbors: "Поменять две панели местами"
+        case .nudgeRightmost: "Сдвинуть правую панель"
+        }
+    }
+
+    public var hint: String {
+        switch self {
+        case .swapNeighbors: "Две соседние панели одного размера меняются местами на 20 секунд и встают обратно. Покажет, принимает ли macOS запись на напрямую подключённых панелях."
+        case .nudgeRightmost: "Правая панель на 20 секунд сдвигается на 24 точки вниз и встаёт обратно. Покажет, держится ли запись на панели через DisplayLink и не пересоздаётся ли она."
+        }
+    }
+}
+
+/// Итог последней проверки записи: что проверяли, чем кончилось и когда.
+public struct WriteCheckRecord: Sendable, Equatable {
+    public var check: WriteCheck
+    public var result: ActionResult
+    public var at: Date
+
+    public init(check: WriteCheck, result: ActionResult, at: Date) {
+        self.check = check
+        self.result = result
+        self.at = at
     }
 }
 

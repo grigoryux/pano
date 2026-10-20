@@ -86,6 +86,10 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
         checking = true
         for task in timers.values { task.cancel() }
         timers.removeAll()
+        // Слой окон замирает сразу: экраны вот-вот сдвинутся, окна поедут вместе с ними, и снимок в эти секунды записал бы окна
+        // не на те места. Снова подтверждённый набор слой получит, когда проверка кончится и набор оценят заново.
+        phaseContinuation.yield(.unstable(since: wallTime()))
+        state.unstablePublished = true
     }
 
     /// Проверка записи закончилась: стабилизатор оживает и заново оценивает набор экранов.

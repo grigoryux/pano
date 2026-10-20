@@ -147,5 +147,54 @@ func paneSheets() -> [Sheet] {
                 }
             )
         ),
+        Sheet(
+            name: "settings-writecheck", width: 1340,
+            view: AnyView(
+                SheetFrame(title: "Настройки · проверка записи раскладки", subtitle: "Слева — ждёт подтверждения (экраны сдвинутся); справа — идёт проверка. Итог последней проверки остаётся в панели") {
+                    HStack(alignment: .top, spacing: 30) {
+                        PanelMock(width: 640) {
+                            PaneView(pane: .settings, model: AppModel.showcase {
+                                $0.pane = .settings
+                                $0.pendingWriteCheck = .swapNeighbors
+                                $0.lastWriteCheck = WriteCheckRecord(
+                                    check: .nudgeRightmost,
+                                    result: .done(message: "Запись раскладки работает: экраны сдвинулись, продержались и вернулись на место."),
+                                    at: MonitorFixtures.referenceNow.addingTimeInterval(-9 * 60))
+                            })
+                        }
+                        PanelMock(width: 640) {
+                            PaneView(pane: .settings, model: AppModel.showcase {
+                                $0.pane = .settings
+                                $0.activity = .checkingWrite
+                            })
+                        }
+                    }
+                }
+            )
+        ),
+        Sheet(
+            name: "settings-writecheck-result", width: 1340,
+            view: AnyView(
+                SheetFrame(title: "Настройки · итоги проверки записи", subtitle: "Слева — не держится (красное, с советом); справа — раскладки ещё нет, проверка недоступна и сказано почему") {
+                    HStack(alignment: .top, spacing: 30) {
+                        PanelMock(width: 640) {
+                            PaneView(pane: .settings, model: AppModel.showcase {
+                                $0.pane = .settings
+                                $0.lastWriteCheck = WriteCheckRecord(
+                                    check: .swapNeighbors,
+                                    result: .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится"),
+                                    at: MonitorFixtures.referenceNow.addingTimeInterval(-45))
+                            })
+                        }
+                        PanelMock(width: 640) {
+                            PaneView(pane: .settings, model: AppModel.showcase {
+                                $0.pane = .settings
+                                $0.display = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
+                            })
+                        }
+                    }
+                }
+            )
+        ),
     ]
 }

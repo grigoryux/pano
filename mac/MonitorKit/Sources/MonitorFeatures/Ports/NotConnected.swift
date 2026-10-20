@@ -27,6 +27,7 @@ public struct NotConnectedDisplays: DisplayControlling {
     public func setAutoApply(_ on: Bool) async {}
     public func setTuning(_ tuning: RestoreTuning) async {}
     public func deleteProfile(_ id: String) async -> ActionResult { .failed(NotConnected.reason) }
+    public func checkWrite(_ check: WriteCheck) async -> ActionResult { .failed(NotConnected.reason) }
 }
 
 public struct NotConnectedWindows: WindowControlling {

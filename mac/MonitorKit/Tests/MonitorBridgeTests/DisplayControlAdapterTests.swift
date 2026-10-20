@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import MonitorBridge
+@testable import MonitorBridge
 import MonitorCore
 import MonitorDisplays
 import MonitorFeatures
@@ -182,7 +182,7 @@ struct DisplayControlAdapterTests {
     @Test("Проверка записи: экраны сдвинулись, продержались и вернулись; итог «работает», положения как были")
     func writeCheckWorks() async throws {
         let h = try await savedHarness()
-        let result = await h.call { await h.adapter.checkWrite(.swap("левая", "средняя"), hold: .seconds(5)) }
+        let result = await h.call { await h.adapter.runWriteCheck(.swap("левая", "средняя"), hold: .seconds(5)) }
         #expect(result.kind == .done, "\(result)")
         #expect(h.world.origin(of: "TriFold-L") == CGPoint(x: -2048, y: -1280))
         #expect(h.world.origin(of: "TriFold-M") == CGPoint(x: 0, y: -1280))
@@ -193,8 +193,33 @@ struct DisplayControlAdapterTests {
     @Test("Проверка записи без нужного экрана: отказ до записи, экраны не тронуты")
     func writeCheckPrecondition() async throws {
         let h = try await savedHarness([Screens.builtin(), Screens.left()])
-        let result = await h.call { await h.adapter.checkWrite(.nudge("правая", dy: 24), hold: .seconds(5)) }
+        let result = await h.call { await h.adapter.runWriteCheck(.nudge("правая", dy: 24), hold: .seconds(5)) }
         #expect(result.kind == .failed, "\(result)")
+        #expect(h.world.commits.isEmpty)
+    }
+
+    @Test("Кнопка «Поменять две панели местами» выбирает левую и среднюю и возвращает их; «Сдвинуть правую» — правую на 24 точки")
+    func writeCheckByChoice() async throws {
+        let h = try await savedHarness()
+        let swap = await h.call { await h.adapter.checkWrite(.swapNeighbors) }
+        #expect(swap.kind == .done, "\(swap)")
+        #expect(h.world.commits.count == 2)
+        #expect(h.world.commits.first?.originSteps.contains { $0.slot == "левая" && $0.to == CGPoint(x: 0, y: -1280) } == true)
+        await h.drive(8)
+        let nudge = await h.call { await h.adapter.checkWrite(.nudgeRightmost) }
+        #expect(nudge.kind == .done, "\(nudge)")
+        #expect(h.world.commits.count == 4)
+        #expect(h.world.commits[2].originSteps.contains { $0.slot == "правая" && $0.to == CGPoint(x: 2056, y: -1397) })
+        #expect(h.world.origin(of: "TriFold-R") == CGPoint(x: 2056, y: -1421), "вернули на место")
+    }
+
+    @Test("Подходящих панелей нет: отказ до записи со словами, что нужно")
+    func writeCheckChoiceRefusals() async throws {
+        let h = try await savedHarness([Screens.builtin()])
+        let swap = await h.adapter.checkWrite(.swapNeighbors)
+        #expect(swap.kind == .refused, "\(swap)")
+        let nudge = await h.adapter.checkWrite(.nudgeRightmost)
+        #expect(nudge.kind == .refused, "\(nudge)")
         #expect(h.world.commits.isEmpty)
     }
 

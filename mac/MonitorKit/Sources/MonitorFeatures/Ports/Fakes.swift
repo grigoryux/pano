@@ -38,6 +38,7 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         case setAutoApply(Bool)
         case setTuning(RestoreTuning)
         case deleteProfile(String)
+        case checkWrite(WriteCheck)
     }
 
     private struct Config {
@@ -47,6 +48,8 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         var saveResult: ActionResult = .done(count: 4)
         var applyResult: ActionResult = .done()
         var deleteResult: ActionResult = .done()
+        var checkResult: ActionResult = .done(message: "Запись раскладки работает")
+        var checkGate: Gate?
         var applyGate: Gate?
         var calls: [Call] = []
     }
@@ -97,6 +100,17 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         set { config.withLock { $0.deleteResult = newValue } }
     }
 
+    public var checkResult: ActionResult {
+        get { config.withLock { $0.checkResult } }
+        set { config.withLock { $0.checkResult = newValue } }
+    }
+
+    /// «Проверка записи» ждёт, пока ворота не откроют.
+    public var checkGate: Gate? {
+        get { config.withLock { $0.checkGate } }
+        set { config.withLock { $0.checkGate = newValue } }
+    }
+
     /// «Применить сейчас» ждёт, пока ворота не откроют.
     public var applyGate: Gate? {
         get { config.withLock { $0.applyGate } }
@@ -130,6 +144,12 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
 
     public func setAutoApply(_ on: Bool) async { record(.setAutoApply(on)) }
     public func setTuning(_ tuning: RestoreTuning) async { record(.setTuning(tuning)) }
+
+    public func checkWrite(_ check: WriteCheck) async -> ActionResult {
+        record(.checkWrite(check))
+        if let gate = checkGate { await gate.wait() }
+        return checkResult
+    }
 
     public func deleteProfile(_ id: String) async -> ActionResult {
         record(.deleteProfile(id))

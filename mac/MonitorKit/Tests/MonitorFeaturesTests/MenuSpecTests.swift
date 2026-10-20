@@ -110,6 +110,13 @@ struct MenuSpecTests {
         #expect(applyToggle, "переключатель автовосстановления после неудачного применения не выключается")
     }
 
+    @Test("Экраны стоят не так (режим тени): «Применить сейчас» доступно и предлагается; окна по-прежнему ждут права")
+    func layoutDiffers() {
+        let menu = spec(.layoutDiffers(changes: 2), ActionContext(permission: .notGranted, autoRestore: false))
+        #expect(enabled(menu).contains(Self.apply), "раскладку можно применить без права на окна")
+        #expect(!enabled(menu).contains(Self.saveWindows))
+    }
+
     @Test("Переключатель автовосстановления показывает текущее значение и выключается только при отказе слоя")
     func autoRestoreToggle() {
         func toggle(_ menu: MenuSpec) -> (Bool, Bool)? {

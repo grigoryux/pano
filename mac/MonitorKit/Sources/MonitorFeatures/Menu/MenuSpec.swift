@@ -51,9 +51,12 @@ public struct ActionAvailability: Sendable, Equatable {
     public var applyWindows: Bool
     public var undo: Bool
     public var autoRestore: Bool
+    /// Живая проверка записи раскладки (кнопки на панели «Настройки»). В меню её нет.
+    public var writeCheck: Bool
 
     public init(
-        saveLayout: Bool, previewChanges: Bool, applyLayout: Bool, saveWindows: Bool, applyWindows: Bool, undo: Bool, autoRestore: Bool
+        saveLayout: Bool, previewChanges: Bool, applyLayout: Bool, saveWindows: Bool, applyWindows: Bool, undo: Bool, autoRestore: Bool,
+        writeCheck: Bool = false
     ) {
         self.saveLayout = saveLayout
         self.previewChanges = previewChanges
@@ -62,6 +65,7 @@ public struct ActionAvailability: Sendable, Equatable {
         self.applyWindows = applyWindows
         self.undo = undo
         self.autoRestore = autoRestore
+        self.writeCheck = writeCheck
     }
 
     /// Правила:
@@ -97,7 +101,9 @@ public struct ActionAvailability: Sendable, Equatable {
             saveWindows: windowsUsable,
             applyWindows: windowsUsable && context.hasWindowProfile,
             undo: !busy && context.canUndo,
-            autoRestore: !layerDown && !corrupt
+            autoRestore: !layerDown && !corrupt,
+            // Проверке нужна сохранённая раскладка (из неё берутся места экранов) и полный набор: сдвигать половину набора нельзя.
+            writeCheck: displaysUsable && context.hasLayoutProfile && context.setIsComplete
         )
     }
 

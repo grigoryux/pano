@@ -29,6 +29,8 @@ extension AppModel {
         package var banner: Banner?
         package var preview: ChangePreview?
         package var pendingDeletion: String?
+        package var pendingWriteCheck: WriteCheck?
+        package var lastWriteCheck: WriteCheckRecord?
         package var pane: Pane = .now
         package var windowVisible = true
 
@@ -49,6 +51,9 @@ extension AppModel {
             case .restoring(let done, let total): display.status = .applying(done: done, total: total)
             case .applied(let at): display.status = .applied(at: at)
             case .paused: settings.autoRestore = false
+            case .layoutDiffers(let changes):
+                display.status = .differs(changes: changes)
+                settings.autoRestore = false
             case .assembling(let have, let want, let since):
                 display = DisplayLayerState(status: .assembling(have: have, want: want, since: since), hasProfile: true, setIsComplete: false)
             case .partial(let placed, let total, let reasons):
@@ -100,6 +105,8 @@ extension AppModel {
         banner = values.banner
         preview = values.preview
         pendingDeletion = values.pendingDeletion
+        pendingWriteCheck = values.pendingWriteCheck
+        lastWriteCheck = values.lastWriteCheck
         isWindowVisible = values.windowVisible
         selectedPane = values.pane
     }

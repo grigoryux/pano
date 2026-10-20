@@ -402,6 +402,86 @@ struct AppModelTests {
         rig.model.stop()
     }
 
+    // MARK: Проверка записи раскладки
+
+    @Test("Проверка записи: «Проверить…» только просит подтверждения; «Отмена» ничего не двигает; подтверждение запускает и сохраняет итог")
+    func writeCheckNeedsConfirmation() async {
+        let rig = ModelRig()
+        await rig.start()
+        rig.model.requestWriteCheck(.swapNeighbors)
+        #expect(rig.model.pendingWriteCheck == .swapNeighbors)
+        #expect(!rig.displays.calls.contains(.checkWrite(.swapNeighbors)), "пока не подтвердили — экраны не тронуты")
+        rig.model.cancelWriteCheck()
+        #expect(rig.model.pendingWriteCheck == nil)
+        #expect(rig.displays.calls.allSatisfy { if case .checkWrite = $0 { false } else { true } })
+
+        rig.model.requestWriteCheck(.nudgeRightmost)
+        await rig.model.confirmWriteCheck()
+        #expect(rig.displays.calls.contains(.checkWrite(.nudgeRightmost)))
+        #expect(rig.model.pendingWriteCheck == nil && rig.model.activity == nil)
+        #expect(rig.model.lastWriteCheck?.check == .nudgeRightmost && rig.model.lastWriteCheck?.result.kind == .done)
+        #expect(rig.model.banner?.tone == .good)
+        rig.model.stop()
+    }
+
+    @Test("Проверка записи не удалась: итог красный, причина дословно в сообщении и в последнем итоге")
+    func writeCheckFailure() async {
+        let rig = ModelRig()
+        await rig.start()
+        rig.displays.checkResult = .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
+        rig.model.requestWriteCheck(.swapNeighbors)
+        await rig.model.confirmWriteCheck()
+        #expect(rig.model.banner?.tone == .bad)
+        #expect(rig.model.banner?.text == "Проверка записи: macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
+        #expect(ActionMessages.writeCheckDetail(rig.model.lastWriteCheck?.result ?? .done()).hasPrefix("MacOS") == false, "название системы с заглавной не пишем")
+        #expect(rig.model.lastWriteCheck?.result.kind == .failed)
+        rig.model.stop()
+    }
+
+    @Test("Пока идёт проверка, остальные действия не стартуют, а вторая проверка не ставится на подтверждение")
+    func writeCheckIsExclusive() async {
+        let rig = ModelRig()
+        await rig.start()
+        let gate = Gate()
+        rig.displays.checkGate = gate
+        rig.model.requestWriteCheck(.swapNeighbors)
+        rig.model.confirmWriteCheckTapped()
+        #expect(await eventually { rig.model.activity == .checkingWrite })
+        rig.model.requestWriteCheck(.nudgeRightmost)
+        #expect(rig.model.pendingWriteCheck == nil, "во время проверки ничего не ждёт подтверждения")
+        await rig.model.run(.applyLayout)
+        #expect(!rig.displays.calls.contains(.applyNow), "«Применить» во время проверки не стартует")
+        await gate.open()
+        await rig.model.waitForActions()
+        #expect(rig.model.activity == nil)
+        rig.model.stop()
+    }
+
+    @Test("Проверка записи недоступна: нет сохранённой раскладки, набор неполный, экраны меняются, слой не работает")
+    func writeCheckAvailability() async {
+        let noProfile = ModelRig(display: DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
+        await noProfile.start()
+        #expect(!noProfile.model.availability.writeCheck)
+        noProfile.model.requestWriteCheck(.swapNeighbors)
+        #expect(noProfile.model.pendingWriteCheck == nil)
+        noProfile.model.stop()
+
+        let partial = ModelRig(display: DisplayLayerState(status: .assembling(have: 3, want: 4, since: Date()), hasProfile: true, setIsComplete: false))
+        await partial.start()
+        #expect(!partial.model.availability.writeCheck)
+        partial.model.stop()
+
+        let down = ModelRig(display: .unavailable("слой не подключён"))
+        await down.start()
+        #expect(!down.model.availability.writeCheck)
+        down.model.stop()
+
+        let calm = ModelRig()
+        await calm.start()
+        #expect(calm.model.availability.writeCheck)
+        calm.model.stop()
+    }
+
     // MARK: Призраки на холсте
 
     @Test("Перенос призрака: служба получает новое положение, холст показывает его сразу и после перечитывания")

@@ -217,6 +217,35 @@ extension AppModel {
         spawn { await $0.confirmDeletion() }
     }
 
+    // MARK: Проверка записи
+
+    /// «Проверить…» у строки проверки: ждёт подтверждения (в строке появляются «Начать» и «Отмена»).
+    public func requestWriteCheck(_ check: WriteCheck) {
+        guard availability.writeCheck, activity == nil else { return }
+        pendingWriteCheck = check
+    }
+
+    public func cancelWriteCheck() {
+        pendingWriteCheck = nil
+    }
+
+    /// Подтверждённая проверка: экраны сдвигаются и возвращаются (около 25 секунд); итог остаётся на панели и в сообщении.
+    public func confirmWriteCheck() async {
+        guard let check = pendingWriteCheck, activity == nil, availability.writeCheck else { return }
+        pendingWriteCheck = nil
+        activity = .checkingWrite
+        defer { activity = nil }
+        let result = await displays.checkWrite(check)
+        lastWriteCheck = WriteCheckRecord(check: check, result: result, at: time.now())
+        show(ActionMessages.writeCheck(result))
+        await reloadCanvas()
+    }
+
+    /// То же из кнопки: сразу возвращается.
+    public func confirmWriteCheckTapped() {
+        spawn { await $0.confirmWriteCheck() }
+    }
+
     // MARK: Настройки
 
     /// Автовосстановление: модель запоминает сразу, слою экранов значение передаётся следом.

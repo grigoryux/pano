@@ -43,6 +43,10 @@ public protocol DisplayControlling: Sendable {
 
     /// Удалить раскладку набора (`DisplayProfileSummary.id`).
     func deleteProfile(_ id: String) async -> ActionResult
+
+    /// Живая проверка записи: экраны сдвигаются на сеанс и возвращаются (около 25 секунд). Только по нажатию владельца,
+    /// после подтверждения; пока идёт, слой экранов ничего другого не делает.
+    func checkWrite(_ check: WriteCheck) async -> ActionResult
 }
 
 /// Слой окон: состояние и счётчики, призраки окон на экранах, сохранить / вернуть / отменить.

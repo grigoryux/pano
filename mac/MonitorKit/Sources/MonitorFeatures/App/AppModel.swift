@@ -62,6 +62,10 @@ public final class AppModel {
     public internal(set) var preview: ChangePreview?
     /// Профиль, удаление которого ждёт подтверждения владельца.
     public internal(set) var pendingDeletion: String?
+    /// Проверка записи раскладки, ждущая подтверждения владельца: экраны на секунды сдвинутся, поэтому одного нажатия мало.
+    public internal(set) var pendingWriteCheck: WriteCheck?
+    /// Итог последней проверки записи (в этом запуске программы).
+    public internal(set) var lastWriteCheck: WriteCheckRecord?
     public internal(set) var isWindowVisible = false
 
     public var selectedPane: Pane = .now {

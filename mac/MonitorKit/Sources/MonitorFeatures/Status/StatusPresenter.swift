@@ -140,6 +140,16 @@ public enum StatusPresenter {
                 tone: .neutral,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("pause.fill"))
             )
+        case .layoutDiffers(let changes):
+            return StatusPresentation(
+                title: "Экраны стоят не так, как сохранено",
+                subtitle: "Автовосстановление выключено: сдвинула бы \(RussianText.screens(changes))",
+                compact: "Не по раскладке",
+                symbol: "arrow.left.arrow.right",
+                tone: .attention,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark")),
+                callToAction: StatusCallToAction(title: "Применить сейчас", command: .applyLayout)
+            )
         case .assembling(let have, let want, let since):
             let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)))
             return StatusPresentation(

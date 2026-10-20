@@ -61,6 +61,25 @@ struct WriteCheckTests {
         #expect(h.world.commits.isEmpty)
     }
 
+    @Test("Пока идёт проверка, слой окон заморожен: сразу «неустойчиво» (окна поедут вместе с экранами), после — набор подтверждён заново")
+    func windowsLayerIsFrozenDuringCheck() async throws {
+        let h = try settledHarness()
+        await h.start()
+        await h.drive(8)
+        let before = h.phases.count
+        let report = await run(h, .swap("левая", "средняя"))
+        #expect(report.outcome == .works, "\(report.outcome)")
+        await h.drive(8)
+        let during = Array(h.phases.dropFirst(before))
+        #expect(during.first == DisplayPhase.unstable(since: Date(timeIntervalSince1970: 1_760_000_000)), "первое — «неустойчиво»: \(during)")
+        #expect(during.filter { if case .unstable = $0 { true } else { false } }.count == 1, "«неустойчиво» один раз, без повторов")
+        guard case .verified(let epoch)? = during.last else {
+            Issue.record("после проверки набор должен быть подтверждён заново: \(during)")
+            return
+        }
+        #expect(epoch.isComplete && epoch.slots["левая"]?.bounds.origin == CGPoint(x: -2048, y: -1280), "экраны на исходных местах")
+    }
+
     @Test("Сдвиг панели DisplayLink на 24 точки вниз: держится, возвращается; расстановка остаётся допустимой")
     func nudgeDisplayLinkPanel() async throws {
         let h = try settledHarness()

@@ -212,9 +212,21 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
 
     // MARK: Проверка записи
 
-    /// Живая проверка: сдвинуть экраны на сеанс, подождать, вернуть. Экраны на несколько секунд меняются — вызывать только по
-    /// нажатию владельца, после подтверждения.
-    public func checkWrite(_ kind: WriteCheckKind, hold: Duration = .seconds(20)) async -> ActionResult {
+    /// Живая проверка записи: что именно сдвигать, выбирается по подключённым экранам (обмен двух панелей одного размера или
+    /// сдвиг крайней правой). Экраны на несколько секунд меняются — вызывать только по нажатию владельца, после подтверждения.
+    public func checkWrite(_ check: WriteCheck) async -> ActionResult {
+        let snapshot = await probe.snapshot()
+        let document = await store.current()
+        switch WriteCheckChoice.kind(for: check, snapshot: snapshot, document: document) {
+        case .refuse(let why):
+            return .refused(why)
+        case .run(let kind):
+            return await runWriteCheck(kind)
+        }
+    }
+
+    /// Сама проверка: сдвинуть экраны на сеанс, подождать `hold`, вернуть.
+    func runWriteCheck(_ kind: WriteCheckKind, hold: Duration = .seconds(20)) async -> ActionResult {
         let report = await coordinator.runWriteCheck(kind, hold: hold)
         await refresh()
         return DisplayTexts.writeCheckResult(report)

@@ -21,6 +21,17 @@ struct StatusDerivationTests {
         #expect(derive(autoRestore: false) == .paused)
     }
 
+    @Test("Режим тени: экраны стоят не так, как сохранено — «стоят не так» выше «нужен доступ» и «выключено»; работа и отказы выше него")
+    func layoutDiffers() {
+        #expect(derive(display: .differs(changes: 2), autoRestore: false) == .layoutDiffers(changes: 2))
+        #expect(derive(permission: .notGranted, display: .differs(changes: 1), autoRestore: false) == .layoutDiffers(changes: 1),
+                "раскладку можно поправить без права на окна")
+        #expect(derive(display: .settling(since: now), autoRestore: false) == .settling, "идущая работа важнее")
+        #expect(derive(display: .degraded(reason: "x"), autoRestore: false) == .failed(.displayApplyFailed(reason: "x")))
+        #expect(derive(display: .idle, autoRestore: false) == .paused, "разницы нет — по-прежнему «выключено»")
+        #expect(!RestoreStatus.layoutDiffers(changes: 2).isBusy, "применить можно: кнопки не гасятся")
+    }
+
     @Test("Право: не выдано и выдано прежней сборке — «нужен доступ»; «не проверено» не пугает")
     func permission() {
         #expect(derive(permission: .notGranted) == .needsPermission(.notGranted))

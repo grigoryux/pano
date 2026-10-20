@@ -53,6 +53,13 @@ struct StatusPresenterTests {
         #expect(present(.idle).glyph == MenuBarGlyph(symbol: "display.2"))
         #expect(present(.settling).title == "Экраны меняются")
         #expect(present(.settling).tone == .progress)
+        let differs = present(.layoutDiffers(changes: 2))
+        #expect(differs.title == "Экраны стоят не так, как сохранено")
+        #expect(differs.subtitle == "Автовосстановление выключено: сдвинула бы 2 экрана")
+        #expect(differs.tone == .attention)
+        #expect(differs.callToAction == StatusCallToAction(title: "Применить сейчас", command: .applyLayout))
+        #expect(differs.glyph.badge == .symbol("exclamationmark"))
+        #expect(present(.layoutDiffers(changes: 5)).subtitle?.hasSuffix("5 экранов") == true)
         #expect(present(.paused).title == "Автовосстановление выключено")
         #expect(present(.paused).tone == .neutral)
         #expect(present(.paused).subtitle?.contains("записывает в журнал") == true, "объясняет режим тени")
@@ -129,7 +136,7 @@ struct StatusPresenterTests {
     @Test("Каждое состояние имеет заголовок, короткую подпись, значок и подсказку; подсказка склеивает заголовок и пояснение")
     func everyStatusIsPresentable() {
         let all = MonitorFixtures.allStatuses(now: now)
-        #expect(all.count == 15)
+        #expect(all.count == 16)
         for (name, status) in all {
             let presentation = present(status)
             #expect(!presentation.title.isEmpty, "\(name): заголовок")
