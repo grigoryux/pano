@@ -65,10 +65,17 @@ public final class AppModel {
     public internal(set) var banner: Banner?
     /// Результат «Показать, что изменится».
     public internal(set) var preview: ChangePreview?
-    /// Профиль, удаление которого ждёт подтверждения владельца.
-    public internal(set) var pendingDeletion: String?
+    /// Профиль, удаление которого ждёт подтверждения владельца. Подтвердить можно не раньше чем через `confirmationDelay` после
+    /// появления вопроса (быстрый двойной щелчок по той же точке не должен стирать профиль). Вопрос снимается при смене панели,
+    /// закрытии окна и когда удаление стало недоступно.
+    public internal(set) var pendingDeletion: String? {
+        didSet { pendingDeletionSince = pendingDeletion == nil ? nil : time.now() }
+    }
     /// Проверка записи раскладки, ждущая подтверждения владельца: экраны на секунды сдвинутся, поэтому одного нажатия мало.
-    public internal(set) var pendingWriteCheck: WriteCheck?
+    /// Живёт по тем же правилам, что и `pendingDeletion`.
+    public internal(set) var pendingWriteCheck: WriteCheck? {
+        didSet { pendingWriteCheckSince = pendingWriteCheck == nil ? nil : time.now() }
+    }
     /// Итог последней проверки записи (в этом запуске программы).
     public internal(set) var lastWriteCheck: WriteCheckRecord?
     public internal(set) var isWindowVisible = false
@@ -88,6 +95,9 @@ public final class AppModel {
     @ObservationIgnored var reloadTask: Task<Void, Never>?
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
+    /// Когда появился вопрос (по часам модели): ответ раньше `confirmationDelay` не принимается.
+    @ObservationIgnored var pendingDeletionSince: Date?
+    @ObservationIgnored var pendingWriteCheckSince: Date?
     /// Хвост цепочки передач настроек слою экранов: каждая следующая ждёт предыдущую.
     @ObservationIgnored var configPush: Task<Void, Never>?
     @ObservationIgnored var bannerCounter = 0
@@ -256,6 +266,7 @@ public final class AppModel {
     func stateChanged() {
         refreshClock()
         updateTicker()
+        dropStaleQuestions()
     }
 
     func refreshClock() {
@@ -340,10 +351,14 @@ public final class AppModel {
 
     public func windowDisappeared() {
         isWindowVisible = false
+        // Окно закрыто — вопросы «Начать?» и «Удалить?» остаются без хозяина: при следующем открытии их не должно быть.
+        dropQuestions()
         updatePolling()
     }
 
     func paneChanged() {
+        // Ушли с панели — вопрос, заданный на ней, снимается: вернувшись, владелец не должен найти «Начать» ждущей с прошлого раза.
+        dropQuestions()
         switch selectedPane {
         case .journal: Task { [weak self] in await self?.reloadJournal() }
         case .profiles: Task { [weak self] in await self?.reloadProfiles() }

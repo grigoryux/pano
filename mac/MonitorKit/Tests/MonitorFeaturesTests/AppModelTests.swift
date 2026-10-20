@@ -368,6 +368,7 @@ struct AppModelTests {
         #expect(rig.windows.calls.isEmpty)
 
         rig.model.requestDeletion(of: target)
+        await rig.time.advance(milliseconds: 800)  // ответ раньше 0,7 с после вопроса не принимается (см. QuestionTests)
         await rig.model.confirmDeletion()
         #expect(rig.displays.calls.contains(.deleteProfile(target)))
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
@@ -395,6 +396,7 @@ struct AppModelTests {
         rig.displays.deleteResult = .failed("файл занят")
         let target = rig.model.profiles[0].id
         rig.model.requestDeletion(of: target)
+        await rig.time.advance(milliseconds: 800)
         await rig.model.confirmDeletion()
         #expect(rig.windows.calls.isEmpty, "окна стираются только вслед за раскладкой")
         #expect(rig.model.profiles.count == 3)
@@ -416,6 +418,7 @@ struct AppModelTests {
         #expect(rig.displays.calls.allSatisfy { if case .checkWrite = $0 { false } else { true } })
 
         rig.model.requestWriteCheck(.nudgeRightmost)
+        await rig.time.advance(milliseconds: 800)  // ответ раньше 0,7 с после вопроса не принимается (см. QuestionTests)
         await rig.model.confirmWriteCheck()
         #expect(rig.displays.calls.contains(.checkWrite(.nudgeRightmost)))
         #expect(rig.model.pendingWriteCheck == nil && rig.model.activity == nil)
@@ -430,6 +433,7 @@ struct AppModelTests {
         await rig.start()
         rig.displays.checkResult = .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
         rig.model.requestWriteCheck(.swapNeighbors)
+        await rig.time.advance(milliseconds: 800)
         await rig.model.confirmWriteCheck()
         #expect(rig.model.banner?.tone == .bad)
         #expect(rig.model.banner?.text == "Проверка записи: macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
@@ -445,6 +449,7 @@ struct AppModelTests {
         let gate = Gate()
         rig.displays.checkGate = gate
         rig.model.requestWriteCheck(.swapNeighbors)
+        await rig.time.advance(milliseconds: 800)
         rig.model.confirmWriteCheckTapped()
         #expect(await eventually { rig.model.activity == .checkingWrite })
         rig.model.requestWriteCheck(.nudgeRightmost)

@@ -185,9 +185,42 @@ extension AppModel {
 
     // MARK: Профили
 
+    /// Сколько секунд после появления вопроса «Начать?» / «Удалить?» ответ «да» молча игнорируется. Быстрый двойной щелчок по
+    /// кнопке, на месте которой встал вопрос, иначе подтвердил бы то, о чём владелец ещё не успел прочитать.
+    public static let confirmationDelay: TimeInterval = 0.7
+
+    /// Вопрос задан достаточно давно, чтобы «да» не было случайным. Время — часы модели (в тестах ручные).
+    func isAnswerable(since: Date?) -> Bool {
+        guard let since else { return false }
+        return time.now().timeIntervalSince(since) >= Self.confirmationDelay
+    }
+
+    /// Все вопросы снимаются: смена панели, закрытие окна.
+    func dropQuestions() {
+        pendingDeletion = nil
+        pendingWriteCheck = nil
+    }
+
+    /// Вопросы, на которые уже нельзя ответить «да» (действие стало недоступно), снимаются. Кнопка подтверждения, которая молча
+    /// ничего не делает, хуже её отсутствия.
+    func dropStaleQuestions() {
+        if pendingWriteCheck != nil, !availability.writeCheck { pendingWriteCheck = nil }
+        if pendingDeletion != nil, !availability.deleteProfile { pendingDeletion = nil }
+    }
+
+    /// Можно ли сейчас подтвердить удаление: вопрос задан, ничего другого не идёт, действие доступно. Так же гаснет кнопка.
+    public var canConfirmDeletion: Bool {
+        pendingDeletion != nil && activity == nil && availability.deleteProfile
+    }
+
+    /// То же для проверки записи («Начать»).
+    public var canConfirmWriteCheck: Bool {
+        pendingWriteCheck != nil && activity == nil && availability.writeCheck
+    }
+
     /// «Удалить» у строки профиля: ждёт подтверждения владельца (в строке появляются «Удалить» и «Отмена»).
     public func requestDeletion(of id: String) {
-        guard profiles.contains(where: { $0.id == id }), availability.deleteProfile else { return }
+        guard profiles.contains(where: { $0.id == id }), activity == nil, availability.deleteProfile else { return }
         pendingDeletion = id
     }
 
@@ -195,9 +228,15 @@ extension AppModel {
         pendingDeletion = nil
     }
 
-    /// Подтверждённое удаление: раскладка и окна набора стираются, список перечитывается.
+    /// Подтверждённое удаление: раскладка и окна набора стираются, список перечитывается. Раньше `confirmationDelay` после вопроса
+    /// и пока удаление недоступно, «да» не принимается (в первом случае вопрос остаётся, во втором снимается).
     public func confirmDeletion() async {
         guard let id = pendingDeletion, activity == nil else { return }
+        guard availability.deleteProfile else {
+            pendingDeletion = nil
+            return
+        }
+        guard isAnswerable(since: pendingDeletionSince) else { return }
         activity = .deleting
         defer { activity = nil }
         pendingDeletion = nil
@@ -264,7 +303,8 @@ extension AppModel {
 
     // MARK: Проверка записи
 
-    /// «Проверить…» у строки проверки: ждёт подтверждения (в строке появляются «Начать» и «Отмена»).
+    /// «Проверить…» у строки проверки: ждёт подтверждения (в строке появляются «Начать» и «Отмена»; «Отмена» встаёт на место
+    /// нажатой кнопки — двойной щелчок попадает в безопасную).
     public func requestWriteCheck(_ check: WriteCheck) {
         guard availability.writeCheck, activity == nil else { return }
         pendingWriteCheck = check
@@ -275,8 +315,15 @@ extension AppModel {
     }
 
     /// Подтверждённая проверка: экраны сдвигаются и возвращаются (около 25 секунд); итог остаётся на панели и в сообщении.
+    /// Раньше `confirmationDelay` после вопроса «да» молча игнорируется (вопрос остаётся); если проверка стала недоступной,
+    /// вопрос снимается.
     public func confirmWriteCheck() async {
-        guard let check = pendingWriteCheck, activity == nil, availability.writeCheck else { return }
+        guard let check = pendingWriteCheck, activity == nil else { return }
+        guard availability.writeCheck else {
+            pendingWriteCheck = nil
+            return
+        }
+        guard isAnswerable(since: pendingWriteCheckSince) else { return }
         pendingWriteCheck = nil
         activity = .checkingWrite
         defer { activity = nil }

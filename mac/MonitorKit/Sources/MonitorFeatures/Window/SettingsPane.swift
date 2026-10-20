@@ -180,19 +180,21 @@ struct SettingsPane: View {
             }
             Spacer(minLength: 8)
             if model.pendingWriteCheck == check {
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text("Экраны сдвинутся. Начать?")
-                        .font(Typo.caption.weight(.semibold))
-                        .foregroundStyle(Palette.orange)
-                    HStack(spacing: 6) {
-                        Button("Отмена") { model.cancelWriteCheck() }
-                            .buttonStyle(GlassButtonStyle(.regular))
-                            .registerFrame("settings.writeCheck.cancel")
-                        Button("Начать") { model.confirmWriteCheckTapped() }
-                            .buttonStyle(GlassButtonStyle(.prominent))
-                            .registerFrame("settings.writeCheck.start")
+                // «Отмена» стоит на правом краю — ровно там, где была «Проверить…» (и не уже её): быстрый двойной щелчок по прежней
+                // кнопке попадает в безопасную, а «Начать» левее. К тому же модель молча игнорирует «Начать» первые 0,7 с после
+                // вопроса. Вопрос — подписью под кнопками поверх строки: она места не занимает, и кнопки не сдвигаются.
+                HStack(spacing: 6) {
+                    Button("Начать") { model.confirmWriteCheckTapped() }
+                        .buttonStyle(GlassButtonStyle(.prominent))
+                        .disabled(!model.canConfirmWriteCheck)
+                        .registerFrame("settings.writeCheck.start")
+                    Button { model.cancelWriteCheck() } label: {
+                        Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
                     }
+                    .buttonStyle(GlassButtonStyle(.regular))
+                    .registerFrame("settings.writeCheck.cancel")
                 }
+                .questionCaption("Экраны сдвинутся. Начать?", tone: Palette.orange)
             } else {
                 Button("Проверить…") { model.requestWriteCheck(check) }
                     .buttonStyle(GlassButtonStyle(.regular))

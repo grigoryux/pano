@@ -90,6 +90,8 @@ extension AppModel {
     }
 
     package func load(_ values: Showcase) {
+        // Панель — первой: смена панели снимает вопросы «Начать?» и «Удалить?», а лист показывает их заданными.
+        selectedPane = values.pane
         timeZone = values.timeZone
         displayState = values.display
         windowState = values.windows
@@ -110,6 +112,5 @@ extension AppModel {
         pendingWriteCheck = values.pendingWriteCheck
         lastWriteCheck = values.lastWriteCheck
         isWindowVisible = values.windowVisible
-        selectedPane = values.pane
     }
 }

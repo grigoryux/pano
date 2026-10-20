@@ -94,19 +94,21 @@ private struct ProfileRowView: View {
     @ViewBuilder
     private var deleteControls: some View {
         if model.pendingDeletion == row.id {
-            VStack(alignment: .trailing, spacing: 6) {
-                Text("Удалить профиль?")
-                    .font(Typo.caption.weight(.semibold))
-                    .foregroundStyle(Palette.red)
-                HStack(spacing: 6) {
-                    Button("Отмена") { model.cancelDeletion() }
-                        .buttonStyle(GlassButtonStyle(.regular))
-                        .registerFrame("profile.cancel")
-                    Button("Удалить") { model.confirmDeletionTapped() }
-                        .buttonStyle(GlassButtonStyle(.destructive))
-                        .registerFrame("profile.confirm")
+            // «Отмена» — на правом краю, ровно где была корзина (и не уже её): двойной щелчок по корзине не удалит профиль, а
+            // «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса). Вопрос — подписью под кнопками поверх
+            // строки: она места не занимает, и кнопки не сдвигаются.
+            HStack(spacing: 6) {
+                Button("Удалить") { model.confirmDeletionTapped() }
+                    .buttonStyle(GlassButtonStyle(.destructive))
+                    .disabled(!model.canConfirmDeletion)
+                    .registerFrame("profile.confirm")
+                Button { model.cancelDeletion() } label: {
+                    Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
                 }
+                .buttonStyle(GlassButtonStyle(.regular))
+                .registerFrame("profile.cancel")
             }
+            .questionCaption("Удалить профиль?", tone: Palette.red)
         } else {
             Button {
                 model.requestDeletion(of: row.id)

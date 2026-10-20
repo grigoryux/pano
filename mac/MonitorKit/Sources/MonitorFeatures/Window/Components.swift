@@ -168,6 +168,27 @@ struct BannerToast: View {
     }
 }
 
+/// Кнопки вопроса «Начать?» / «Удалить профиль?»: на месте кнопки, вызвавшей вопрос, встаёт «Отмена».
+enum QuestionButtons {
+    /// «Отмена» не уже кнопки, на месте которой встала («Проверить…» и «Удалить» с корзиной шире ~95 pt при отступах кнопки 24):
+    /// иначе левый край прежней кнопки пришёлся бы на «Начать» / «Удалить». Покрытие проверяет тест по настоящим рамкам.
+    static let cancelLabelMinWidth: CGFloat = 76
+}
+
+extension View {
+    /// Вопрос подписью ПОД кнопками. Подпись лежит поверх (`overlay`) и места не занимает: кнопки остаются ровно там, где стояла
+    /// кнопка, вызвавшая вопрос (не сдвигаются вниз), а строка не меняет высоту.
+    func questionCaption(_ text: String, tone: Tone) -> some View {
+        overlay(alignment: .bottomTrailing) {
+            Text(text)
+                .font(Typo.caption.weight(.semibold))
+                .foregroundStyle(tone)
+                .fixedSize()
+                .alignmentGuide(.bottom) { $0[.top] - 6 }
+        }
+    }
+}
+
 extension AppCommand {
     /// Короткое имя для рамок в тестах окна.
     var testName: String {
