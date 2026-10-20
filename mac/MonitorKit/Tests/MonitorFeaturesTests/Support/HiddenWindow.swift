@@ -1,0 +1,147 @@
+import AppKit
+import Foundation
+import MonitorDesign
+import SwiftUI
+@testable import MonitorFeatures
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Невидимое окно для тестов вида (по образцу DeskOS, коммит 0e5337c): настоящее окно программы поднимается в окне
+// за пределами всех экранов, и в него нажимают настоящими событиями мыши — так, как нажал бы человек.
+//
+// Окно прозрачное, стоит далеко за экранами, не активируется и не ловит мышь, а процесс тестов вообще не имеет права
+// показывать окна (политика «запрещено»): на экране владельца ничего не появляется, курсор и клавиатура не
+// затрагиваются. Нужен лишь номер окна, чтобы событие мыши дошло до его вида.
+//
+// ⚠️ Окно «прибито» (`OffscreenWindow.pin`): лист или диалог, прикреплённый к окну за экраном, заставляет AppKit двигать
+// окно на экран (замер DeskOS 15.10.2026). У нашего окна листов нет (удаление профиля подтверждается в строке), но
+// «прибивка» оставлена: любое будущее окно тестов, которое может получить лист, обязано быть таким же.
+// ⚠️ Окну тестов не менять `styleMask` (с заголовком система тоже тянет окно на экран) и не нажимать в выделяемый текст.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Окно тестов: за пределами экрана и такое остаётся. После `pin()` любые перемещения окна отклоняются (размер меняться может).
+final class OffscreenWindow: NSWindow {
+    private var pinned: NSPoint?
+
+    /// Зафиксировать нынешнее положение окна.
+    func pin() { pinned = frame.origin }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    override func setFrameOrigin(_ point: NSPoint) {
+        super.setFrameOrigin(pinned ?? point)
+    }
+
+    override func setFrameTopLeftPoint(_ point: NSPoint) {
+        if pinned == nil { super.setFrameTopLeftPoint(point) }
+    }
+
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(pinned.map { NSRect(origin: $0, size: frameRect.size) } ?? frameRect, display: flag)
+    }
+
+    override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
+        super.setFrame(pinned.map { NSRect(origin: $0, size: frameRect.size) } ?? frameRect, display: displayFlag, animate: pinned == nil && animateFlag)
+    }
+}
+
+@MainActor
+final class HiddenWindow {
+    let window: OffscreenWindow
+    let host: NSView
+    let size: NSSize
+    /// Рамки элементов, которые вид записывает по именам (`registerFrame`), в координатах окна сверху вниз.
+    let frames = FrameRegistry()
+
+    init<Content: View>(_ content: Content, size: NSSize = NSSize(width: 1000, height: 1300)) {
+        _ = NSApplication.shared
+        self.size = size
+        let registry = frames
+        let host = NSHostingView(rootView: AnyView(content.environment(\.frameRegistry, registry)))
+        let window = OffscreenWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.hasShadow = false
+        window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
+        window.pin()
+        window.contentView = host
+        host.frame = NSRect(origin: .zero, size: size)
+        window.orderBack(nil)
+        self.window = window
+        self.host = host
+    }
+
+    /// Дать окну разложиться (SwiftUI делает это не сразу).
+    func settle(_ milliseconds: Int = 400) async {
+        for _ in 0..<max(1, milliseconds / 20) {
+            try? await Task.sleep(for: .milliseconds(20))
+            host.layoutSubtreeIfNeeded()
+        }
+    }
+
+    /// Ждёт, пока вид запишет рамку элемента (после раскладки). Срок — шагами, а не часами (см. `eventually`).
+    func frame(_ id: String, steps: Int = 150) async -> CGRect? {
+        var done = 0
+        while frames.frame(id) == nil, done < steps {
+            await settle(40)
+            done += 1
+        }
+        return frames.frame(id)
+    }
+
+    /// Точка окна в координатах AppKit (начало — левый нижний угол) по точке из рамок (начало — левый верхний).
+    func appKitPoint(_ point: CGPoint) -> NSPoint {
+        NSPoint(x: point.x, y: size.height - point.y)
+    }
+
+    /// Нажатие левой кнопкой в точке окна (координаты сверху вниз, как у рамок).
+    func click(at point: CGPoint) {
+        let location = appKitPoint(point)
+        let stamp = ProcessInfo.processInfo.systemUptime
+        guard let down = NSEvent.mouseEvent(
+            with: .leftMouseDown, location: location, modifierFlags: [], timestamp: stamp, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ), let up = NSEvent.mouseEvent(
+            with: .leftMouseUp, location: location, modifierFlags: [], timestamp: stamp + 0.01, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 0
+        ) else { return }
+        window.sendEvent(down)
+        window.sendEvent(up)
+    }
+
+    /// Нажатие по центру элемента с этим именем. `false` — вид такой рамки не записал. Перед нажатием окну даётся
+    /// перерисоваться: после изменения модели кнопка включается и встаёт на место не мгновенно, а человек так быстро
+    /// не нажимает.
+    @discardableResult
+    func click(_ id: String) async -> Bool {
+        await settle(150)
+        guard let frame = await frame(id) else { return false }
+        click(at: CGPoint(x: frame.midX, y: frame.midY))
+        return true
+    }
+
+    /// Перетаскивание левой кнопкой: нажать в одной точке, провести к другой и отпустить (координаты сверху вниз).
+    func drag(from start: CGPoint, to end: CGPoint, steps: Int = 14) {
+        let stamp = ProcessInfo.processInfo.systemUptime
+        func event(_ type: NSEvent.EventType, _ point: CGPoint, _ delay: Double) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type, location: appKitPoint(point), modifierFlags: [], timestamp: stamp + delay, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            )
+        }
+        var events: [NSEvent] = []
+        if let down = event(.leftMouseDown, start, 0) { events.append(down) }
+        for step in 1...steps {
+            let fraction = Double(step) / Double(steps)
+            let point = CGPoint(x: start.x + (end.x - start.x) * fraction, y: start.y + (end.y - start.y) * fraction)
+            if let moved = event(.leftMouseDragged, point, 0.01 * Double(step)) { events.append(moved) }
+        }
+        if let up = event(.leftMouseUp, end, 0.01 * Double(steps + 1)) { events.append(up) }
+        for item in events { window.sendEvent(item) }
+    }
+
+    func close() {
+        window.orderOut(nil)
+        window.contentView = nil
+    }
+}

@@ -57,6 +57,8 @@ public enum Palette {
     public static let blue = Tone(0x335CFF, dark: 0x6E8BFF)
 
     // MARK: Нейтральные
+    /// Спокойное состояние: «выключено», подсказки и пометки без тревоги.
+    public static let neutral = Tone(light: Color.black.opacity(0.5), dark: Color.white.opacity(0.58))
     /// Дорожка шкалы.
     public static let track = Tone(light: Color.black.opacity(0.075), dark: Color.white.opacity(0.13))
     /// Тонкие разделители.

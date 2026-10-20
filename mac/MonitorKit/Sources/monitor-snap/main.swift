@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import MonitorDesign
+import MonitorFeatures
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -9,7 +10,13 @@ import SwiftUI
 //   swift run --package-path mac/MonitorKit monitor-snap [--out <папка>] [--only <часть имени>]
 //
 // По умолчанию пишет в `<репозиторий>/.context/design/`. Каждый лист — в светлой и тёмной теме.
-// Каркас M0: один лист, чтобы проверить сам конвейер (ImageRenderer → PNG). Листы состояний — в M4.
+//   window-*          окно целиком в характерных состояниях (Сейчас: всё на месте, ждём экраны, нет раскладки, нужен доступ,
+//                     «что изменится», слой не подключён; полоса «Перезапустить»)
+//   statuses-*        каждое состояние: значок в строке меню, строка состояния, макет системного меню
+//   menubar-glyphs    значки строки меню крупно
+//   permissions       четыре состояния чек-листа прав
+//   canvas-*          четыре состояния холста мониторов
+//   profiles, journal, settings   панели окна
 // ═══════════════════════════════════════════════════════════════════════════════
 
 let arguments = CommandLine.arguments
@@ -26,40 +33,13 @@ let outDir = URL(fileURLWithPath: argument("--out") ?? root.appending(path: ".co
 let only = argument("--only")
 try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-struct Sheet {
-    let name: String
-    let width: CGFloat
-    let view: AnyView
-}
-
-struct SkeletonSheet: View {
-    var body: some View {
-        ZStack {
-            SnapshotBackdrop()
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Monitor").font(.system(size: 22, weight: .bold))
-                Text("Каркас: конвейер снимков работает").font(Typo.caption).foregroundStyle(.secondary)
-                HStack(spacing: 8) {
-                    ForEach(Array([Palette.green, Palette.orange, Palette.red, Palette.blue].enumerated()), id: \.offset) { _, tone in
-                        Capsule().fill(tone).frame(width: 44, height: 12)
-                    }
-                }
-            }
-            .padding(Metrics.panelPadding * 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
-
-let sheets: [Sheet] = [
-    Sheet(name: "skeleton", width: 420, view: AnyView(SkeletonSheet())),
-]
+let sheets: [Sheet] = windowSheets() + statusSheets() + paneSheets()
 
 var written = 0
 var failed = 0
 for sheet in sheets where only == nil || sheet.name.contains(only!) {
     for (scheme, suffix) in [(ColorScheme.light, "light"), (ColorScheme.dark, "dark")] {
-        guard let output = SnapshotRenderer.render(sheet.view, width: sheet.width, colorScheme: scheme) else {
+        guard let output = SnapshotRenderer.render(sheet.view, width: sheet.width, scale: sheet.scale, colorScheme: scheme) else {
             print("не нарисовался: \(sheet.name)-\(suffix)")
             failed += 1
             continue
