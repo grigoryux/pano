@@ -30,8 +30,10 @@ struct ProfileUpdater: Sendable, Equatable {
         var volatileAfterTitleChanges = 2
         /// Как часто обновлять «видели в последний раз» у стоящих на месте окон.
         var lastSeenRefresh: TimeInterval = 24 * 3600
-        /// Сколько помним привязку и «уже виденное» окно, которого нет в опросах (процесс при этом жив).
-        var bindingMemory: TimeInterval = 24 * 3600
+        /// Сколько помним привязку и «уже виденное» окно, которого нет в опросах (процесс при этом жив). Не больше срока,
+        /// на который источник окон сохраняет хэндлы (`WindowHandle.hiddenLifetime`): привязка к хэндлу, который источник
+        /// уже забыл, никогда не оживёт и держала бы запись занятой, а вернувшееся окно получило бы вторую запись.
+        var bindingMemory: TimeInterval = WindowHandle.hiddenLifetime.inSeconds
         var tolerance: FrameTolerance = .standard
     }
 

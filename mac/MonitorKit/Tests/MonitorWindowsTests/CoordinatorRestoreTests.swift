@@ -294,7 +294,7 @@ struct CoordinatorRestoreTests {
         await h.desktop.moveLatch.open()  // зависшая работа в конце концов завершается — её результат уже не нужен
     }
 
-    @Test("Приложение не отвечало, потом ожило: отложенная запись возвращается сама через 15 с, без всяких событий")
+    @Test("Приложение не отвечало, потом ожило: отложенная запись возвращается сама через 35 с (после его паузы в 30 с), без всяких событий")
     func unresponsiveAppIsRetriedByTimer() async throws {
         let h = try Harness(mode: .active)
         h.desktop.setUnresponsive(Scenario.app, true)
@@ -302,7 +302,7 @@ struct CoordinatorRestoreTests {
         #expect(h.desktop.moveCalls.isEmpty)
         #expect(await h.coordinator.status().pendingCount == 3)
         h.desktop.setUnresponsive(Scenario.app, false)
-        await h.advance(.seconds(14))
+        await h.advance(.seconds(34))
         #expect(h.desktop.moveCalls.isEmpty, "рано")
         await h.advance(.seconds(1))
         #expect(h.desktop.moveCalls.count == 3)

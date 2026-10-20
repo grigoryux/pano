@@ -39,8 +39,10 @@ struct PendingLedger: Sendable, Equatable {
         var wakeDelay: Duration = .seconds(3)
         /// Серия событий не откладывает повтор дольше этого срока от первого события серии.
         var maximumDebounce: Duration = .seconds(5)
-        /// Не отвечающее приложение обычно оживает само: повтор по таймеру, а не только по событию.
-        var unresponsiveDelay: Duration = .seconds(15)
+        /// Не отвечающее приложение обычно оживает само: повтор по таймеру, а не только по событию. Позже паузы, на которую
+        /// чтение окон оставляет молчащее приложение в покое (`AppReading.unresponsivePause`): повтор внутри паузы получил бы
+        /// прежний отказ, и первый из трёх повторов пропал бы впустую.
+        var unresponsiveDelay: Duration = AppReading.unresponsivePause + .seconds(5)
         var maximumUnresponsiveRetries = 3
     }
 
