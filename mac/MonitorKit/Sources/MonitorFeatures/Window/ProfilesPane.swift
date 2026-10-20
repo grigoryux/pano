@@ -25,7 +25,7 @@ struct ProfilesPane: View {
                     }
                 }
             }
-            HintLine(text: "Профиль появляется, когда вы нажимаете «Сохранить текущую раскладку» и «Сохранить окна для этого набора» на панели «Сейчас».")
+            HintLine(text: "Профиль появляется, когда вы нажимаете «\(SaveButtonTitles.layout)» и «\(SaveButtonTitles.windows)» на панели «Сейчас».")
         }
     }
 
@@ -37,7 +37,7 @@ struct ProfilesPane: View {
                     .foregroundStyle(Palette.neutral)
                 Text("Профилей пока нет")
                     .font(Typo.title)
-                Text("Расставьте окна как нужно и сохраните раскладку на панели «Сейчас».")
+                Text("Расставьте окна как нужно и на панели «Сейчас» нажмите «\(SaveButtonTitles.layout)», а затем «\(SaveButtonTitles.windows)».")
                     .font(Typo.row.weight(.regular))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -94,19 +94,21 @@ private struct ProfileRowView: View {
     @ViewBuilder
     private var deleteControls: some View {
         if model.pendingDeletion == row.id {
-            VStack(alignment: .trailing, spacing: 6) {
-                Text("Удалить профиль?")
-                    .font(Typo.caption.weight(.semibold))
-                    .foregroundStyle(Palette.red)
-                HStack(spacing: 6) {
-                    Button("Отмена") { model.cancelDeletion() }
-                        .buttonStyle(GlassButtonStyle(.regular))
-                        .registerFrame("profile.cancel")
-                    Button("Удалить") { model.confirmDeletionTapped() }
-                        .buttonStyle(GlassButtonStyle(.destructive))
-                        .registerFrame("profile.confirm")
+            // «Отмена» — на правом краю, ровно где была корзина (и не уже её): двойной щелчок по корзине не удалит профиль, а
+            // «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса). Вопрос — подписью под кнопками поверх
+            // строки: она места не занимает, и кнопки не сдвигаются.
+            HStack(spacing: 6) {
+                Button("Удалить") { model.confirmDeletionTapped() }
+                    .buttonStyle(GlassButtonStyle(.destructive))
+                    .disabled(!model.canConfirmDeletion)
+                    .registerFrame("profile.confirm")
+                Button { model.cancelDeletion() } label: {
+                    Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
                 }
+                .buttonStyle(GlassButtonStyle(.regular))
+                .registerFrame("profile.cancel")
             }
+            .questionCaption("Удалить профиль?", tone: Palette.red)
         } else {
             Button {
                 model.requestDeletion(of: row.id)
@@ -115,7 +117,7 @@ private struct ProfileRowView: View {
                     .labelStyle(.titleAndIcon)
             }
             .buttonStyle(GlassButtonStyle(.quiet))
-            .disabled(model.activity != nil)
+            .disabled(model.activity != nil || !model.availability.deleteProfile)
             .registerFrame("profile.delete.\(row.id)")
         }
     }

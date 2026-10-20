@@ -36,7 +36,7 @@ struct SettingsPane: View {
                     )
                 }
                 if !model.availability.autoRestore {
-                    HintLine(text: "Сейчас переключить нельзя: слой экранов не работает или файл раскладок повреждён.", symbol: "info.circle")
+                    HintLine(text: ActionHints.autoRestoreUnavailable, symbol: "info.circle")
                 }
             }
             section("Затемнение экранов") {
@@ -72,7 +72,9 @@ struct SettingsPane: View {
                 } else if let last = model.lastWriteCheck {
                     writeCheckResult(last)
                 }
-                if let hint = writeCheckHint {
+                if let hint = ActionHints.writeCheck(
+                    availability: model.availability, context: model.actionContext, isChecking: model.activity == .checkingWrite
+                ) {
                     HintLine(text: hint)
                 }
                 HintLine(text: "Экраны на несколько секунд сдвинутся и вернутся сами, картинка может моргнуть. Запись только на сеанс: постоянная раскладка macOS не меняется. Запускайте проверку, когда окна не нужны: пока она идёт, всё на экранах движется.")
@@ -178,19 +180,21 @@ struct SettingsPane: View {
             }
             Spacer(minLength: 8)
             if model.pendingWriteCheck == check {
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text("Экраны сдвинутся. Начать?")
-                        .font(Typo.caption.weight(.semibold))
-                        .foregroundStyle(Palette.orange)
-                    HStack(spacing: 6) {
-                        Button("Отмена") { model.cancelWriteCheck() }
-                            .buttonStyle(GlassButtonStyle(.regular))
-                            .registerFrame("settings.writeCheck.cancel")
-                        Button("Начать") { model.confirmWriteCheckTapped() }
-                            .buttonStyle(GlassButtonStyle(.prominent))
-                            .registerFrame("settings.writeCheck.start")
+                // «Отмена» стоит на правом краю — ровно там, где была «Проверить…» (и не уже её): быстрый двойной щелчок по прежней
+                // кнопке попадает в безопасную, а «Начать» левее. К тому же модель молча игнорирует «Начать» первые 0,7 с после
+                // вопроса. Вопрос — подписью под кнопками поверх строки: она места не занимает, и кнопки не сдвигаются.
+                HStack(spacing: 6) {
+                    Button("Начать") { model.confirmWriteCheckTapped() }
+                        .buttonStyle(GlassButtonStyle(.prominent))
+                        .disabled(!model.canConfirmWriteCheck)
+                        .registerFrame("settings.writeCheck.start")
+                    Button { model.cancelWriteCheck() } label: {
+                        Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
                     }
+                    .buttonStyle(GlassButtonStyle(.regular))
+                    .registerFrame("settings.writeCheck.cancel")
                 }
+                .questionCaption("Экраны сдвинутся. Начать?", tone: Palette.orange)
             } else {
                 Button("Проверить…") { model.requestWriteCheck(check) }
                     .buttonStyle(GlassButtonStyle(.regular))
@@ -211,15 +215,6 @@ struct SettingsPane: View {
             text: "Последняя проверка (\(when)): \(message)",
             symbol: ok ? "checkmark.circle.fill" : "xmark.octagon.fill",
             tone: ok ? Palette.green : Palette.red)
-    }
-
-    /// Почему проверку сейчас не начать (нет — можно).
-    private var writeCheckHint: String? {
-        guard !model.availability.writeCheck, model.activity != .checkingWrite else { return nil }
-        if model.status.isBusy { return "Подождите: экраны ещё меняются." }
-        if !model.actionContext.hasLayoutProfile { return "Сначала сохраните раскладку на панели «Сейчас»: из неё берутся места экранов." }
-        if !model.actionContext.setIsComplete { return "Набор неполный — подождите, пока подключатся все экраны." }
-        return "Сейчас проверку не начать: слой экранов не работает."
     }
 
     private func tuningRow(_ field: RestoreTuning.Field) -> some View {

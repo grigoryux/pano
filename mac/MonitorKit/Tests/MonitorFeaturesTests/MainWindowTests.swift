@@ -225,12 +225,43 @@ struct MainWindowTests {
         #expect(await stage.click("profile.delete.\(target)"))
         #expect(await eventually { rig.model.pendingDeletion == target })
         await stage.settle(300)
+        await rig.time.advance(milliseconds: 800)  // часы модели ручные: «Удалить» принимается не раньше 0,7 с после вопроса
         #expect(await stage.click("profile.confirm"))
         #expect(await eventually { rig.displays.calls.contains(.deleteProfile(target)) })
         await rig.model.waitForActions()
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
         #expect(!rig.model.profiles.contains { $0.id == target })
         #expect(rig.model.banner?.text == "Профиль удалён")
+    }
+
+    @Test("Удаление профиля: «Отмена» встаёт на место корзины и покрывает её целиком, «Удалить» левее — двойной щелчок по корзине профиль не удаляет")
+    func deleteDoubleClickHitsCancel() async throws {
+        let rig = ModelRig()
+        await rig.start()
+        let stage = HiddenWindow(MainWindow(model: rig.model))
+        defer { stage.close(); rig.model.stop() }
+        await stage.settle()
+        #expect(await stage.click("sidebar.profiles"))
+        await stage.settle(300)
+        let target = "2be8d5a90c11"
+        let trash = try #require(await stage.frame("profile.delete.\(target)"))
+        let spot = CGPoint(x: trash.midX, y: trash.midY)
+
+        stage.click(at: spot)  // первый щелчок: «Удалить профиль?»
+        #expect(await eventually { rig.model.pendingDeletion == target })
+        await stage.settle(300)
+        let cancel = try #require(await stage.frame("profile.cancel"))
+        let confirm = try #require(await stage.frame("profile.confirm"))
+        #expect(cancel.minX <= trash.minX + 1 && cancel.maxX >= trash.maxX - 1, "«Отмена» покрывает корзину по ширине: \(cancel) против \(trash)")
+        #expect(abs(cancel.midY - trash.midY) < 2, "и по высоте: кнопки не сдвинулись вниз")
+        #expect(cancel.contains(spot) && !confirm.contains(spot), "в точке первого щелчка теперь «Отмена», а не «Удалить»")
+        #expect(cancel.contains(CGPoint(x: trash.minX + 2, y: trash.midY)) && !confirm.contains(CGPoint(x: trash.minX + 2, y: trash.midY)), "и у левого края прежней кнопки")
+        #expect(confirm.maxX <= cancel.minX, "«Удалить» левее «Отмены»")
+
+        stage.click(at: spot)  // второй щелчок того же двойного
+        #expect(await eventually { rig.model.pendingDeletion == nil }, "двойной щелчок отменил вопрос")
+        await rig.model.waitForActions()
+        #expect(rig.displays.calls.allSatisfy { if case .deleteProfile = $0 { false } else { true } } && rig.windows.calls.isEmpty, "профиль не удалён")
     }
 
     // MARK: Холст
@@ -283,6 +314,85 @@ struct MainWindowTests {
     }
 
     // MARK: Настройки
+
+    @Test("Проверка записи: «Отмена» встаёт на место «Проверить…» и покрывает её целиком, «Начать» левее — двойной щелчок проверку не запускает")
+    func writeCheckDoubleClickHitsCancel() async throws {
+        let rig = ModelRig()
+        await rig.start()
+        let stage = HiddenWindow(MainWindow(model: rig.model))
+        defer { stage.close(); rig.model.stop() }
+        await stage.settle()
+        #expect(await stage.click("sidebar.settings"))
+        await stage.settle(300)
+        let check = try #require(await stage.frame("settings.writeCheck.swapNeighbors"))
+        let spot = CGPoint(x: check.midX, y: check.midY)
+
+        stage.click(at: spot)  // первый щелчок: «Экраны сдвинутся. Начать?»
+        #expect(await eventually { rig.model.pendingWriteCheck == .swapNeighbors })
+        await stage.settle(300)
+        let cancel = try #require(await stage.frame("settings.writeCheck.cancel"))
+        let start = try #require(await stage.frame("settings.writeCheck.start"))
+        #expect(cancel.minX <= check.minX + 1 && cancel.maxX >= check.maxX - 1, "«Отмена» покрывает «Проверить…» по ширине: \(cancel) против \(check)")
+        #expect(abs(cancel.midY - check.midY) < 2, "и по высоте: кнопки не сдвинулись вниз")
+        #expect(cancel.contains(spot) && !start.contains(spot), "в точке первого щелчка теперь «Отмена», а не «Начать»")
+        #expect(cancel.contains(CGPoint(x: check.minX + 2, y: check.midY)) && !start.contains(CGPoint(x: check.minX + 2, y: check.midY)), "и у левого края прежней кнопки")
+        #expect(start.maxX <= cancel.minX, "«Начать» левее «Отмены»")
+
+        stage.click(at: spot)  // второй щелчок того же двойного
+        #expect(await eventually { rig.model.pendingWriteCheck == nil }, "двойной щелчок отменил вопрос")
+        await rig.model.waitForActions()
+        #expect(rig.displays.calls.allSatisfy { if case .checkWrite = $0 { false } else { true } }, "экраны не тронуты")
+    }
+
+    @Test("Проверка записи: «Начать» нажимается настоящей мышью не раньше 0,7 с после вопроса и запускает проверку один раз")
+    func writeCheckStartButton() async throws {
+        let rig = ModelRig()
+        await rig.start()
+        let stage = HiddenWindow(MainWindow(model: rig.model))
+        defer { stage.close(); rig.model.stop() }
+        await stage.settle()
+        #expect(await stage.click("sidebar.settings"))
+        await stage.settle(300)
+        #expect(await stage.click("settings.writeCheck.swapNeighbors"))
+        #expect(await eventually { rig.model.pendingWriteCheck == .swapNeighbors })
+        await stage.settle(300)
+        #expect(await stage.click("settings.writeCheck.start"))  // часы модели ручные: прошло 0 с
+        await stage.settle(200)
+        await rig.model.waitForActions()
+        #expect(rig.model.pendingWriteCheck == .swapNeighbors, "рано: вопрос остался")
+        #expect(rig.displays.calls.allSatisfy { if case .checkWrite = $0 { false } else { true } })
+
+        await rig.time.advance(milliseconds: 800)
+        #expect(await stage.click("settings.writeCheck.start"))
+        #expect(await eventually { rig.displays.calls.contains(.checkWrite(.swapNeighbors)) })
+        await rig.model.waitForActions()
+        #expect(rig.displays.calls.filter { if case .checkWrite = $0 { true } else { false } }.count == 1)
+    }
+
+    // MARK: Итог, который нужно дочитать
+
+    @Test("Залипший итог (провал проверки записи): у него есть крестик, нажатие закрывает; у обычного итога крестика нет")
+    func stickyBannerHasCloseButton() async throws {
+        let rig = ModelRig()
+        await rig.start()
+        let stage = HiddenWindow(MainWindow(model: rig.model))
+        defer { stage.close(); rig.model.stop() }
+        await stage.settle()
+        rig.model.show(("Проверка записи: экраны не удалось вернуть на место. Расставьте их в «Системных настройках → Мониторы»", .bad), sticky: true)
+        await stage.settle(800)  // сообщение выезжает снизу полсекунды: рамка крестика встаёт на место после анимации
+        #expect(stage.frames.frame("banner.close") != nil, "у залипшего итога есть крестик")
+        #expect(await stage.click("banner.close"))
+        #expect(await eventually { rig.model.banner == nil })
+
+        let plain = ModelRig()
+        await plain.start()
+        let plainStage = HiddenWindow(MainWindow(model: plain.model))
+        defer { plainStage.close(); plain.model.stop() }
+        await plainStage.settle()
+        plain.model.show(("Раскладка сохранена · 4 экрана", .good))
+        await plainStage.settle(800)
+        #expect(plain.model.banner != nil && plainStage.frames.frame("banner.close") == nil, "у обычного итога крестика нет — он исчезает сам")
+    }
 
     @Test("Настройки: переключатель автовосстановления и шаговик пауз нажимаются настоящей мышью")
     func settingsControls() async throws {

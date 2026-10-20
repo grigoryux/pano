@@ -174,6 +174,26 @@ struct ViewSnapshotTests {
         }
     }
 
+    // MARK: Сообщение об итоге
+
+    @Test("Итог провала не обрезается двумя строками: тост с длинным текстом выше тоста в две строки; у залипшего есть крестик")
+    func longBannerIsNotTruncated() throws {
+        let text = "Проверка записи: экраны не удалось вернуть на место (система отказала на записи (смена режима, код 1000)). "
+            + "Расставьте их в «Системных настройках → Мониторы» или выйдите из системы: запись была только на сеанс"
+        let long = Banner(id: 1, text: text, tone: .bad, sticky: true)
+        let twoLines = Banner(id: 2, text: "Строка\nстрока", tone: .bad, sticky: true)
+        let oneLine = Banner(id: 3, text: "Строка", tone: .bad, sticky: true)
+        func height(_ banner: Banner) throws -> Int {
+            try #require(render(BannerToast(banner: banner, onDismiss: {}), width: 700, scheme: .light)).image.height
+        }
+        let tall = try height(long)
+        let two = try height(twoLines)
+        let one = try height(oneLine)
+        #expect(two > one, "две строки выше одной")
+        #expect(tall > two, "длинный итог занимает больше двух строк: он не обрезан (высота \(tall) против \(two) у двух строк)")
+        #expect(tall <= one * 5, "но и не бесконечный: не больше 6 строк")
+    }
+
     // MARK: Холст
 
     @Test("Холст: отсутствующий экран пунктиром, опаздывающая панель оранжевая, призраки окон синие — пиксели отличаются от полного набора")

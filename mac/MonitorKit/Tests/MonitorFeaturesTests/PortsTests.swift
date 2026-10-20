@@ -390,7 +390,7 @@ struct RelaunchTests {
     }
 }
 
-@Suite("Подставные службы: поток состояний")
+@Suite("Подставные службы: поток состояний", .timeLimit(.minutes(1)))
 struct FakesTests {
     @Test("Подписчик первым получает текущее значение, дальше — каждое изменение по порядку")
     func currentFirstThenChanges() async {

@@ -72,7 +72,11 @@ public enum StatusPresenter {
     /// - Parameters:
     ///   - now: «сейчас» — от него считаются секунды ожидания.
     ///   - timeZone: пояс для «сегодня в 14:32» (в тестах задан явно).
-    public static func present(_ status: RestoreStatus, now: Date, timeZone: TimeZone = .current) -> StatusPresentation {
+    ///   - autoRestore: включено ли автовосстановление. От него зависит, что обещают тексты: при выключенном программа раскладку
+    ///     не применяет, а только показывает, что изменится, — обещать «применю» нельзя. Умолчание — выключено (так и в настройках).
+    public static func present(
+        _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false
+    ) -> StatusPresentation {
         switch status {
         case .needsPermission(.notGranted):
             return StatusPresentation(
@@ -82,7 +86,7 @@ public enum StatusPresenter {
                 symbol: "hand.raised.fill",
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: "lock.display"),
-                callToAction: StatusCallToAction(title: "Выдать доступ…", command: .openWindow(.permissions))
+                callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
             )
         case .needsPermission(.grantedToEarlierBuild):
             return StatusPresentation(
@@ -109,6 +113,17 @@ public enum StatusPresenter {
                 subtitle: "Жду, пока всё успокоится",
                 compact: "Экраны меняются",
                 symbol: "hourglass",
+                tone: .progress,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("ellipsis"))
+            )
+        case .restoring(0, _):
+            // «0 из 2» не бывает настоящим числом: раскладка экранов пишется одной транзакцией, и «сделано» у неё нет (а у окон в
+            // самом начале возврата ещё ни одно не встало). Счётчик — только когда он правда считает; иначе просто «Возвращаю…».
+            return StatusPresentation(
+                title: "Возвращаю расстановку",
+                subtitle: nil,
+                compact: "Возвращаю…",
+                symbol: "arrow.triangle.2.circlepath",
                 tone: .progress,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("ellipsis"))
             )
@@ -143,7 +158,9 @@ public enum StatusPresenter {
         case .layoutDiffers(let changes):
             return StatusPresentation(
                 title: "Экраны стоят не так, как сохранено",
-                subtitle: "Автовосстановление выключено: сдвинула бы \(RussianText.screens(changes))",
+                subtitle: autoRestore
+                    ? "Сдвинула бы \(RussianText.screens(changes))"
+                    : "Автовосстановление выключено: сдвинула бы \(RussianText.screens(changes))",
                 compact: "Не по раскладке",
                 symbol: "arrow.left.arrow.right",
                 tone: .attention,
@@ -164,7 +181,9 @@ public enum StatusPresenter {
             let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)))
             return StatusPresentation(
                 title: "Ждём экраны \(RussianText.outOf(have, want)) · \(waited)",
-                subtitle: "Раскладку применю, когда подключатся все",
+                subtitle: autoRestore
+                    ? "Верну раскладку, когда подключатся все экраны"
+                    : "Когда подключатся все экраны, программа покажет, что изменится",
                 compact: "Ждём экраны \(RussianText.outOf(have, want))",
                 symbol: "display.2",
                 tone: .attention,
@@ -182,7 +201,8 @@ public enum StatusPresenter {
         case .noProfile:
             return StatusPresentation(
                 title: "Раскладка не сохранена",
-                subtitle: "Расставьте окна как нужно и нажмите «Сохранить»",
+                // «Сохранить» у этой кнопки сохраняет только экраны, окна — отдельной кнопкой: называем обе их настоящими подписями.
+                subtitle: "Расставьте окна как нужно, нажмите «\(SaveButtonTitles.layout)», а затем «\(SaveButtonTitles.windows)»",
                 compact: "Не сохранено",
                 symbol: "square.and.arrow.down",
                 tone: .progress,
@@ -211,7 +231,7 @@ public enum StatusPresenter {
             )
         case .failed(.displayLayer(let reason)):
             return StatusPresentation(
-                title: "Слой экранов не работает",
+                title: "Программа не следит за экранами",
                 subtitle: capitalized(reason),
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",
@@ -231,7 +251,7 @@ public enum StatusPresenter {
             )
         case .failed(.windowLayer(let reason)):
             return StatusPresentation(
-                title: "Слой окон не работает",
+                title: "Программа не следит за окнами",
                 subtitle: capitalized(reason),
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",

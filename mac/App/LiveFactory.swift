@@ -37,6 +37,7 @@ enum LiveFactory {
         let runtime = LiveRuntime(installed: InstalledCopy.current())
         let model = runtime.model
         model.versionText = versionText
+        model.appName = displayName
         model.activateApp = { OwnerAction.bringForward() }
         model.quitHandler = { NSApplication.shared.terminate(nil) }
         model.relauncher = { relaunch() }

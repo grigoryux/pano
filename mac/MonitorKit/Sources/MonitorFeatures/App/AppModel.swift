@@ -40,6 +40,9 @@ public final class AppModel {
     @ObservationIgnored public var timeZone: TimeZone = .current
     /// «0.1.0 (12)» — версия работающей программы; ставит оболочка. Нет — строка в настройках не показывается.
     @ObservationIgnored public var versionText: String?
+    /// Как программа называется в списке системных настроек («Monitor», у отладочной сборки другое имя); ставит оболочка.
+    /// Нужно тексту права: «включите Monitor в списке…».
+    @ObservationIgnored public var appName = "Monitor"
 
     // MARK: Состояние
     public internal(set) var displayState = DisplayLayerState(status: .idle, hasProfile: false, setIsComplete: false)
@@ -60,13 +63,23 @@ public final class AppModel {
     /// Что выполняется по нажатию владельца; пока не `nil` — остальные действия не запускаются.
     public internal(set) var activity: Activity?
     public internal(set) var banner: Banner?
+    /// Что сделано последним и чем кончилось: меню показывает это строкой 10 минут (окна при этом может не быть).
+    public internal(set) var lastAction: LastAction?
     /// Результат «Показать, что изменится».
     public internal(set) var preview: ChangePreview?
-    /// Профиль, удаление которого ждёт подтверждения владельца.
-    public internal(set) var pendingDeletion: String?
+    /// Профиль, удаление которого ждёт подтверждения владельца. Подтвердить можно не раньше чем через `confirmationDelay` после
+    /// появления вопроса (быстрый двойной щелчок по той же точке не должен стирать профиль). Вопрос снимается при смене панели,
+    /// закрытии окна и когда удаление стало недоступно.
+    public internal(set) var pendingDeletion: String? {
+        didSet { pendingDeletionSince = pendingDeletion == nil ? nil : time.now() }
+    }
     /// Проверка записи раскладки, ждущая подтверждения владельца: экраны на секунды сдвинутся, поэтому одного нажатия мало.
-    public internal(set) var pendingWriteCheck: WriteCheck?
-    /// Итог последней проверки записи (в этом запуске программы).
+    /// Живёт по тем же правилам, что и `pendingDeletion`.
+    public internal(set) var pendingWriteCheck: WriteCheck? {
+        didSet { pendingWriteCheckSince = pendingWriteCheck == nil ? nil : time.now() }
+    }
+    /// Итог последней проверки записи (в этом запуске программы): только «работает» или «не удалось». Отказ («нужны две панели»)
+    /// итогом не считается и прежний итог не вытесняет.
     public internal(set) var lastWriteCheck: WriteCheckRecord?
     public internal(set) var isWindowVisible = false
 
@@ -82,9 +95,15 @@ public final class AppModel {
     @ObservationIgnored var journalWatch: Task<Void, Never>?
     @ObservationIgnored var installedWatch: Task<Void, Never>?
     @ObservationIgnored var bannerTask: Task<Void, Never>?
+    @ObservationIgnored var lastActionTask: Task<Void, Never>?
     @ObservationIgnored var reloadTask: Task<Void, Never>?
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
+    /// Фоновое перечитывание при появлении окна и смене панели: `stop()` отменяет их вместе с остальными.
+    @ObservationIgnored var backgroundTasks: [UUID: Task<Void, Never>] = [:]
+    /// Когда появился вопрос (по часам модели): ответ раньше `confirmationDelay` не принимается.
+    @ObservationIgnored var pendingDeletionSince: Date?
+    @ObservationIgnored var pendingWriteCheckSince: Date?
     /// Хвост цепочки передач настроек слою экранов: каждая следующая ждёт предыдущую.
     @ObservationIgnored var configPush: Task<Void, Never>?
     @ObservationIgnored var bannerCounter = 0
@@ -123,7 +142,7 @@ public final class AppModel {
     }
 
     public var presentation: StatusPresentation {
-        StatusPresenter.present(status, now: now, timeZone: timeZone)
+        StatusPresenter.present(status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore)
     }
 
     public var actionContext: ActionContext {
@@ -135,7 +154,12 @@ public final class AppModel {
             canUndo: windowState.canUndo,
             setIsComplete: displayState.setIsComplete,
             updateAvailable: installedUpdate != nil,
-            updateVersion: installedUpdate?.version
+            updateVersion: installedUpdate?.version,
+            // Занятость — из состояний самих слоёв, а не из общего состояния: там отказы выше работы и прячут чужую занятость.
+            displayBusy: displayState.status.isBusy,
+            windowsBusy: windowState.status.isBusy,
+            savedLayoutWaitsForScreens: canvas.monitors.contains { $0.isGhost },
+            lastAction: lastAction
         )
     }
 
@@ -145,7 +169,7 @@ public final class AppModel {
     }
 
     public var menuSpec: MenuSpec {
-        MenuSpec.make(status: status, presentation: presentation, context: actionContext)
+        MenuSpec.make(status: status, presentation: presentation, context: actionContext, timeZone: timeZone)
     }
 
     /// Почему кнопки группы «Экраны» не нажимаются (нет — всё доступно).
@@ -160,7 +184,7 @@ public final class AppModel {
 
     /// Чек-лист прав для панели «Права».
     public var checklist: [PermissionRow] {
-        PermissionChecklist.rows(for: permission, isChecking: isProbingPermission)
+        PermissionChecklist.rows(for: permission, isChecking: isProbingPermission, appName: appName)
     }
 
     /// Нужно ли внимание на панели «Права» (точка у значка панели).
@@ -202,20 +226,26 @@ public final class AppModel {
             await self?.bootstrap()
         }
         startInstalledWatch()
+        // Окно могло появиться раньше запуска (опросы без `started` не включаются): подхватываем его теперь.
+        updatePolling()
     }
 
     /// Останавливает всё, что запущено `start()`.
     public func stop() {
         started = false
-        for task in streamTasks + Array(actionTasks.values) { task.cancel() }
+        for task in streamTasks + Array(actionTasks.values) + Array(backgroundTasks.values) { task.cancel() }
         streamTasks = []
         actionTasks = [:]
-        for task in [tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, reloadTask, bootstrapTask, configPush] { task?.cancel() }
+        backgroundTasks = [:]
+        for task in [
+            tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
+        ] { task?.cancel() }
         tickerTask = nil
         permissionWatch = nil
         journalWatch = nil
         installedWatch = nil
         bannerTask = nil
+        lastActionTask = nil
         reloadTask = nil
         bootstrapTask = nil
         configPush = nil
@@ -249,6 +279,7 @@ public final class AppModel {
     func stateChanged() {
         refreshClock()
         updateTicker()
+        dropStaleQuestions()
     }
 
     func refreshClock() {
@@ -272,6 +303,7 @@ public final class AppModel {
         let (shown, ghostList) = await (monitors, ghosts)
         guard !Task.isCancelled else { return }
         canvas = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList)
+        dropStalePreview()
         applyDimming()
     }
 
@@ -316,38 +348,63 @@ public final class AppModel {
 
     // MARK: Окно
 
-    /// Окно появилось на экране: данные перечитываются, опросы включаются.
+    /// Окно появилось на экране: «сейчас» обновляется, данные перечитываются, опросы включаются.
     public func windowAppeared() {
         isWindowVisible = true
+        // «Сейчас» обновляется событиями слоёв и секундным тиком лишь пока идёт ожидание; в тихий день оно могло отстать на часы,
+        // и «Раскладка сохранена сегодня в 15:30» на панели «Профили» после полуночи стала бы неправдой.
+        refreshClock()
         refreshInstalled()
         loginItem.refresh()
         login = loginItem.state
-        Task { [weak self] in
-            await self?.reloadCanvas()
-            await self?.reloadProfiles()
-            await self?.reloadJournal()
-            await self?.recheckPermission()
+        background { model in
+            await model.reloadCanvas()
+            guard !Task.isCancelled else { return }
+            await model.reloadProfiles()
+            guard !Task.isCancelled else { return }
+            await model.reloadJournal()
+            guard !Task.isCancelled else { return }
+            await model.recheckPermission()
         }
         updatePolling()
     }
 
     public func windowDisappeared() {
         isWindowVisible = false
+        // Окно закрыто — вопросы «Начать?» и «Удалить?» остаются без хозяина: при следующем открытии их не должно быть.
+        dropQuestions()
         updatePolling()
     }
 
     func paneChanged() {
+        refreshClock()
+        // Ушли с панели — вопрос, заданный на ней, снимается: вернувшись, владелец не должен найти «Начать» ждущей с прошлого раза.
+        dropQuestions()
         switch selectedPane {
-        case .journal: Task { [weak self] in await self?.reloadJournal() }
-        case .profiles: Task { [weak self] in await self?.reloadProfiles() }
-        case .permissions: Task { [weak self] in await self?.recheckPermission() }
+        case .journal: background { await $0.reloadJournal() }
+        case .profiles: background { await $0.reloadProfiles() }
+        case .permissions: background { await $0.recheckPermission() }
         case .now, .settings: break
         }
         updatePolling()
     }
 
+    /// Запускает фоновую работу, которую `stop()` отменит. Остановленная (не запущенная) модель фоновых задач не заводит.
+    /// Прежние задачи не отменяются: проба права, начатая на панели «Права», должна закончиться, даже если владелец уже ушёл с неё.
+    func background(_ body: @escaping @MainActor (AppModel) async -> Void) {
+        guard started else { return }
+        let id = UUID()
+        backgroundTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            await body(self)
+            self.backgroundTasks.removeValue(forKey: id)
+        }
+    }
+
     /// Опросы живут, только пока владелец смотрит на нужную панель: журнал — раз в 2 с, право — раз в 2 с до 2 минут.
+    /// Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто их не отменил бы).
     func updatePolling() {
+        guard started else { return }
         let wantsJournal = isWindowVisible && selectedPane == .journal
         if wantsJournal, journalWatch == nil {
             journalWatch = Task { [weak self] in
@@ -422,22 +479,41 @@ public final class AppModel {
 
     // MARK: Баннер
 
-    /// Показывает итог действия на 8 секунд.
-    func show(_ message: (text: String, tone: StatusTone)) {
+    /// Показывает итог действия на 8 секунд (`sticky` — пока владелец сам не закроет) и запоминает его для строки в меню.
+    func show(_ message: (text: String, tone: StatusTone), sticky: Bool = false) {
         bannerCounter += 1
-        let banner = Banner(id: bannerCounter, text: message.text, tone: message.tone)
+        let banner = Banner(id: bannerCounter, text: message.text, tone: message.tone, sticky: sticky)
         self.banner = banner
         bannerTask?.cancel()
-        bannerTask = Task { [weak self] in
+        bannerTask = nil
+        if !sticky {
+            bannerTask = Task { [weak self] in
+                guard let sleep = self?.time.sleep else { return }
+                do { try await sleep(.seconds(8)) } catch { return }
+                guard let self, !Task.isCancelled, self.banner?.id == banner.id else { return }
+                self.banner = nil
+            }
+        }
+        remember(message, id: banner.id)
+    }
+
+    /// Запоминает итог как «последнее действие» на 10 минут: действие из меню при закрытом окне иначе не оставило бы следа.
+    /// Строка исчезает сама (таймер на часах модели), чтобы меню перестроилось, а не висело старым.
+    func remember(_ message: (text: String, tone: StatusTone), id: Int) {
+        let action = LastAction(id: id, text: message.text, tone: message.tone, at: time.now())
+        lastAction = action
+        lastActionTask?.cancel()
+        lastActionTask = Task { [weak self] in
             guard let sleep = self?.time.sleep else { return }
-            do { try await sleep(.seconds(8)) } catch { return }
-            guard let self, !Task.isCancelled, self.banner?.id == banner.id else { return }
-            self.banner = nil
+            do { try await sleep(.seconds(LastAction.lifetime)) } catch { return }
+            guard let self, !Task.isCancelled, self.lastAction?.id == action.id else { return }
+            self.lastAction = nil
         }
     }
 
     public func dismissBanner() {
         bannerTask?.cancel()
+        bannerTask = nil
         banner = nil
     }
 
@@ -453,10 +529,13 @@ public struct ChangePreview: Sendable, Equatable {
     /// Сухой прогон окон; `nil` — не делали (нет права или окна не записаны).
     public var windows: WindowRestoreReport?
     public var createdAt: Date
+    /// Какие экраны были подключены, когда считали. Набор сменился — карточка устарела и убирается. Пусто — не сверять.
+    public var screens: Set<SlotID>
 
-    public init(layout: LayoutDiff?, windows: WindowRestoreReport?, createdAt: Date) {
+    public init(layout: LayoutDiff?, windows: WindowRestoreReport?, createdAt: Date, screens: Set<SlotID> = []) {
         self.layout = layout
         self.windows = windows
         self.createdAt = createdAt
+        self.screens = screens
     }
 }

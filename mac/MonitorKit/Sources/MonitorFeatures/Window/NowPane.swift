@@ -22,7 +22,7 @@ struct NowPane: View {
                     hint: model.layoutHint, model: model
                 )
                 ActionGroupCard(
-                    title: "Окна", caption: windowCaption, commands: [.saveWindows, .applyWindows, .undo],
+                    title: "Окна", caption: model.windowState.counts.caption, commands: [.saveWindows, .applyWindows, .undo],
                     hint: model.windowsHint, model: model
                 )
             }
@@ -35,12 +35,6 @@ struct NowPane: View {
         .motion(Motion.appear, value: model.preview)
     }
 
-    /// «Видно 9 из 29 — остальные на других столах, свёрнуты или служебные».
-    private var windowCaption: String? {
-        let counts = model.windowState.counts
-        guard counts.known > 0 else { return nil }
-        return "Видно \(counts.seen) из \(counts.known): остальные на других столах, свёрнуты или служебные"
-    }
 }
 
 // MARK: - Состояние
@@ -290,13 +284,10 @@ private struct PreviewCard: View {
                     }
                     if let windows = preview.windows {
                         section("Окна") {
-                            if windows.planned == 0 {
-                                line("Окна уже на местах — сдвигать нечего", symbol: "checkmark.circle.fill", tone: Palette.green)
-                            } else {
-                                line("Сдвинула бы \(RussianText.windows(windows.planned))", symbol: "macwindow", tone: Palette.blue)
-                            }
-                            ForEach(windows.reasons, id: \.self) { reason in
-                                line(reason.text, symbol: "exclamationmark.circle", tone: Palette.orange)
+                            // Что сказать, решает `PreviewPresenter`: отказ слоя — жёлтым, с причиной; «уже на местах» — только
+                            // когда сдвигать нечего и причин нет.
+                            ForEach(PreviewPresenter.windowLines(windows)) { row in
+                                line(row.text, symbol: row.symbol, tone: row.tone.palette)
                             }
                         }
                     }

@@ -1,20 +1,28 @@
 import Foundation
 
-/// Короткое сообщение под кнопками после действия: что вышло. Исчезает само.
+/// Короткое сообщение под кнопками после действия: что вышло. Исчезает само, кроме итога, который нужно дочитать (`sticky`).
 public struct Banner: Sendable, Equatable, Identifiable {
     public var id: Int
     public var text: String
     public var tone: StatusTone
+    /// Не исчезает само: висит, пока владелец не закроет его крестиком (провал проверки записи — в тексте совет, что делать дальше).
+    public var sticky: Bool
 
-    public init(id: Int, text: String, tone: StatusTone) {
+    public init(id: Int, text: String, tone: StatusTone, sticky: Bool = false) {
         self.id = id
         self.text = text
         self.tone = tone
+        self.sticky = sticky
     }
 
     /// Значок по смыслу.
-    public var symbol: String {
-        switch tone {
+    public var symbol: String { tone.noticeSymbol }
+}
+
+extension StatusTone {
+    /// Значок итога действия по смыслу цвета: сообщение в окне и строка «Последнее действие» в меню.
+    var noticeSymbol: String {
+        switch self {
         case .good: "checkmark.circle.fill"
         case .bad: "xmark.octagon.fill"
         case .attention: "exclamationmark.triangle.fill"
@@ -137,18 +145,39 @@ enum ActionMessages {
     }
 
     /// Итог «Применить окна»: настоящий или сухой прогон.
+    ///
+    /// «Окна уже на местах» говорится только когда причин нет: сдвигать нечего, а часть окон не нашлась — это не «на местах»
+    /// (приложение закрыто, окно на другом столе), и владелец должен узнать, что до этих окон программа не дотянулась.
     static func applyWindows(_ report: WindowRestoreReport) -> (text: String, tone: StatusTone) {
         if let refusal = report.refusal { return (StatusPresenter.capitalized(refusal), .attention) }
+        let missed = report.reasons.filter { $0.count > 0 }
         if report.dryRun {
-            return report.planned == 0
-                ? ("Окна уже на местах — сдвигать нечего", .neutral)
-                : ("Сдвинула бы \(RussianText.windows(report.planned))", .progress)
+            if report.planned > 0 { return ("Сдвинула бы \(RussianText.windows(report.planned))", .progress) }
+            return missed.isEmpty ? ("Окна уже на местах — сдвигать нечего", .neutral) : (nothingToMove(missed), .attention)
         }
-        if report.planned == 0 { return ("Окна уже на местах", .neutral) }
+        if report.planned == 0 {
+            return missed.isEmpty ? ("Окна уже на местах", .neutral) : (nothingToMove(missed), .attention)
+        }
         if report.moved >= report.planned && report.reasons.isEmpty {
             return ("Окна возвращены · \(RussianText.windows(report.moved))", .good)
         }
         return ("Вернула \(RussianText.windows(report.moved)) из \(report.planned)", .attention)
+    }
+
+    /// «Сдвигать нечего, но 3 окна не нашла» — начало фразы, когда двигать нечего, а часть окон не нашлась.
+    static func nothingToMoveHeadline(_ reasons: [PartialReason]) -> String {
+        let total = reasons.filter { $0.count > 0 }.reduce(0) { $0 + $1.count }
+        return "Сдвигать нечего, но \(RussianText.windows(total)) не нашла"
+    }
+
+    /// То же одной строкой с причинами: «…не нашла: приложение не запущено (2), другой стол (1)». Причина одна — без числа,
+    /// оно уже стоит в начале фразы.
+    static func nothingToMove(_ reasons: [PartialReason]) -> String {
+        let reasons = reasons.filter { $0.count > 0 }
+        let list = reasons.count == 1
+            ? reasons[0].kind.phrase
+            : reasons.map { "\($0.kind.phrase) (\($0.count))" }.joined(separator: ", ")
+        return "\(nothingToMoveHeadline(reasons)): \(list)"
     }
 }
 

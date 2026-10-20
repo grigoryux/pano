@@ -27,6 +27,7 @@ extension AppModel {
         package var timeZone = MonitorFixtures.timeZone
         package var activity: Activity?
         package var banner: Banner?
+        package var lastAction: LastAction?
         package var preview: ChangePreview?
         package var pendingDeletion: String?
         package var pendingWriteCheck: WriteCheck?
@@ -90,6 +91,8 @@ extension AppModel {
     }
 
     package func load(_ values: Showcase) {
+        // Панель — первой: смена панели снимает вопросы «Начать?» и «Удалить?», а лист показывает их заданными.
+        selectedPane = values.pane
         timeZone = values.timeZone
         displayState = values.display
         windowState = values.windows
@@ -105,11 +108,25 @@ extension AppModel {
         now = values.now
         activity = values.activity
         banner = values.banner
+        lastAction = values.lastAction
         preview = values.preview
         pendingDeletion = values.pendingDeletion
         pendingWriteCheck = values.pendingWriteCheck
         lastWriteCheck = values.lastWriteCheck
         isWindowVisible = values.windowVisible
-        selectedPane = values.pane
+    }
+}
+
+extension Banner {
+    /// Сообщение, которое покажет «Применить окна» с таким отчётом (для листов: текст берётся из настоящего кода, а не пишется заново).
+    package static func afterApplyingWindows(_ report: WindowRestoreReport, id: Int = 1) -> Banner {
+        let message = ActionMessages.applyWindows(report)
+        return Banner(id: id, text: message.text, tone: message.tone)
+    }
+
+    /// Сообщение после проверки записи раскладки (для листов): провал не исчезает сам.
+    package static func afterWriteCheck(_ result: ActionResult, id: Int = 1) -> Banner {
+        let message = ActionMessages.writeCheck(result)
+        return Banner(id: id, text: message.text, tone: message.tone, sticky: result.kind == .failed)
     }
 }

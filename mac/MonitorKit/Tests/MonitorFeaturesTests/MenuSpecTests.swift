@@ -34,6 +34,7 @@ struct MenuSpecTests {
         let kinds = menu.items.map { item -> String in
             switch item {
             case .status: "status"
+            case .lastAction: "lastAction"
             case .command: "command"
             case .autoRestore: "toggle"
             case .divider: "divider"
@@ -55,12 +56,18 @@ struct MenuSpecTests {
         #expect(enabled(spec(.idle, ActionContext(canUndo: true))) == all.union([Self.undo]))
     }
 
-    @Test("Пока экраны меняются, набор собирается или окна возвращаются, сохранять и применять нельзя")
+    @Test("Пока слой экранов в движении (экраны меняются, набор собирается, раскладка записывается), сохранять и применять нельзя")
     func busy() {
         let still = Set([Self.open, Self.quit])
         for status in [RestoreStatus.settling, .assembling(have: 3, want: 4, since: now), .restoring(done: 2, total: 9)] {
-            #expect(enabled(spec(status, ActionContext(canUndo: true))) == still, "\(status)")
+            #expect(enabled(spec(status, ActionContext(canUndo: true, displayBusy: true))) == still, "\(status)")
         }
+    }
+
+    @Test("Пока слой окон возвращает окна, выключены кнопки окон и «Отменить»; кнопки экранов работают")
+    func windowsBusy() {
+        let menu = spec(.restoring(done: 2, total: 9), ActionContext(canUndo: true, windowsBusy: true))
+        #expect(enabled(menu) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit])
     }
 
     @Test("Нет раскладки: сохранить можно, сравнить и применить нечего; окна — только если окна записаны")
@@ -74,8 +81,9 @@ struct MenuSpecTests {
         for permission in [PermissionState.notGranted, .grantedToEarlierBuild] {
             let status = RestoreStatus.needsPermission(permission == .notGranted ? .notGranted : .grantedToEarlierBuild)
             let menu = spec(status, ActionContext(permission: permission))
-            #expect(enabled(menu) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit, "Выдать доступ к окнам…"])
-            #expect(menu.command(.openWindow(.permissions))?.title == "Выдать доступ к окнам…")
+            #expect(enabled(menu) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit, "Открыть «Права»"])
+            #expect(menu.command(.openWindow(.permissions))?.title == "Открыть «Права»",
+                    "пункт только открывает панель: многоточие обещало бы системный запрос")
         }
         #expect(spec(.idle).command(.openWindow(.permissions)) == nil, "без нужды пункта нет")
     }

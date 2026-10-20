@@ -39,6 +39,11 @@ final class ManualTime: @unchecked Sendable {
     func advance(_ seconds: Int) async {
         await clock.advance(by: .seconds(seconds))
     }
+
+    /// Доли секунды: вопросы «Начать?» и «Удалить?» различают 0,3 с и 0,8 с после появления.
+    func advance(milliseconds: Int) async {
+        await clock.advance(by: .milliseconds(milliseconds))
+    }
 }
 
 /// Ждёт условия. Срок считается ШАГАМИ по 5 мс, а не часами: наборы тестов на главном потоке делят его, и одно долгое

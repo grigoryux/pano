@@ -8,15 +8,18 @@ struct StatusPresenterTests {
     let now = MonitorFixtures.referenceNow
     let zone = MonitorFixtures.timeZone
 
-    func present(_ status: RestoreStatus) -> StatusPresentation {
-        StatusPresenter.present(status, now: now, timeZone: zone)
+    func present(_ status: RestoreStatus, autoRestore: Bool = false) -> StatusPresentation {
+        StatusPresenter.present(status, now: now, timeZone: zone, autoRestore: autoRestore)
     }
 
-    @Test("Ждём экраны: «Ждём экраны 3 из 4 · 7 с» и значок с «3/4»")
+    @Test("Ждём экраны: «Ждём экраны 3 из 4 · 7 с» и значок с «3/4»; обещание — по значению автовосстановления")
     func assembling() {
         let presentation = present(.assembling(have: 3, want: 4, since: now.addingTimeInterval(-7)))
         #expect(presentation.title == "Ждём экраны 3 из 4 · 7 с")
-        #expect(presentation.subtitle == "Раскладку применю, когда подключатся все")
+        #expect(presentation.subtitle == "Когда подключатся все экраны, программа покажет, что изменится",
+                "автовосстановление выключено (по умолчанию): раскладку программа не применит, обещать «применю» нельзя")
+        let enabled = present(.assembling(have: 3, want: 4, since: now.addingTimeInterval(-7)), autoRestore: true)
+        #expect(enabled.subtitle == "Верну раскладку, когда подключатся все экраны")
         #expect(presentation.compact == "Ждём экраны 3 из 4")
         #expect(presentation.tone == .attention)
         #expect(presentation.glyph == MenuBarGlyph(symbol: "display.2", badge: .text("3/4")))
@@ -37,7 +40,8 @@ struct StatusPresenterTests {
         let plain = present(.needsPermission(.notGranted))
         #expect(plain.title == "Нужен доступ к окнам")
         #expect(plain.subtitle == "Выдайте «Универсальный доступ» — без него окна не вернуть")
-        #expect(plain.callToAction == StatusCallToAction(title: "Выдать доступ…", command: .openWindow(.permissions)))
+        #expect(plain.callToAction == StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions)),
+                "кнопка только открывает панель: многоточие («Выдать доступ…») обещало бы системный запрос")
         #expect(plain.glyph.symbol == "lock.display")
         let earlier = present(.needsPermission(.grantedToEarlierBuild))
         #expect(earlier.title == "Доступ выдан прежней сборке")
@@ -122,13 +126,13 @@ struct StatusPresenterTests {
         #expect(unresponsive.title == "Окна не отвечают")
         #expect(unresponsive.callToAction?.command == .openWindow(.journal))
         let display = present(.failed(.displayLayer(reason: "слой не подключён")))
-        #expect(display.title == "Слой экранов не работает")
+        #expect(display.title == "Программа не следит за экранами")
         #expect(display.subtitle == "Слой не подключён")
         let applyFailed = present(.failed(.displayApplyFailed(reason: "macOS вернула свою раскладку")))
         #expect(applyFailed.title == "Раскладку не удалось применить")
         #expect(applyFailed.subtitle == "macOS вернула свою раскладку", "название системы не получает заглавную первую букву")
         let windows = present(.failed(.windowLayer(reason: "нет связи с Accessibility")))
-        #expect(windows.title == "Слой окон не работает")
+        #expect(windows.title == "Программа не следит за окнами")
         #expect(windows.subtitle == "Нет связи с Accessibility")
         for item in [corrupt, unresponsive, display, applyFailed, windows] {
             #expect(item.tone == .bad)

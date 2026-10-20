@@ -80,7 +80,7 @@ struct AppModelTests {
         )
         model.start()
         #expect(await eventually { model.status == .failed(.displayLayer(reason: "слой не подключён")) })
-        #expect(model.presentation.title == "Слой экранов не работает")
+        #expect(model.presentation.title == "Программа не следит за экранами")
         #expect(model.presentation.subtitle == "Слой не подключён")
         #expect(await eventually { model.permission == .unknown }, "проверять нечем — право «не проверено»")
         let enabled = Set(model.menuSpec.commands.filter(\.enabled).map(\.command))
@@ -284,12 +284,12 @@ struct AppModelTests {
         await rig.model.run(.saveLayout)
         let first = rig.model.banner?.id
         #expect(first != nil)
-        await rig.waitForSleepers()
+        await rig.waitForSleepers(2)  // таймер сообщения (8 с) и таймер строки «Последнее действие» в меню (10 мин)
         await rig.time.advance(5)
         await rig.model.run(.saveLayout)
         let second = rig.model.banner?.id
         #expect(second != nil && second != first)
-        await rig.waitForSleepers()
+        await rig.waitForSleepers(2)
         await rig.time.advance(5)
         #expect(rig.model.banner?.id == second, "прошло 10 с от первого, но только 5 от второго — второе на месте")
         await rig.time.advance(4)
@@ -368,6 +368,7 @@ struct AppModelTests {
         #expect(rig.windows.calls.isEmpty)
 
         rig.model.requestDeletion(of: target)
+        await rig.time.advance(milliseconds: 800)  // ответ раньше 0,7 с после вопроса не принимается (см. QuestionTests)
         await rig.model.confirmDeletion()
         #expect(rig.displays.calls.contains(.deleteProfile(target)))
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
@@ -395,6 +396,7 @@ struct AppModelTests {
         rig.displays.deleteResult = .failed("файл занят")
         let target = rig.model.profiles[0].id
         rig.model.requestDeletion(of: target)
+        await rig.time.advance(milliseconds: 800)
         await rig.model.confirmDeletion()
         #expect(rig.windows.calls.isEmpty, "окна стираются только вслед за раскладкой")
         #expect(rig.model.profiles.count == 3)
@@ -416,6 +418,7 @@ struct AppModelTests {
         #expect(rig.displays.calls.allSatisfy { if case .checkWrite = $0 { false } else { true } })
 
         rig.model.requestWriteCheck(.nudgeRightmost)
+        await rig.time.advance(milliseconds: 800)  // ответ раньше 0,7 с после вопроса не принимается (см. QuestionTests)
         await rig.model.confirmWriteCheck()
         #expect(rig.displays.calls.contains(.checkWrite(.nudgeRightmost)))
         #expect(rig.model.pendingWriteCheck == nil && rig.model.activity == nil)
@@ -430,8 +433,10 @@ struct AppModelTests {
         await rig.start()
         rig.displays.checkResult = .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
         rig.model.requestWriteCheck(.swapNeighbors)
+        await rig.time.advance(milliseconds: 800)
         await rig.model.confirmWriteCheck()
         #expect(rig.model.banner?.tone == .bad)
+        #expect(rig.model.banner?.sticky == true, "провал проверки записи не исчезает сам: в тексте совет, что делать")
         #expect(rig.model.banner?.text == "Проверка записи: macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
         #expect(ActionMessages.writeCheckDetail(rig.model.lastWriteCheck?.result ?? .done()).hasPrefix("MacOS") == false, "название системы с заглавной не пишем")
         #expect(rig.model.lastWriteCheck?.result.kind == .failed)
@@ -445,6 +450,7 @@ struct AppModelTests {
         let gate = Gate()
         rig.displays.checkGate = gate
         rig.model.requestWriteCheck(.swapNeighbors)
+        await rig.time.advance(milliseconds: 800)
         rig.model.confirmWriteCheckTapped()
         #expect(await eventually { rig.model.activity == .checkingWrite })
         rig.model.requestWriteCheck(.nudgeRightmost)

@@ -29,8 +29,12 @@ struct StatusDerivationTests {
         #expect(derive(display: .settling(since: now), autoRestore: false) == .settling, "идущая работа важнее")
         #expect(derive(display: .degraded(reason: "x"), autoRestore: false) == .failed(.displayApplyFailed(reason: "x")))
         #expect(derive(display: .idle, autoRestore: false) == .paused, "разницы нет — по-прежнему «выключено»")
-        #expect(derive(display: .differs(changes: 2), autoRestore: true) == .idle,
-                "автовосстановление включили, а «стоят не так» ещё не обновилось: слой вот-вот применит, показывать нечего")
+        // Слой выдаёт «стоят не так» только в режиме тени, то есть это его собственная истина. Флаг модели её не прячет: включили
+        // переключатель, а слой ещё не принял значение (или не принял вовсе) — окно честно говорит, что экраны стоят не так.
+        #expect(derive(display: .differs(changes: 2), autoRestore: true) == .layoutDiffers(changes: 2),
+                "флаг модели не прячет «стоят не так»: слой ещё в режиме тени")
+        #expect(derive(permission: .notGranted, display: .differs(changes: 1), autoRestore: true) == .layoutDiffers(changes: 1))
+        #expect(derive(display: .settling(since: now), autoRestore: true) == .settling, "работа по-прежнему выше «стоят не так»")
         #expect(!RestoreStatus.layoutDiffers(changes: 2).isBusy, "применить можно: кнопки не гасятся")
     }
 

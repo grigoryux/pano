@@ -11,8 +11,10 @@ import SwiftUI
 //
 // По умолчанию пишет в `<репозиторий>/.context/design/`. Каждый лист — в светлой и тёмной теме.
 //   window-*          окно целиком в характерных состояниях (Сейчас: всё на месте, ждём экраны, нет раскладки, нужен доступ,
-//                     «что изменится», слой не подключён; полоса «Перезапустить»)
+//                     «что изменится» (в том числе отказ окон и «сдвигать нечего, но не нашла»), слой не подключён;
+//                     провал проверки записи с крестиком; полоса «Перезапустить»)
 //   statuses-*        каждое состояние: значок в строке меню, строка состояния, макет системного меню
+//   menu-last-action  меню со строкой «Последнее действие» и с кнопками, выключенными по занятости слоёв
 //   menubar-glyphs    значки строки меню крупно
 //   permissions       четыре состояния чек-листа прав
 //   canvas-*          четыре состояния холста мониторов
@@ -33,7 +35,7 @@ let outDir = URL(fileURLWithPath: argument("--out") ?? root.appending(path: ".co
 let only = argument("--only")
 try? FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 
-let sheets: [Sheet] = windowSheets() + statusSheets() + paneSheets()
+let sheets: [Sheet] = windowSheets() + statusSheets() + menuSheets() + paneSheets()
 
 var written = 0
 var failed = 0

@@ -29,6 +29,9 @@ private func windowSheet(name: String, title: String, subtitle: String, pane: Pa
     )
 }
 
+/// Три окна не нашлись: приложение закрыто (два) и окно на другом столе (одно).
+private let missedReasons = [PartialReason(.appNotRunning, 2), PartialReason(.otherSpace, 1)]
+
 @MainActor
 func windowSheets() -> [Sheet] {
     [
@@ -74,6 +77,33 @@ func windowSheets() -> [Sheet] {
             )
             values.banner = Banner(id: 1, text: "Раскладка сохранена · 4 экрана", tone: .good)
             values.windows = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true)
+        },
+
+        windowSheet(name: "window-now-preview-refusal", title: "Окно · «Сейчас» · «Что изменится» · окна отказались считать", subtitle: "Экраны ещё не подтверждены: в разделе «Окна» причина жёлтым, а не «Окна уже на местах»") { values in
+            values.preview = ChangePreview(
+                layout: MonitorFixtures.swappedDiff,
+                windows: WindowRestoreReport(
+                    dryRun: true, planned: 0, moved: 0, refusal: "экраны ещё не подтверждены — подождите несколько секунд"),
+                createdAt: MonitorFixtures.referenceNow
+            )
+        },
+
+        windowSheet(name: "window-now-preview-missed", title: "Окно · «Сейчас» · «Что изменится» · сдвигать нечего, но окна не нашлись", subtitle: "Три окна не нашлись (приложение закрыто, другой стол): вместо «Окна уже на местах» — заголовок «Сдвигать нечего, но 3 окна не нашла» и причины ниже") { values in
+            values.preview = ChangePreview(
+                layout: LayoutDiff(changes: []),
+                windows: WindowRestoreReport(dryRun: true, planned: 0, moved: 0, reasons: missedReasons),
+                createdAt: MonitorFixtures.referenceNow
+            )
+        },
+
+        windowSheet(name: "window-profiles-banner-missed", title: "Окно · «Применить окна» · сдвигать нечего, но окна не нашлись", subtitle: "То же сообщение под окном, когда владелец нажал «Применить окна»: причины вместо «Окна уже на местах» (панель «Профили» — чтобы сообщение ничего не закрывало)", pane: .profiles) { values in
+            values.banner = .afterApplyingWindows(WindowRestoreReport(dryRun: false, planned: 0, moved: 0, reasons: missedReasons))
+        },
+
+        windowSheet(name: "window-now-writecheck-failed", title: "Окно · проверка записи провалилась: итог не обрезан и висит с крестиком", subtitle: "Текст ~200 знаков с советом, до 6 строк; не исчезает за 8 секунд, пока владелец сам не закроет") { values in
+            values.banner = .afterWriteCheck(.failed(
+                "экраны не удалось вернуть на место (система отказала на записи (смена режима, код 1000)). "
+                    + "Расставьте их в «Системных настройках → Мониторы» или выйдите из системы: запись была только на сеанс"))
         },
 
         windowSheet(name: "window-now-notconnected", title: "Окно · «Сейчас» · слой не подключён", subtitle: "Так выглядит программа, пока слои экранов и окон не подключены адаптерами") { values in

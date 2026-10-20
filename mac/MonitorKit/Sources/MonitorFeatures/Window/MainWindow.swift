@@ -39,7 +39,7 @@ public struct MainWindow: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .overlay(alignment: .bottom) {
                 if let banner = model.banner {
-                    BannerToast(banner: banner)
+                    BannerToast(banner: banner, onDismiss: { model.dismissBanner() })
                         .padding(.bottom, 18)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
