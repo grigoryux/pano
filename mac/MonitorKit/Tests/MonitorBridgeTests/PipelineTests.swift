@@ -82,6 +82,14 @@ final class Pipeline: @unchecked Sendable {
     var display: DisplayLayerState? { displayStates.withLock { $0.last } }
     var windows: WindowLayerState? { windowStates.withLock { $0.last } }
 
+    /// Всё, что слои показали окну за время стенда (описания значений состояний): для проверки приватности.
+    var shownStates: [String] {
+        displayStates.withLock { $0.map { String(describing: $0) } } + windowStates.withLock { $0.map { String(describing: $0) } }
+    }
+
+    /// Событие рабочего стола (сон, смена стола, запуск приложения) для слоя окон.
+    func send(_ trigger: WindowTrigger) { triggers.yield(trigger) }
+
     func settle() async {
         for _ in 0..<40 { await Task.yield() }
         try? await Task.sleep(for: .milliseconds(2))
