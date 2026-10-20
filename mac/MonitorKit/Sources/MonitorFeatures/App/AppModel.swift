@@ -100,7 +100,7 @@ public final class AppModel {
     @ObservationIgnored var streamTasks: [Task<Void, Never>] = []
     @ObservationIgnored var tickerTask: Task<Void, Never>?
     @ObservationIgnored var permissionWatch: Task<Void, Never>?
-    @ObservationIgnored var journalWatch: Task<Void, Never>?
+    @ObservationIgnored var windowWatch: Task<Void, Never>?
     @ObservationIgnored var installedWatch: Task<Void, Never>?
     @ObservationIgnored var bannerTask: Task<Void, Never>?
     @ObservationIgnored var lastActionTask: Task<Void, Never>?
@@ -248,11 +248,11 @@ public final class AppModel {
         actionTasks = [:]
         backgroundTasks = [:]
         for task in [
-            tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
+            tickerTask, permissionWatch, windowWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
         ] { task?.cancel() }
         tickerTask = nil
         permissionWatch = nil
-        journalWatch = nil
+        windowWatch = nil
         installedWatch = nil
         bannerTask = nil
         lastActionTask = nil
@@ -313,7 +313,9 @@ public final class AppModel {
         async let apps = windows.screenApps()
         let (shown, ghostList, appList) = await (monitors, ghosts, apps)
         guard !Task.isCancelled else { return }
-        canvas = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, apps: appList)
+        // Не менять значение, когда оно то же: опрос раз в 4 с иначе перерисовывал бы страницу впустую.
+        let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, apps: appList)
+        if fresh != canvas { canvas = fresh }
         dropStalePreview()
         applyDimming()
     }
@@ -412,24 +414,30 @@ public final class AppModel {
         }
     }
 
-    /// Опросы живут, только пока открыто окно: журнал — раз в 2 с, право (на панели «Права») — раз в 2 с до 2 минут.
-    /// Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто их не отменил бы).
+    /// Опросы живут, только пока открыто окно: журнал — раз в 2 с, стол (экраны, окна-значки, приложения по экранам) — раз в 4 с,
+    /// право (на панели «Права») — раз в 2 с до 2 минут. Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто
+    /// их не отменил бы).
     func updatePolling() {
         guard started else { return }
         // Журнал виден и на главной странице (карточка «События»), поэтому читается, пока открыто окно, а не только на панели «Журнал».
-        let wantsJournal = isWindowVisible
-        if wantsJournal, journalWatch == nil {
-            journalWatch = Task { [weak self] in
+        // Стол читается тем же опросом (один спящий, а не два): владелец переключает рабочие столы и двигает окна, а слои сообщают об
+        // этом не событием, а при следующем своём опросе, и карточки экранов без перечитывания показывали бы вчерашнее.
+        let wantsWatch = isWindowVisible
+        if wantsWatch, windowWatch == nil {
+            windowWatch = Task { [weak self] in
+                var ticks = 0
                 while !Task.isCancelled {
                     guard let sleep = self?.time.sleep else { return }
                     do { try await sleep(.seconds(2)) } catch { return }
                     guard let self, !Task.isCancelled else { return }
                     await self.reloadJournal()
+                    ticks += 1
+                    if ticks % 2 == 0, !Task.isCancelled { await self.reloadCanvas() }
                 }
             }
-        } else if !wantsJournal {
-            journalWatch?.cancel()
-            journalWatch = nil
+        } else if !wantsWatch {
+            windowWatch?.cancel()
+            windowWatch = nil
         }
         if isWindowVisible, selectedPane == .permissions, permission != .granted, permissionWatch == nil {
             startPermissionWatch()

@@ -629,4 +629,32 @@ struct AppModelTests {
         #expect(rig.journal.readCount == left, "окно закрыли — опрос остановился")
         rig.model.stop()
     }
+
+    @Test("Стол перечитывается раз в 4 секунды, пока окно открыто: приложения по экранам обновляются без нажатия; окно закрыто — не перечитывается")
+    func canvasPollingWhileWindowIsOpen() async {
+        let rig = ModelRig()
+        await rig.start()
+        rig.model.windowAppeared()
+        #expect(await eventually { rig.model.backgroundTasks.isEmpty }, "первичное перечитывание при появлении окна закончилось")
+        await rig.waitForSleepers()
+        let original = rig.model.canvas.apps
+
+        let changed = [ScreenApps(slot: MonitorFixtures.middle, here: [AppOnScreen(bundleID: "com.apple.Notes", windows: 5)])]
+        #expect(changed != original)
+        rig.windows.appsList = changed
+        await rig.time.advance(2)
+        await rig.waitForSleepers()
+        #expect(rig.model.canvas.apps == original, "через 2 с читался только журнал: стол ещё прежний")
+        await rig.time.advance(2)
+        #expect(await eventually { rig.model.canvas.apps == changed }, "через 4 с стол перечитан: новые приложения на карточке экрана")
+        await rig.waitForSleepers()
+        #expect(rig.time.clock.sleeperCount == 1, "опрос один: и журнал, и стол")
+
+        rig.model.windowDisappeared()
+        try? await Task.sleep(for: .milliseconds(150))
+        rig.windows.appsList = original
+        await rig.time.advance(10)
+        #expect(rig.model.canvas.apps == changed, "окно закрыто — стол не перечитывается")
+        rig.model.stop()
+    }
 }
