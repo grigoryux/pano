@@ -61,6 +61,55 @@ extension SelfChecks {
         }
     }
 
+    /// `--record-for <секунд>`: короткий прогон ВСЕГО пути записи на настоящих экранах без окна и значка: колбэки системы,
+    /// сон и пробуждение, координатор в режиме тени, журнал во ВРЕМЕННОЙ папке. Экраны не меняются: применитель здесь
+    /// отказывающий (любая запись — остановка программы). Печатает, что попало в журнал.
+    public static func recordDisplays(seconds: Double) -> Int32 {
+        DisplaysRunLoopBridge.runBlocking { await recordReport(seconds: seconds) }
+    }
+
+    /// Применитель, который запрещает любую запись конфигурации экранов (для проверок).
+    private struct DenyingConfigAPI: DisplayConfigAPI {
+        func begin() -> (any DisplayConfigTransaction)? {
+            fatalError("запись конфигурации экранов запрещена в проверке записи")
+        }
+    }
+
+    static func recordReport(seconds: Double) async -> Int32 {
+        let root = FileManager.default.temporaryDirectory.appending(path: "monitor-record-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let paths = MonitorPaths.temporary(root: root)
+        let log = JSONLEventLog(url: paths.eventsFile)
+        let probe = LiveDisplayProbe()
+        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock())
+        let coordinator = DisplayCoordinator(
+            probe: probe, modes: CGModeCatalog(), applier: DisplayLayoutApplier(api: DenyingConfigAPI()),
+            store: LayoutStore(url: paths.layoutsFile, sink: log), sink: log, clock: ContinuousClock())
+        let source = await MainActor.run {
+            DisplayEventSource(receivers: [recorder, coordinator], onStart: {
+                await recorder.start()
+                await coordinator.start()
+            })
+        }
+        await MainActor.run { source.start() }
+        print("запись на \(Int(seconds)) с (экраны не меняются; если за это время переткнуть кабель, события попадут в журнал)")
+        try? await Task.sleep(for: .seconds(seconds))
+        await MainActor.run { source.stop() }
+        await recorder.stop()
+        await coordinator.stop()
+
+        let text = (try? String(contentsOf: paths.eventsFile, encoding: .utf8)) ?? ""
+        let lines = text.split(separator: "\n")
+        print("в журнале строк: \(lines.count)")
+        for line in lines.prefix(14) { print("  " + String(line.prefix(220))) }
+        let kinds = Set(lines.compactMap { line -> String? in
+            guard let data = line.data(using: .utf8), let event = try? JSONLEventLog.decoder().decode(LogEvent.self, from: data) else { return nil }
+            return event.kind
+        })
+        print("виды событий: \(kinds.sorted().joined(separator: ", "))")
+        return (kinds.contains("display.set") && log.failures == 0) ? 0 : 1
+    }
+
     /// `--smoke-displays`: ТОЛЬКО ЧТЕНИЕ — какие экраны видит программа, их ключи, предложенные места и отпечаток набора.
     /// Код 0 — хотя бы один экран прочитан; 75 — экранов не видно (нет сессии пользователя).
     public static func displays() -> Int32 {
