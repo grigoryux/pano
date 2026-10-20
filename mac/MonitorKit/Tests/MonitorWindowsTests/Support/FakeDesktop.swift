@@ -53,6 +53,8 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         var cancelledMoves = 0
         /// Как настоящий перемещатель: застигнутое отменой перемещение ничего не пишет.
         var stopsWhenCancelled = false
+        /// Вызывается в начале каждого перемещения (до шлагбаума): тест может заглянуть в координатор, пока проход идёт.
+        var onMove: (@Sendable (MoveRequest) async -> Void)?
         var scanCount = 0
         var snapshotCount = 0
         var trusted = true
@@ -152,6 +154,10 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         state.withLock { $0.stopsWhenCancelled = stops }
     }
 
+    func setOnMove(_ hook: (@Sendable (MoveRequest) async -> Void)?) {
+        state.withLock { $0.onMove = hook }
+    }
+
     /// Ждёт, пока не закончатся `count` перемещений (в том числе брошенные по потолку времени и дожившие до конца).
     func waitForFinishedMoves(_ count: Int) async {
         for _ in 0..<100_000 {
@@ -191,7 +197,11 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     // MARK: WindowMover
 
     func move(_ request: MoveRequest) async -> MoveResult {
-        state.withLock { $0.moveCalls.append(request) }
+        let hook = state.withLock { state -> (@Sendable (MoveRequest) async -> Void)? in
+            state.moveCalls.append(request)
+            return state.onMove
+        }
+        await hook?(request)
         await moveLatch.pass()
         let cancelled = Task.isCancelled
         return state.withLock { state in

@@ -307,8 +307,14 @@ struct CoordinatorCaptureTests {
         _ = await h.coordinator.saveNow(pinned: true)
         _ = await h.coordinator.restoreNow(dryRun: true)
         _ = await h.coordinator.undoLastRestore()
+        let ghosts = await h.coordinator.ghosts()
+        if let first = ghosts.first, let id = UUID(uuidString: first.id) {
+            _ = await h.coordinator.movePlacement(recordID: id, slot: Fixture.left, frac: CGRect(x: 0.1, y: 0.1, width: 0.4, height: 0.4))
+        }
         await ticks(h, 20)
+        _ = await h.coordinator.deleteProfile(fingerprint: "set-A")
         #expect(!h.events.events.isEmpty)
+        #expect(h.events(of: "window.placement_moved").count == 1 && h.events(of: "window.profile_deleted").count == 1)
         let encoder = JSONLEventLog.encoder()
         let text = h.events.events.map { String(decoding: (try? encoder.encode($0)) ?? Data(), as: UTF8.self) }.joined(separator: "\n")
         #expect(!text.contains("СЕКРЕТ"), "заголовок окна попал в журнал")
