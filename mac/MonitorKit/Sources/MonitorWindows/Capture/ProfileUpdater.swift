@@ -1,0 +1,246 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ProfileUpdater — как «последнее хорошее» меняется со временем: ДЕЛЬТАМИ, а не снимками.
+//
+//   • Первый доверенный снимок (профиль пуст) записывает все окна.
+//   • Дальше место записи меняется только у окна, которое мы САМИ видели сдвинувшимся между двумя опросами при
+//     открытых условиях снимка. Окно, которое просто стоит не там (его сгребла система, пока снимки были закрыты),
+//     запись не портит.
+//   • Окно, которого нет в опросе (другой стол, свёрнуто, приложение закрыто), из профиля НЕ удаляется: пропавшее
+//     окно ≠ закрытое окно. Давно не виденные записи вытесняются по сроку (`retention`), а не по одному опросу.
+//   • Новое окно (появилось между опросами и не похоже ни на одну запись) записывается там, где появилось.
+//
+// Связь «живое окно ↔ запись» держится в памяти по `WindowHandle` и восстанавливается сопоставлением (тот же
+// `WindowMatcher`, что и при возвращении). Когда условия снимка закрываются, `invalidateBaseline()` сбрасывает
+// память о прежних местах: следующий опрос лишь запоминает их, не записывая.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+struct ProfileUpdater: Sendable, Equatable {
+    struct Policy: Sendable, Equatable {
+        /// Запись, которую не видели дольше срока и которая не привязана к живому окну, вытесняется.
+        var retention: TimeInterval = 60 * 24 * 3600
+        var maximumRecords = 400
+        /// После стольких смен заголовка у одного окна заголовок считается «летучим».
+        var volatileAfterTitleChanges = 2
+        /// Как часто обновлять «видели в последний раз» у стоящих на месте окон.
+        var lastSeenRefresh: TimeInterval = 24 * 3600
+        var tolerance: FrameTolerance = .standard
+    }
+
+    struct Summary: Sendable, Equatable {
+        var windowsSeen = 0
+        var added = 0
+        var moved = 0
+        /// Живые окна, привязанные к уже имеющимся записям (место не менялось).
+        var bound = 0
+        var pruned = 0
+    }
+
+    struct Observation: Sendable, Equatable {
+        var frame: CGRect
+        var slot: SlotID?
+    }
+
+    var policy: Policy
+    private var bindings: [WindowHandle: UUID] = [:]
+    private var baseline: [WindowHandle: Observation] = [:]
+    private var baselineValid = false
+    private var titleChanges: [WindowHandle: Int] = [:]
+
+    init(policy: Policy = Policy()) {
+        self.policy = policy
+    }
+
+    /// Условия снимка закрывались, экраны менялись или мы сами двигали окна: прежние места недействительны.
+    mutating func invalidateBaseline() {
+        baseline = [:]
+        baselineValid = false
+    }
+
+    var hasBaseline: Bool { baselineValid }
+
+    // MARK: Дельты
+
+    mutating func update(
+        records current: [WindowRecord],
+        scan: [LiveWindow],
+        areas: [SlotID: DisplayArea],
+        at date: Date
+    ) -> (records: [WindowRecord], summary: Summary) {
+        var summary = Summary()
+        let slotBounds = areas.mapValues(\.bounds)
+        let tracked = scan.filter(\.isTracked)
+        summary.windowsSeen = tracked.count
+
+        var observations: [WindowHandle: Observation] = [:]
+        for window in tracked {
+            observations[window.handle] = Observation(
+                frame: window.frame,
+                slot: SlotLookup.slot(containingCenterOf: window.frame, in: slotBounds)
+            )
+        }
+
+        var records = current
+        var indexByID: [UUID: Int] = [:]
+        for (index, record) in records.enumerated() { indexByID[record.id] = index }
+        let liveHandles = Set(observations.keys)
+        bindings = bindings.filter { liveHandles.contains($0.key) && indexByID[$0.value] != nil }
+        titleChanges = titleChanges.filter { liveHandles.contains($0.key) }
+        let hadBaseline = baselineValid
+
+        // Первый доверенный снимок: профиль пуст — записываем всё, что видим.
+        if records.isEmpty {
+            for window in tracked {
+                guard let slot = observations[window.handle]?.slot, let bounds = slotBounds[slot] else { continue }
+                let record = Self.makeRecord(window, slot: slot, bounds: bounds, volatile: false, date: date)
+                records.append(record)
+                bindings[window.handle] = record.id
+                summary.added += 1
+            }
+            baseline = observations
+            baselineValid = true
+            return (records, summary)
+        }
+
+        // 1) Окна, уже привязанные к записям: обновляем опознавательные признаки, место — только если окно двигалось.
+        var unbound: [LiveWindow] = []
+        for window in tracked {
+            guard let id = bindings[window.handle], let index = indexByID[id] else {
+                unbound.append(window)
+                continue
+            }
+            refreshMetadata(&records[index], from: window, date: date)
+            guard hadBaseline,
+                  let before = baseline[window.handle],
+                  let now = observations[window.handle],
+                  Self.didMove(before, now, policy.tolerance),
+                  !window.isFullScreen, !window.isMinimized,
+                  let slot = now.slot, let bounds = slotBounds[slot]
+            else { continue }
+            records[index].placement = Placement(frame: window.frame, slot: slot, displayBounds: bounds)
+            records[index].lastSeen = date
+            summary.moved += 1
+        }
+
+        // 2) Остальные окна: сопоставляем со свободными записями. Привязка места не меняет — окно, стоящее не там,
+        //    остаётся кандидатом на возвращение, а не новым «хорошим» местом.
+        var leftover: [LiveWindow] = unbound
+        let taken = Set(bindings.values)
+        let freeIndexes = records.indices.filter { !taken.contains(records[$0].id) }
+        if !unbound.isEmpty, !freeIndexes.isEmpty {
+            let freeRecords = freeIndexes.map { records[$0] }
+            let result = WindowMatcher(areas: areas).match(records: freeRecords, live: unbound)
+            for pair in result.pairs {
+                let window = unbound[pair.live]
+                let index = freeIndexes[pair.record]
+                bindings[window.handle] = records[index].id
+                refreshMetadata(&records[index], from: window, date: date)
+                summary.bound += 1
+            }
+            leftover = result.unmatchedLive.map { unbound[$0] }
+        }
+
+        // 3) Новые окна: записываем, только если видели, как они появились или сдвинулись (при действующей памяти
+        //    о прежних местах). Окна, найденные при первом опросе после сброса, ничего не записывают: они могли
+        //    быть сгребены системой.
+        for window in leftover {
+            guard hadBaseline,
+                  let now = observations[window.handle],
+                  let slot = now.slot, let bounds = slotBounds[slot]
+            else { continue }
+            let before = baseline[window.handle]
+            let appeared = before == nil
+            let moved = before.map { Self.didMove($0, now, policy.tolerance) } ?? false
+            guard appeared || moved else { continue }
+            let record = Self.makeRecord(
+                window, slot: slot, bounds: bounds,
+                volatile: (titleChanges[window.handle] ?? 0) >= policy.volatileAfterTitleChanges,
+                date: date
+            )
+            records.append(record)
+            bindings[window.handle] = record.id
+            summary.added += 1
+        }
+
+        // 4) Вытеснение давно не виденных записей без живого окна.
+        for index in records.indices where records[index].lastSeen.timeIntervalSince1970 <= 0 {
+            records[index].lastSeen = date  // дата неизвестна (старый файл): отсчёт идёт с этого опроса
+        }
+        let attached = Set(bindings.values)
+        let horizon = date.addingTimeInterval(-policy.retention)
+        let before = records.count
+        records.removeAll { !attached.contains($0.id) && $0.lastSeen < horizon }
+        if records.count > policy.maximumRecords {
+            let excess = records.count - policy.maximumRecords
+            let victims = records.filter { !attached.contains($0.id) }
+                .sorted { $0.lastSeen < $1.lastSeen }
+                .prefix(excess)
+                .map(\.id)
+            let doomed = Set(victims)
+            records.removeAll { doomed.contains($0.id) }
+        }
+        summary.pruned = before - records.count
+
+        baseline = observations
+        baselineValid = true
+        return (records, summary)
+    }
+
+    // MARK: Полный снимок (закрепление)
+
+    /// Записи обо всех обычных окнах, которые видны сейчас. Отметку «заголовок летучий» берёт у привязанных записей.
+    func snapshot(
+        scan: [LiveWindow],
+        areas: [SlotID: DisplayArea],
+        knownRecords: [WindowRecord],
+        at date: Date
+    ) -> [WindowRecord] {
+        let slotBounds = areas.mapValues(\.bounds)
+        let known = Dictionary(knownRecords.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var result: [WindowRecord] = []
+        for window in scan where window.isTracked {
+            guard let slot = SlotLookup.slot(containingCenterOf: window.frame, in: slotBounds), let bounds = slotBounds[slot] else { continue }
+            let volatile = (bindings[window.handle].flatMap { known[$0]?.titleVolatile } ?? false)
+                || (titleChanges[window.handle] ?? 0) >= policy.volatileAfterTitleChanges
+            result.append(Self.makeRecord(window, slot: slot, bounds: bounds, volatile: volatile, date: date))
+        }
+        return result
+    }
+
+    // MARK: Вспомогательное
+
+    private mutating func refreshMetadata(_ record: inout WindowRecord, from window: LiveWindow, date: Date) {
+        if window.title != record.title {
+            let count = (titleChanges[window.handle] ?? 0) + 1
+            titleChanges[window.handle] = count
+            if count >= policy.volatileAfterTitleChanges { record.titleVolatile = true }
+            record.title = window.title
+        }
+        record.docURL = window.docURL
+        record.ordinal = window.ordinal
+        record.isMinimized = window.isMinimized
+        record.isFullScreen = window.isFullScreen
+        if date.timeIntervalSince(record.lastSeen) >= policy.lastSeenRefresh { record.lastSeen = date }
+    }
+
+    private static func didMove(_ before: Observation, _ now: Observation, _ tolerance: FrameTolerance) -> Bool {
+        before.slot != now.slot || !tolerance.isWithin(now.frame, of: before.frame)
+    }
+
+    private static func makeRecord(_ window: LiveWindow, slot: SlotID, bounds: CGRect, volatile: Bool, date: Date) -> WindowRecord {
+        WindowRecord(
+            bundleID: window.bundleID,
+            title: window.title,
+            titleVolatile: volatile,
+            docURL: window.docURL,
+            ordinal: window.ordinal,
+            isMinimized: window.isMinimized,
+            isFullScreen: window.isFullScreen,
+            placement: Placement(frame: window.frame, slot: slot, displayBounds: bounds),
+            lastSeen: date
+        )
+    }
+}
