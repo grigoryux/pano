@@ -4,10 +4,61 @@ import MonitorDisplays
 
 // Самопроверки слоя экранов. Живут отдельным файлом, чтобы работа над экранами и над окнами не пересекалась.
 extension SelfChecks {
-    /// `--dry-run-plan`: что программа сделала бы с сохранённой раскладкой; любая запись запрещена. Этап M3.
+    /// `--dry-run-plan`: что программа сделала бы с сохранённой раскладкой. ТОЛЬКО ЧТЕНИЕ: этот файл не умеет менять
+    /// экраны (запись конфигурации разрешена только в MonitorMac/Displays/, за этим следит scripts/lint.sh), печатает
+    /// «применено: 0». Код 0 — план построен; 75 — нет сессии пользователя, профиля или подходящего набора.
     public static func dryRunPlan() -> Int32 {
-        print("--dry-run-plan: ещё не реализовано (этап M3)")
-        return skipped
+        DisplaysRunLoopBridge.runBlocking { await dryRunReport() }
+    }
+
+    static func dryRunReport() async -> Int32 {
+        print("сухой прогон: запись запрещена, экраны не меняются")
+        let snapshot = await LiveDisplayProbe().snapshot()
+        guard !snapshot.displays.isEmpty else {
+            print("экранов не видно: нет сессии пользователя?")
+            return skipped
+        }
+        let paths = MonitorPaths.live()
+        guard let document = LayoutStore.peek(url: paths.layoutsFile), !document.profiles.isEmpty else {
+            print("нет сохранённого профиля: плана нет")
+            return skipped
+        }
+        switch ProfileMatcher.match(snapshot: snapshot, document: document) {
+        case .unknown:
+            print("ни один профиль не подходит к этому набору экранов")
+            return skipped
+        case .partial(let partial):
+            print("профиль «\(partial.profile.name)» подходит не полностью: нет \(partial.missing.map(\.name).joined(separator: ", ")); ждали бы остальные экраны")
+            print("применено: 0")
+            return 0
+        case .complete(let profile):
+            let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
+            print("профиль «\(profile.name)»: \(diff.isEmpty ? "разницы нет — применять нечего" : "разница есть")")
+            var modes: [UInt32: [ModeSpec]] = [:]
+            let catalog = CGModeCatalog()
+            for binding in ProfileMatcher.bind(snapshot: snapshot, profile: profile) {
+                guard let display = binding.display, !binding.layout.mode.isClose(to: display.mode) else { continue }
+                modes[display.runtimeID] = await catalog.modes(for: display.runtimeID)
+            }
+            switch ApplyPlanner.plan(
+                snapshot: snapshot, profile: profile, assignments: document.assignments,
+                overrides: document.overrides, availableModes: modes
+            ) {
+            case .failure(let failure):
+                print("план не построен: \(failure)")
+            case .success(let plan):
+                for step in plan.originSteps where step.from != step.to {
+                    print("  сдвинуть \(step.slot?.rawValue ?? "#\(step.runtimeID)"): (\(Int(step.from.x)), \(Int(step.from.y))) → (\(Int(step.to.x)), \(Int(step.to.y)))")
+                }
+                for step in plan.modeSteps {
+                    print("  режим \(step.slot.rawValue): \(step.from.width)x\(step.from.height) → \(step.to.width)x\(step.to.height)\(step.substituted ? " (замена)" : "")")
+                }
+                if !plan.parkedExtras.isEmpty { print("  переставить лишние экраны: \(plan.parkedExtras.count)") }
+                print("запись: \(plan.option == .permanently ? "постоянная" : "только на сеанс"); автоприменение: \(document.autoApply ? "включено" : "выключено (режим тени)")")
+            }
+            print("применено: 0")
+            return 0
+        }
     }
 
     /// `--smoke-displays`: ТОЛЬКО ЧТЕНИЕ — какие экраны видит программа, их ключи, предложенные места и отпечаток набора.

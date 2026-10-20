@@ -50,8 +50,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             "build": .string(info?["CFBundleVersion"] as? String ?? "?"),
             "macos": .string(ProcessInfo.processInfo.operatingSystemVersionString),
         ]))
-        let core = DisplayRecorderCore(probe: LiveDisplayProbe(), sink: log, clock: ContinuousClock())
-        let source = DisplayEventSource(core: core)
+        let probe = LiveDisplayProbe()
+        let recorder = DisplayRecorderCore(probe: probe, sink: log, clock: ContinuousClock())
+        // Координатор по умолчанию в режиме тени: оценивает набор и пишет в журнал, что сделал бы; применяет только если
+        // владелец включил автоприменение (или нажал «Применить сейчас»).
+        let coordinator = DisplayCoordinator(
+            probe: probe, modes: CGModeCatalog(), applier: DisplayLayoutApplier(api: CGDisplayConfigAPI()),
+            store: LayoutStore(url: paths.layoutsFile, sink: log), sink: log, clock: ContinuousClock())
+        let source = DisplayEventSource(
+            receivers: [recorder, coordinator],
+            onStart: {
+                await recorder.start()
+                await coordinator.start()
+            })
         source.start()
         displayEvents = source
     }

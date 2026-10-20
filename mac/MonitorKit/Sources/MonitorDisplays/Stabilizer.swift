@@ -1,0 +1,465 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Стабилизатор: решает, КОГДА набор экранов собрался и устоялся, и что с ним делать. Чистая функция
+// `reduce(состояние, событие, время) → [действия]`: ни часов, ни системы, ни потоков — поэтому каждый сценарий
+// (пробуждение из гибернации, DisplayLink догоняет через минуту, система возвращает своё) проверяется мгновенно.
+//
+// Главные решения (по замерам 19.10 и плану):
+//  • Ждём ПОЛНЫЙ набор, а не просто «тишину N секунд»: колбэки молчат секундами, пока экраны ещё собираются.
+//  • Первый же колбэк = `.unstable` без задержки: слой окон замораживает снимки, пока система не сгребла окна.
+//  • Меньший профиль применим, но если больший ещё ждёт недостающий экран, подождём (до 45 с).
+//  • Применение: одна транзакция, проверка через 1,5 с, один повтор; второй откат = «macOS вернула своё».
+//  • Предохранители: не больше 4 применений за 5 минут; помехи сразу после нашей фиксации удлиняют тишину 3/6/12/30 с.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+public struct StabilizerConfig: Sendable, Equatable {
+    public var pollInterval: Duration = .milliseconds(500)
+    /// Тишина, после которой набор считается устоявшимся. Растёт с каждой «помехой» (колбэк сразу после нашей фиксации).
+    public var quietLevels: [Duration] = [.seconds(3), .seconds(6), .seconds(12), .seconds(30)]
+    /// После пробуждения тишина не меньше этого: колбэки молчали до 7,5 с, пока экраны собирались (замер 19.10).
+    public var quietAfterWake: Duration = .seconds(6)
+    /// Набор неизвестен (нет такого профиля): ждать столько и признать «неизвестным».
+    public var unknownSetTimeout: Duration = .seconds(10)
+    /// Профиль подходит не полностью: ждать недостающие экраны столько.
+    public var partialTimeout: Duration = .seconds(45)
+    /// Пауза после применения до проверки.
+    public var verifyDelay: Duration = .milliseconds(1500)
+    /// Сколько после фиксации следим, не вернула ли система своё.
+    public var watchWindow: Duration = .seconds(10)
+    public var maxAppliesPerWindow = 4
+    public var applyRateWindow: Duration = .seconds(300)
+    /// Колбэк в течение этого времени после фиксации — «помеха».
+    public var disturbanceWindow: Duration = .seconds(10)
+    /// Как часто смотрим набор, пока он «деградировал» (колбэки могут молчать, а экран прийти).
+    public var degradedPollInterval: Duration = .seconds(5)
+
+    public init() {}
+}
+
+/// Состояние для интерфейса: что сейчас происходит с экранами. Числа и причины — без имён приложений.
+public enum DisplayLayerStatus: Sendable, Equatable {
+    case idle
+    /// «Ждём экраны 3 из 4 · 7 с»: `since` — когда началось ожидание.
+    case assembling(have: Int, want: Int, since: Date)
+    /// Набор полон, ждём, пока устоится.
+    case settling
+    case applying
+    /// Раскладка применена и подтверждена; `changed` — сколько экранов сдвинуто или переключено.
+    case applied(changed: Int)
+    case alreadyCorrect
+    /// Автоприменение выключено: показано, что было бы сделано.
+    case shadow(wouldChange: Int)
+    /// Набор неизвестен: профиля для него нет («Сохранить»).
+    case noProfile
+    /// Ждали недостающие экраны, не дождались (слушаем дальше).
+    case partial(have: Int, want: Int)
+    case failed(ApplyFailure)
+    case suspended
+}
+
+public enum StabilizerTimer: Sendable, Hashable {
+    case poll
+    case verify
+    case watchEnd
+}
+
+public enum StabilizerEvent: Sendable {
+    case hint(DisplayHint)
+    case probed(DisplaySnapshot)
+    case modesProbed([UInt32: [ModeSpec]])
+    case timerFired(StabilizerTimer)
+    case applyFinished(Result<Void, ApplyFailure>)
+    case autoApplyChanged(Bool)
+    case documentChanged(LayoutDocument)
+    /// Запуск программы: оценить нынешний набор, как если бы пришёл колбэк.
+    case started
+    /// «Применить сейчас» по просьбе владельца (даже при выключенном автоприменении).
+    case applyNowRequested
+}
+
+public enum StabilizerEffect: Sendable, Equatable {
+    case probe
+    case probeModes([UInt32])
+    case schedule(StabilizerTimer, after: Duration)
+    case cancel(StabilizerTimer)
+    case apply(ApplyPlan)
+    case publish(DisplayPhase)
+    case status(DisplayLayerStatus)
+    case log(LogEvent)
+}
+
+public struct StabilizerState: Sendable, Equatable {
+    public enum Phase: Sendable, Equatable {
+        case idle
+        case collecting
+        case planningModes
+        case applying
+        case verifying
+        case watching
+        case degraded
+        case suspended
+    }
+
+    public var phase: Phase = .idle
+    public var document = LayoutDocument()
+    public var autoApply = false
+    public var forceApply = false
+    public var snapshot: DisplaySnapshot?
+    public var epoch = 0
+    public var collectingSince: Duration = .zero
+    public var collectingSinceWall = Date(timeIntervalSince1970: 0)
+    public var lastChangeAt: Duration = .zero
+    public var lastSignature: String?
+    public var wakeDriven = false
+    public var unstablePublished = false
+    public var disturbances = 0
+    public var lastDisturbanceAt: Duration?
+    public var lastVerifiedAt: Duration?
+    public var applyTimes: [Duration] = []
+    public var activeProfile: DisplayProfile?
+    /// Сколько раз в этом цикле применяли (0 — ещё нет; повтор — 2-я попытка).
+    public var attempt = 0
+    public var lastApplyChanged = 0
+    public var status: DisplayLayerStatus = .idle
+
+    public init() {}
+}
+
+public enum Stabilizer {
+    public static func reduce(
+        _ state: inout StabilizerState,
+        _ event: StabilizerEvent,
+        now: Duration,
+        wall: Date,
+        config: StabilizerConfig = StabilizerConfig()
+    ) -> [StabilizerEffect] {
+        var context = Context(state: state, now: now, wall: wall, config: config)
+        switch event {
+        case .started:
+            context.beginCollecting()
+        case .hint(let hint):
+            context.handle(hint)
+        case .probed(let snapshot):
+            context.state.snapshot = snapshot
+            switch context.state.phase {
+            case .collecting: context.collectingStep(snapshot)
+            case .verifying: context.verifyStep(snapshot)
+            case .degraded: context.degradedStep(snapshot)
+            default: break
+            }
+        case .modesProbed(let modes):
+            if context.state.phase == .planningModes, let profile = context.state.activeProfile {
+                context.plan(profile, modes: modes)
+            }
+        case .timerFired(let timer):
+            context.fire(timer)
+        case .applyFinished(let result):
+            context.applyFinished(result)
+        case .autoApplyChanged(let on):
+            context.state.autoApply = on
+        case .documentChanged(let document):
+            context.state.document = document
+            context.state.autoApply = document.autoApply
+            if context.state.phase == .degraded { context.beginCollecting() }
+        case .applyNowRequested:
+            context.state.forceApply = true
+            if context.state.phase != .applying && context.state.phase != .verifying {
+                context.state.phase = .idle
+                context.beginCollecting()
+            }
+        }
+        state = context.state
+        return context.effects
+    }
+
+    /// Рабочая область одного шага: копия состояния и накопленные действия.
+    struct Context {
+        var state: StabilizerState
+        let now: Duration
+        let wall: Date
+        let config: StabilizerConfig
+        var effects: [StabilizerEffect] = []
+
+        init(state: StabilizerState, now: Duration, wall: Date, config: StabilizerConfig) {
+            self.state = state
+            self.now = now
+            self.wall = wall
+            self.config = config
+        }
+
+        // MARK: Вспомогательное
+
+        mutating func setStatus(_ status: DisplayLayerStatus) {
+            guard status != state.status else { return }
+            state.status = status
+            effects.append(.status(status))
+        }
+
+        func log(_ kind: String, _ fields: [String: LogValue] = [:]) -> StabilizerEffect {
+            .log(LogEvent(kind, fields, at: wall))
+        }
+
+        var quietNeeded: Duration {
+            let index = min(state.disturbances, config.quietLevels.count - 1)
+            let base = config.quietLevels[index]
+            return state.wakeDriven ? max(base, config.quietAfterWake) : base
+        }
+
+        // MARK: Колбэки
+
+        mutating func handle(_ hint: DisplayHint) {
+            switch hint {
+            case .power(.sleep), .power(.screensSleep):
+                state.phase = .suspended
+                effects += [.cancel(.poll), .cancel(.verify), .cancel(.watchEnd)]
+                setStatus(.suspended)
+            case .power(.wake), .power(.screensWake):
+                state.wakeDriven = true
+                beginCollecting()
+            case .reconfigure:
+                switch state.phase {
+                case .applying, .verifying, .planningModes, .suspended:
+                    // Колбэки от нашей же транзакции (или во сне): ничего не значат, проверка всё перечитает.
+                    break
+                case .collecting:
+                    state.lastChangeAt = now
+                default:
+                    beginCollecting()
+                }
+            }
+        }
+
+        mutating func beginCollecting() {
+            if state.phase == .collecting {
+                state.lastChangeAt = now
+                return
+            }
+            if let last = state.lastDisturbanceAt, now - last > .seconds(300) { state.disturbances = 0 }
+            if let verified = state.lastVerifiedAt, now - verified <= config.disturbanceWindow {
+                state.disturbances += 1
+                state.lastDisturbanceAt = now
+            }
+            state.phase = .collecting
+            state.collectingSince = now
+            state.collectingSinceWall = wall
+            state.lastChangeAt = now
+            state.lastSignature = nil
+            state.attempt = 0
+            if !state.unstablePublished {
+                effects.append(.publish(.unstable(since: wall)))
+                state.unstablePublished = true
+            }
+            effects += [.cancel(.watchEnd), .cancel(.verify), .probe]
+            effects.append(log("coordinator.collecting", ["disturbances": .int(state.disturbances), "wake": .bool(state.wakeDriven)]))
+        }
+
+        // MARK: Таймеры
+
+        mutating func fire(_ timer: StabilizerTimer) {
+            switch timer {
+            case .poll:
+                if state.phase == .collecting || state.phase == .degraded { effects.append(.probe) }
+            case .verify:
+                if state.phase == .verifying { effects.append(.probe) }
+            case .watchEnd:
+                if state.phase == .watching { state.phase = .idle }
+            }
+        }
+
+        // MARK: Сбор набора
+
+        mutating func collectingStep(_ snapshot: DisplaySnapshot) {
+            let signature = snapshot.signature
+            if signature != state.lastSignature {
+                state.lastSignature = signature
+                state.lastChangeAt = now
+            }
+            let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: state.document)
+            let have = snapshot.active.count
+            let waited = now - state.collectingSince
+
+            func keepWaiting(_ status: DisplayLayerStatus) {
+                setStatus(status)
+                effects.append(.schedule(.poll, after: config.pollInterval))
+            }
+
+            let stableFor = now - state.lastChangeAt
+            guard stableFor >= quietNeeded else {
+                let want = candidates.partial?.profile.layouts.count ?? candidates.complete?.layouts.count ?? have
+                keepWaiting(.assembling(have: have, want: max(want, have), since: state.collectingSinceWall))
+                return
+            }
+
+            if let complete = candidates.complete {
+                if let partial = candidates.partial, waited < config.partialTimeout {
+                    keepWaiting(.assembling(have: have, want: partial.profile.layouts.count, since: state.collectingSinceWall))
+                    return
+                }
+                evaluate(complete, snapshot: snapshot)
+            } else if let partial = candidates.partial {
+                if waited >= config.partialTimeout {
+                    degrade("partial", status: .partial(have: have, want: partial.profile.layouts.count),
+                            fields: ["have": .int(have), "want": .int(partial.profile.layouts.count)])
+                } else {
+                    keepWaiting(.assembling(have: have, want: partial.profile.layouts.count, since: state.collectingSinceWall))
+                }
+            } else {
+                if waited >= config.unknownSetTimeout {
+                    degrade("unknown_set", status: .noProfile, fields: ["active": .int(have)])
+                } else {
+                    keepWaiting(.settling)
+                }
+            }
+        }
+
+        mutating func degrade(_ reason: String, status: DisplayLayerStatus, fields: [String: LogValue] = [:]) {
+            state.phase = .degraded
+            // Набор не сменился с последнего чтения; следим за ним (сам, без колбэков) медленнее.
+            effects += [.cancel(.verify), .cancel(.watchEnd), .schedule(.poll, after: config.degradedPollInterval), .publish(.degraded(reason: reason))]
+            state.unstablePublished = true
+            setStatus(status)
+            var merged = fields
+            merged["reason"] = .string(reason)
+            effects.append(log("coordinator.degraded", merged))
+        }
+
+        /// Пока «деградировали»: если набор сменился (колбэки молчали), начинаем заново.
+        mutating func degradedStep(_ snapshot: DisplaySnapshot) {
+            if snapshot.signature != state.lastSignature {
+                beginCollecting()
+            } else {
+                effects.append(.schedule(.poll, after: config.degradedPollInterval))
+            }
+        }
+
+        // MARK: Оценка и применение
+
+        mutating func evaluate(_ profile: DisplayProfile, snapshot: DisplaySnapshot) {
+            state.activeProfile = profile
+            let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
+            if diff.isEmpty {
+                finishVerified(snapshot: snapshot, status: .alreadyCorrect, changed: 0, kind: "already_correct")
+                return
+            }
+            guard state.autoApply || state.forceApply else {
+                effects.append(log("apply.shadow", [
+                    "entries": .int(diff.entries.count), "missing": .int(diff.missing.count),
+                    "fp": .string(DisplaySetFingerprint.short(profile.fingerprint)),
+                ]))
+                finishVerified(snapshot: snapshot, status: .shadow(wouldChange: diff.entries.count), changed: diff.entries.count, kind: "shadow")
+                return
+            }
+            state.forceApply = false
+            let current = now
+            let window = config.applyRateWindow
+            state.applyTimes.removeAll { current - $0 > window }
+            if state.applyTimes.count >= config.maxAppliesPerWindow {
+                degrade("rate_limited", status: .failed(.rateLimited))
+                return
+            }
+            let bindings = ProfileMatcher.bind(snapshot: snapshot, profile: profile)
+            let needModes = bindings.compactMap { binding -> UInt32? in
+                guard let display = binding.display, !binding.layout.mode.isClose(to: display.mode) else { return nil }
+                return display.runtimeID
+            }
+            if needModes.isEmpty {
+                plan(profile, modes: [:])
+            } else {
+                state.phase = .planningModes
+                effects.append(.probeModes(needModes.sorted()))
+            }
+        }
+
+        mutating func plan(_ profile: DisplayProfile, modes: [UInt32: [ModeSpec]]) {
+            guard let snapshot = state.snapshot else { return }
+            switch ApplyPlanner.plan(
+                snapshot: snapshot, profile: profile, assignments: state.document.assignments,
+                overrides: state.document.overrides, availableModes: modes
+            ) {
+            case .failure(let failure):
+                degrade("plan_failed", status: .failed(failure), fields: ["failure": .string(String(describing: failure))])
+            case .success(let plan):
+                guard plan.changesAnything else {
+                    finishVerified(snapshot: snapshot, status: .alreadyCorrect, changed: 0, kind: "already_correct")
+                    return
+                }
+                state.phase = .applying
+                state.attempt += 1
+                state.applyTimes.append(now)
+                state.lastApplyChanged = max(plan.originSteps.filter { $0.from != $0.to }.count, plan.modeSteps.count)
+                setStatus(.applying)
+                effects.append(log("apply.start", [
+                    "attempt": .int(state.attempt), "option": .string(plan.option.rawValue),
+                    "moves": .int(plan.originSteps.filter { $0.from != $0.to }.count), "modes": .int(plan.modeSteps.count),
+                    "parked": .int(plan.parkedExtras.count),
+                ]))
+                effects.append(.apply(plan))
+            }
+        }
+
+        mutating func applyFinished(_ result: Result<Void, ApplyFailure>) {
+            guard state.phase == .applying else { return }
+            switch result {
+            case .success:
+                state.phase = .verifying
+                effects.append(log("apply.committed", ["attempt": .int(state.attempt)]))
+                effects.append(.schedule(.verify, after: config.verifyDelay))
+            case .failure(let failure):
+                effects.append(log("apply.failed", ["failure": .string(String(describing: failure)), "attempt": .int(state.attempt)]))
+                if case .cg = failure, state.attempt < 2 {
+                    // Скорее всего, номер экрана успел смениться (DisplayLink пересоздал панель): перечитать и повторить.
+                    state.phase = .idle
+                    beginCollecting()
+                    state.attempt = 1
+                } else {
+                    degrade("apply_failed", status: .failed(failure))
+                }
+            }
+        }
+
+        mutating func verifyStep(_ snapshot: DisplaySnapshot) {
+            guard let profile = state.activeProfile else {
+                degrade("no_profile_to_verify", status: .failed(.mismatch("нет профиля")))
+                return
+            }
+            let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
+            if diff.isEmpty {
+                finishVerified(snapshot: snapshot, status: .applied(changed: state.lastApplyChanged), changed: state.lastApplyChanged, kind: "applied")
+                return
+            }
+            if state.attempt < 2 {
+                effects.append(log("apply.retry", ["entries": .int(diff.entries.count), "missing": .int(diff.missing.count)]))
+                state.forceApply = true
+                evaluate(profile, snapshot: snapshot)
+            } else {
+                degrade("overridden_by_macos", status: .failed(.overriddenByMacOS), fields: ["entries": .int(diff.entries.count)])
+            }
+        }
+
+        mutating func finishVerified(snapshot: DisplaySnapshot, status: DisplayLayerStatus, changed: Int, kind: String) {
+            state.epoch += 1
+            state.phase = .watching
+            state.lastVerifiedAt = now
+            state.unstablePublished = false
+            state.wakeDriven = false
+            state.attempt = 0
+            let resolutions = IdentityResolver.resolve(snapshot: snapshot, assignments: state.document.assignments, overrides: state.document.overrides)
+            var slots: [SlotID: DisplayGeometry] = [:]
+            for resolution in resolutions {
+                guard let slot = resolution.slot, let display = snapshot.active.first(where: { $0.runtimeID == resolution.runtimeID }) else { continue }
+                slots[slot] = DisplayGeometry(runtimeID: display.runtimeID, bounds: display.bounds)
+            }
+            let epoch = DisplayEpoch(
+                number: state.epoch, fingerprint: DisplaySetFingerprint.make(for: snapshot.displays), isComplete: true, slots: slots)
+            effects += [.publish(.verified(epoch)), .schedule(.watchEnd, after: config.watchWindow), .cancel(.poll)]
+            setStatus(status)
+            effects.append(log("coordinator.verified", [
+                "kind": .string(kind), "epoch": .int(state.epoch), "changed": .int(changed),
+                "fp": .string(DisplaySetFingerprint.short(epoch.fingerprint)),
+            ]))
+        }
+    }
+}

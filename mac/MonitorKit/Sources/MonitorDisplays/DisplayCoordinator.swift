@@ -1,0 +1,164 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+
+/// Кто принимает «намёки» об изменении экранов (источник кладёт их всем получателям: журналу и координатору).
+public protocol DisplayHintReceiver: Sendable {
+    func ingest(_ hint: DisplayHint) async
+}
+
+extension DisplayRecorderCore: DisplayHintReceiver {}
+
+/// Координатор слоя экранов: гоняет чистый стабилизатор и исполняет его действия — читает экраны, ставит таймеры, применяет
+/// раскладку, публикует фазы для слоя окон и состояние для интерфейса. Сам решений не принимает.
+///
+/// По умолчанию автоприменение ВЫКЛЮЧЕНО (режим тени): координатор оценивает набор и пишет в журнал, что сделал бы,
+/// но ничего не меняет. Включает владелец.
+public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration == Duration {
+    private let probe: any DisplayProbe
+    private let modes: any ModeCatalog
+    private let applier: any LayoutApplier
+    private let store: LayoutStore
+    private let sink: any EventSink
+    private let clock: C
+    private let config: StabilizerConfig
+    private let wallTime: @Sendable () -> Date
+    private let startInstant: C.Instant
+
+    private var state = StabilizerState()
+    private var timers: [StabilizerTimer: Task<Void, Never>] = [:]
+    private var probeSequence = 0
+    private var stopped = false
+
+    /// Фазы для слоя окон: `.unstable` на первый же колбэк, `.verified` — раскладка подтверждена, `.degraded` — нет.
+    public nonisolated let phases: AsyncStream<DisplayPhase>
+    private nonisolated let phaseContinuation: AsyncStream<DisplayPhase>.Continuation
+    /// Состояние для интерфейса.
+    public nonisolated let statuses: AsyncStream<DisplayLayerStatus>
+    private nonisolated let statusContinuation: AsyncStream<DisplayLayerStatus>.Continuation
+
+    public init(
+        probe: any DisplayProbe,
+        modes: any ModeCatalog,
+        applier: any LayoutApplier,
+        store: LayoutStore,
+        sink: any EventSink,
+        clock: C,
+        config: StabilizerConfig = StabilizerConfig(),
+        wallTime: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.probe = probe
+        self.modes = modes
+        self.applier = applier
+        self.store = store
+        self.sink = sink
+        self.clock = clock
+        self.config = config
+        self.wallTime = wallTime
+        self.startInstant = clock.now
+        (phases, phaseContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(32))
+        (statuses, statusContinuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(32))
+    }
+
+    // MARK: - Управление
+
+    /// Загружает раскладки и оценивает нынешний набор экранов (как будто пришёл колбэк).
+    public func start() async {
+        await store.load()
+        state.document = await store.document
+        state.autoApply = state.document.autoApply
+        handle(.started)
+    }
+
+    public func ingest(_ hint: DisplayHint) {
+        handle(.hint(hint))
+    }
+
+    /// Раскладки изменились (владелец сохранил профиль): перечитать.
+    public func reloadDocument() async {
+        state.document = await store.document
+        handle(.documentChanged(state.document))
+    }
+
+    public func setAutoApply(_ enabled: Bool) async throws {
+        try await store.setAutoApply(enabled)
+        handle(.autoApplyChanged(enabled))
+    }
+
+    /// «Применить сейчас» (даже при выключенном автоприменении): перечитать набор и применить подходящий профиль.
+    public func applyNow() {
+        handle(.applyNowRequested)
+    }
+
+    public func stop() {
+        stopped = true
+        for task in timers.values { task.cancel() }
+        timers.removeAll()
+        phaseContinuation.finish()
+        statusContinuation.finish()
+    }
+
+    /// Для тестов и интерфейса: нынешнее состояние стабилизатора.
+    public var currentState: StabilizerState { state }
+
+    // MARK: - Ход событий
+
+    private func handle(_ event: StabilizerEvent) {
+        guard !stopped else { return }
+        let now = startInstant.duration(to: clock.now)
+        let effects = Stabilizer.reduce(&state, event, now: now, wall: wallTime(), config: config)
+        for effect in effects { run(effect) }
+    }
+
+    private func run(_ effect: StabilizerEffect) {
+        switch effect {
+        case .probe:
+            probeSequence += 1
+            let sequence = probeSequence
+            let probe = self.probe
+            Task { [weak self] in
+                let snapshot = await probe.snapshot()
+                await self?.deliver(snapshot, sequence: sequence)
+            }
+        case .probeModes(let ids):
+            let modes = self.modes
+            Task { [weak self] in
+                var result: [UInt32: [ModeSpec]] = [:]
+                for id in ids { result[id] = await modes.modes(for: id) }
+                await self?.handleAsync(.modesProbed(result))
+            }
+        case .schedule(let timer, let after):
+            timers[timer]?.cancel()
+            let clock = self.clock
+            timers[timer] = Task { [weak self] in
+                do { try await clock.sleep(for: after) } catch { return }
+                await self?.handleAsync(.timerFired(timer))
+            }
+        case .cancel(let timer):
+            timers[timer]?.cancel()
+            timers[timer] = nil
+        case .apply(let plan):
+            let applier = self.applier
+            Task { [weak self] in
+                let result = await applier.commit(plan)
+                await self?.handleAsync(.applyFinished(result))
+            }
+        case .publish(let phase):
+            phaseContinuation.yield(phase)
+        case .status(let status):
+            statusContinuation.yield(status)
+        case .log(let event):
+            sink.record(event)
+        }
+    }
+
+    private func deliver(_ snapshot: DisplaySnapshot, sequence: Int) {
+        // Устаревший ответ пробы (успела уйти более новая) выбрасываем: состояние не должно откатываться назад.
+        guard sequence == probeSequence else { return }
+        handle(.probed(snapshot))
+    }
+
+    private func handleAsync(_ event: StabilizerEvent) {
+        handle(event)
+    }
+}

@@ -26,13 +26,18 @@ private let displayReconfigurationCallback: CGDisplayReconfigurationCallBack = {
 /// Ничего не меняет в системе. `stop()` снимает колбэк и наблюдателей.
 @MainActor
 public final class DisplayEventSource {
-    private let core: DisplayRecorderCore<ContinuousClock>
+    private let receivers: [any DisplayHintReceiver]
+    private let onStart: @Sendable () async -> Void
     private var sink: DisplayHintSink?
     private var observers: [any NSObjectProtocol] = []
     private var consumer: Task<Void, Never>?
 
-    public init(core: DisplayRecorderCore<ContinuousClock>) {
-        self.core = core
+    /// - Parameters:
+    ///   - receivers: кому раздавать намёки (журнал событий, координатор).
+    ///   - onStart: что сделать при запуске до первого намёка (первый снимок журнала, загрузка раскладок).
+    public init(receivers: [any DisplayHintReceiver], onStart: @escaping @Sendable () async -> Void = {}) {
+        self.receivers = receivers
+        self.onStart = onStart
     }
 
     public func start() {
@@ -55,11 +60,12 @@ public final class DisplayEventSource {
             })
         }
 
-        let core = self.core
+        let receivers = self.receivers
+        let onStart = self.onStart
         consumer = Task.detached {
-            await core.start()
+            await onStart()
             for await hint in stream {
-                await core.ingest(hint)
+                for receiver in receivers { await receiver.ingest(hint) }
             }
         }
     }
@@ -72,8 +78,7 @@ public final class DisplayEventSource {
         sink = nil
         for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         observers.removeAll()
+        consumer?.cancel()
         consumer = nil
-        let core = self.core
-        Task { await core.stop() }
     }
 }
