@@ -55,7 +55,7 @@ final class LiveRuntime {
 
         // Окна: режим тени, пока владелец не включит автовосстановление.
         let windowLayer = LiveWindowLayer.make(paths: paths, events: log)
-        let windowAdapter = WindowControlAdapter(backend: windowLayer.coordinator)
+        let windowAdapter = WindowControlAdapter(backend: windowLayer.coordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
             coordinator: displayCoordinator, store: store, probe: probe, sink: log,
             autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })

@@ -58,26 +58,63 @@ public enum JournalPresenter {
         }
     }
 
-    /// Известные виды событий целиком (текст, значок, смысл цвета).
+    /// Известные виды событий целиком (текст, значок, смысл цвета). Первая часть таблицы — то, что пишут слои программы на самом
+    /// деле; последняя («устаревшие») — виды из первых набросков, оставлены, чтобы старые записи читались.
     private static let phrases: [String: (String, String, StatusTone)] = [
+        // Программа и экраны
+        "app.start": ("Программа запущена", "power", .neutral),
         "display.reconfig": ("macOS изменила набор экранов", "display.2", .progress),
         "display.set": ("Набор экранов записан", "display.2", .neutral),
         "power.sleep": ("Mac засыпает", "moon.zzz.fill", .neutral),
         "power.wake": ("Mac проснулся", "sun.max.fill", .neutral),
         "screens.sleep": ("Экраны уснули", "display", .neutral),
         "screens.wake": ("Экраны проснулись", "display", .neutral),
+        // Ожидание и применение раскладки
+        "coordinator.collecting": ("Собираю набор экранов", "hourglass", .progress),
+        "coordinator.verified": ("Набор экранов подтверждён", "checkmark.circle", .good),
+        "coordinator.degraded": ("Набор экранов не подтверждён", "exclamationmark.triangle", .attention),
+        "apply.start": ("Записываю раскладку", "rectangle.3.group", .progress),
+        "apply.committed": ("Раскладка записана, проверяю", "rectangle.3.group", .progress),
+        "apply.shadow": ("Режим тени: экраны не тронуты", "rectangle.3.group", .attention),
+        "apply.retry": ("Повтор применения раскладки", "rectangle.3.group", .attention),
+        "apply.failed": ("Раскладку применить не удалось", "rectangle.3.group", .bad),
+        // Сохранённые раскладки и настройки
+        "layout.load": ("Раскладки загружены", "tray.full", .neutral),
+        "layout.saved": ("Раскладка сохранена", "square.and.arrow.down", .good),
+        "layout.deleted": ("Раскладка удалена", "trash", .neutral),
+        "layout.auto_apply": ("Автовосстановление переключено", "switch.2", .neutral),
+        "settings.auto_apply_failed": ("Переключатель не удалось сохранить", "exclamationmark.octagon", .bad),
+        // Проверка записи
+        "write_check.start": ("Проверка записи: экраны сдвигаются", "arrow.left.arrow.right", .progress),
+        "write_check.done": ("Проверка записи закончена", "arrow.left.arrow.right", .neutral),
+        // Окна
+        "window.freeze": ("Окна замерли: экраны меняются", "snowflake", .progress),
+        "window.epoch": ("Набор экранов подтверждён для окон", "macwindow", .neutral),
+        "window.mode": ("Режим окон переключён", "switch.2", .neutral),
+        "window.shadow": ("Окна: режим тени, ничего не двигаю", "macwindow", .attention),
+        "window.restore": ("Окна возвращены", "macwindow", .good),
+        "window.restore_skipped": ("Возврат окон пропущен", "macwindow", .attention),
+        "window.restore_busy": ("Возврат окон уже идёт", "macwindow", .neutral),
+        "window.capture": ("Окна записаны", "macwindow", .neutral),
+        "window.capture_discarded": ("Снимок окон отброшен", "macwindow", .neutral),
+        "window.collapse": ("Окна сгреблись на один экран", "macwindow", .attention),
+        "window.save": ("Окна для набора закреплены", "macwindow", .good),
+        "window.unpin": ("Закрепление окон снято", "macwindow", .neutral),
+        "window.revert_generation": ("Окна: возврат к прежнему снимку", "macwindow", .attention),
+        "window.undo": ("Возврат окон отменён", "macwindow", .attention),
+        "window.owner_override": ("Окно сдвинуто владельцем: не трогаю", "macwindow", .neutral),
+        "window.permission": ("Право «Универсальный доступ» изменилось", "hand.raised", .attention),
+        "window.store": ("Файл окон прочитан", "tray.full", .neutral),
+        "window.store_error": ("Файл окон не записан", "macwindow", .bad),
+        "window.store_readonly": ("Файл окон только для чтения", "macwindow", .attention),
+        // Устаревшие виды (первые наброски)
         "coordinator.assembling": ("Набор экранов собирается", "hourglass", .progress),
         "coordinator.settling": ("Экраны успокаиваются", "hourglass", .progress),
         "apply.plan": ("План раскладки готов", "rectangle.3.group", .progress),
         "apply.done": ("Раскладка применена", "rectangle.3.group", .good),
         "apply.verified": ("Раскладка подтверждена", "rectangle.3.group", .good),
-        "apply.retry": ("Повтор применения раскладки", "rectangle.3.group", .attention),
         "apply.rollback": ("Откат раскладки", "rectangle.3.group", .attention),
-        "apply.failed": ("Раскладку применить не удалось", "rectangle.3.group", .bad),
         "window.dryrun": ("Сухой прогон окон", "macwindow", .progress),
-        "window.restore": ("Окна возвращены", "macwindow", .good),
-        "window.capture": ("Окна записаны", "macwindow", .neutral),
-        "window.undo": ("Возврат окон отменён", "macwindow", .attention),
     ]
 
     /// Хвост вида события по-русски; незнакомое остаётся как есть.
@@ -97,6 +134,45 @@ public enum JournalPresenter {
         "count": "экранов", "have": "есть", "want": "нужно", "moved": "сдвинуто", "planned": "запланировано",
         "placed": "вернуто", "total": "всего", "ms": "мс", "reason": "причина", "complete": "набор полный", "ok": "успех",
         "flags": "флаги", "windows": "окон", "pinned": "закреплено",
+        "version": "версия", "build": "сборка", "macos": "система", "bundle": "пакет",
+        "display": "экран №", "n": "по счёту", "active": "активных", "fp": "набор", "keys": "экраны", "main": "главный №",
+        "since_hint_ms": "после колбэка, мс", "disturbances": "помех", "wake": "после сна", "kind": "что", "epoch": "эпоха",
+        "changed": "изменено", "failure": "отказ", "attempt": "попытка", "option": "запись", "moves": "сдвигов", "modes": "режимов",
+        "parked": "лишних экранов", "entries": "расхождений", "missing": "не хватает", "state": "состояние", "profiles": "раскладок",
+        "displays": "экранов", "new_slots": "новых мест", "on": "включено", "hold_s": "держать, с", "outcome": "итог",
+        "ids_changed": "номера сменились", "elapsed_ms": "мс", "mode": "режим", "origin": "когда", "would_move": "сдвинула бы",
+        "pending": "отложено", "skipped": "пропущено", "untouched": "не тронуто", "clamped": "прижато", "refused": "отказали",
+        "unresponsive": "не отвечают", "records": "записей", "added": "добавлено", "bound": "привязано", "pruned": "убрано",
+        "partial": "частично", "why": "почему", "from_displays": "с экранов", "locked_s": "закрыто, с", "restored": "возвращено",
+        "failed": "не удалось", "aborted": "прервано", "trusted": "доверено", "error": "ошибка", "slots": "мест",
+    ]
+
+    /// Значения некоторых полей по-русски (ключ поля → слово из журнала → как показать).
+    private static let valueNames: [String: [String: String]] = [
+        "reason": [
+            "partial": "набор неполный", "unknown_set": "набор незнаком", "overridden_by_macos": "macOS вернула своё",
+            "rate_limited": "слишком часто", "plan_failed": "план не построен", "apply_failed": "запись не удалась",
+            "no_profile_to_verify": "нет раскладки для проверки", "unstable": "экраны меняются", "degraded": "набор не подтверждён",
+            "no_profile": "окна для набора не записаны", "no_permission": "нет права «Универсальный доступ»",
+            "start": "запуск", "wake": "пробуждение", "poll": "опрос", "reconfig": "колбэк системы",
+        ],
+        "kind": ["already_correct": "уже верно", "applied": "применено", "shadow": "режим тени"],
+        "outcome": ["works": "работает", "overriddenBySystem": "macOS вернула своё"],
+        "option": ["permanently": "постоянно", "forSession": "на сеанс"],
+        "mode": ["shadow": "тень", "active": "возвращаю"],
+        "origin": ["verified": "после подтверждения", "pending": "повтор отложенных", "verification": "проверка", "manual": "по кнопке"],
+        "why": ["phase_changed": "экраны сменились", "gate_closed": "условия закрылись", "layout_changed": "окна сдвинулись"],
+        "state": [
+            "fresh": "первый запуск", "loaded": "прочитаны", "recovered_from_backup": "взяты из копии",
+            "corrupt_moved_aside": "файл повреждён, отложен", "read_only_newer_schema": "файл от новой версии",
+            "corrupt": "файл повреждён, отложен", "newer_schema": "файл от новой версии", "recovered": "взяты из копии",
+        ],
+    ]
+
+    /// Биты колбэка CoreGraphics (`ReconfigFlags`) по-русски.
+    private static let flagNames: [String: String] = [
+        "begin": "начало", "moved": "сдвиг", "set_main": "главный", "set_mode": "режим", "add": "подключён", "remove": "отключён",
+        "enabled": "включён", "disabled": "выключен", "mirror": "зеркало", "unmirror": "без зеркала", "desktop_shape": "форма стола",
     ]
 
     private static func detail(_ fields: [String: LogValue]) -> String? {
@@ -111,10 +187,15 @@ public enum JournalPresenter {
                 return "\(name): \(flag ? "да" : "нет")"
             case .int(let number): return key == "ms" ? "\(number) мс" : "\(name) \(number)"
             case .double(let number): return key == "ms" ? "\(trimmed(number)) мс" : "\(name) \(trimmed(number))"
-            case .string(let text): return "\(name): \(text)"
+            case .string(let text): return "\(name): \(shown(text, key: key))"
             }
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private static func shown(_ text: String, key: String) -> String {
+        if key == "flags" { return text.split(separator: ",").map { flagNames[String($0)] ?? String($0) }.joined(separator: ", ") }
+        return valueNames[key]?[text] ?? text
     }
 
     private static func trimmed(_ number: Double) -> String {

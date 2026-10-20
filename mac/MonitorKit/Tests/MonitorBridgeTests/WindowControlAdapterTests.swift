@@ -115,7 +115,23 @@ struct WindowControlAdapterTests {
         #expect(backend.calls == ["restore(dryRun: false)", "restore(dryRun: true)"])
     }
 
-    @Test("Холст без призраков, список профилей пуст, удаление окон набора — «нечего»: пока слой окон этого не отдаёт")
+    @Test("Список профилей читает файл окон: что записано по набору видно рядом с раскладкой; файла нет — пусто")
+    func profileInfoFromFile() async throws {
+        let dir = TempDir()
+        let file = dir.file("windows.json")
+        let adapter = WindowControlAdapter(backend: FakeWindowBackend(), windowsFile: file)
+        #expect(await adapter.profileInfo().isEmpty, "файла нет — «окон нет», а не ошибка")
+        var profile = WindowProfile(fingerprint: "set-1")
+        let record = WindowRecord(
+            bundleID: "app.test", title: "t", ordinal: 0,
+            placement: Placement(frame: CGRect(x: 0, y: 0, width: 500, height: 400), slot: "левая", displayBounds: CGRect(x: 0, y: 0, width: 2000, height: 1000)))
+        profile.pin([record], at: t0)
+        try WindowsStore(url: file).save(WindowsDocument(profiles: ["set-1": profile]))
+        let infos = await adapter.profileInfo()
+        #expect(infos == [WindowProfileInfo(setID: "set-1", pinnedCount: 1, pinnedAt: t0)])
+    }
+
+    @Test("Холст без призраков, удаление окон набора — «нечего»: пока слой окон этого не отдаёт")
     func placeholdersAreHonest() async throws {
         let adapter = WindowControlAdapter(backend: FakeWindowBackend())
         #expect(await adapter.ghosts().isEmpty)

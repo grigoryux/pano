@@ -15,13 +15,44 @@ struct JournalPresenterTests {
     func knownKinds() {
         #expect(entry("power.wake").text == "Mac проснулся")
         #expect(entry("display.reconfig", ["count": 3, "flags": "add"]).text == "macOS изменила набор экранов")
-        #expect(entry("display.reconfig", ["count": 3, "flags": "add"]).detail == "экранов 3 · флаги: add")
+        #expect(entry("display.reconfig", ["count": 3, "flags": "add"]).detail == "экранов 3 · флаги: подключён")
         #expect(entry("display.set", ["count": 4, "complete": true]).detail == "набор полный · экранов 4")
         #expect(entry("display.set", ["count": 2, "complete": false]).detail == "набор неполный · экранов 2")
         #expect(entry("coordinator.assembling", ["have": 3, "want": 4]).text == "Набор экранов собирается")
         #expect(entry("coordinator.assembling", ["have": 3, "want": 4]).detail == "есть 3 · нужно 4")
         #expect(entry("apply.done", ["ok": true, "ms": 840]).detail == "840 мс · успешно")
         #expect(entry("window.restore", ["placed": 7, "total": 9]).detail == "вернуто 7 · всего 9")
+    }
+
+    @Test("Настоящие события слоёв читаются по-русски: ни вида «coordinator.collecting», ни английских слов в значениях")
+    func realKindsAreHuman() {
+        let samples: [(String, [String: LogValue], String, String?)] = [
+            ("app.start", ["version": "0.1.0", "build": "12"], "Программа запущена", "сборка: 12 · версия: 0.1.0"),
+            ("display.reconfig", ["flags": "add,enabled", "display": 22, "n": 2], "macOS изменила набор экранов",
+             "экран № 22 · флаги: подключён, включён · по счёту 2"),
+            ("coordinator.collecting", ["disturbances": 0, "wake": true], "Собираю набор экранов", "помех 0 · после сна: да"),
+            ("coordinator.verified", ["kind": "applied", "epoch": 3, "changed": 2], "Набор экранов подтверждён", "изменено 2 · эпоха 3 · что: применено"),
+            ("coordinator.degraded", ["reason": "overridden_by_macos"], "Набор экранов не подтверждён", "причина: macOS вернула своё"),
+            ("apply.start", ["attempt": 1, "option": "permanently", "moves": 2], "Записываю раскладку", "попытка 1 · сдвигов 2 · запись: постоянно"),
+            ("apply.shadow", ["entries": 2], "Режим тени: экраны не тронуты", "расхождений 2"),
+            ("layout.saved", ["displays": 4, "new_slots": 4], "Раскладка сохранена", "экранов 4 · новых мест 4"),
+            ("layout.auto_apply", ["on": true], "Автовосстановление переключено", "включено: да"),
+            ("write_check.done", ["outcome": "works", "ids_changed": false, "elapsed_ms": 25_031], "Проверка записи закончена",
+             "мс 25031 · номера сменились: нет · итог: работает"),
+            ("window.freeze", ["reason": "unstable"], "Окна замерли: экраны меняются", "причина: экраны меняются"),
+            ("window.shadow", ["origin": "verified", "would_move": 3], "Окна: режим тени, ничего не двигаю", "когда: после подтверждения · сдвинула бы 3"),
+            ("window.collapse", ["windows": 5, "from_displays": 2], "Окна сгреблись на один экран", "с экранов 2 · окон 5"),
+            ("window.permission", ["trusted": false], "Право «Универсальный доступ» изменилось", "доверено: нет"),
+        ]
+        for (kind, fields, text, detail) in samples {
+            let item = entry(kind, fields)
+            #expect(item.text == text, "\(kind): \(item.text)")
+            #expect(item.detail == detail, "\(kind): \(item.detail ?? "—")")
+        }
+        #expect(entry("coordinator.degraded").tone == .attention)
+        #expect(entry("coordinator.verified").tone == .good)
+        #expect(entry("window.store_error").tone == .bad)
+        #expect(entry("settings.auto_apply_failed").tone == .bad)
     }
 
     @Test("Цвет по смыслу: готово — зелёный, повтор — оранжевый, ошибка и «ok: false» — красный, остальное спокойно")

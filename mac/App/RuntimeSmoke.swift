@@ -78,7 +78,7 @@ enum RuntimeSmoke {
         let windowCoordinator = WindowCoordinator(
             source: ports.source, mover: RefusingMover(), permission: ports.permission, drag: ports.drag, areas: ports.areas,
             store: WindowsStore(url: paths.windowsFile), events: log, clock: ContinuousClock(), mode: .shadow)
-        let windowAdapter = WindowControlAdapter(backend: windowCoordinator)
+        let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
             coordinator: displayCoordinator, store: store, probe: probe, sink: log,
             autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
@@ -164,6 +164,12 @@ enum RuntimeSmoke {
                   "сдвинула бы \(dry.planned)\(dry.refusal.map { ", отказ: \($0)" } ?? "")")
             let after = windowState.value
             check("слой окон: записи есть", after?.hasProfile == true, "записей \(after?.counts.saved ?? 0)")
+            // Раскладка и окна одного набора склеиваются в одну строку списка по общему отпечатку набора.
+            let infos = await windowAdapter.profileInfo()
+            let layoutKey = (await displayAdapter.profiles()).first?.id
+            check("профили: окна записаны под тем же ключом, что раскладка набора",
+                  infos.count == 1 && infos.first?.setID == layoutKey && infos.first?.pinnedCount == save.count,
+                  "окон в списке \(infos.first?.pinnedCount ?? -1), ключи \(infos.first?.setID == layoutKey ? "совпали" : "РАЗОШЛИСЬ")")
         } else {
             print("        окна не проверены: у процесса нет права (для процесса из оболочки оно часто не наследуется)")
         }

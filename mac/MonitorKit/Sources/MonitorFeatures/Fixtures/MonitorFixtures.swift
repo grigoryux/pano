@@ -167,21 +167,21 @@ public enum MonitorFixtures {
             LogEvent(kind, fields, at: referenceNow.addingTimeInterval(-minutes * 60))
         }
         return [
-            event(79, "power.wake", ["reason": "hibernate"]),
+            event(79, "power.wake"),
             event(79, "screens.wake"),
-            event(78.9, "display.reconfig", ["count": 1, "flags": "add"]),
-            event(78.8, "display.reconfig", ["count": 3, "flags": "add"]),
-            event(78.7, "display.set", ["count": 2, "complete": false]),
-            event(78.6, "coordinator.assembling", ["have": 2, "want": 4]),
-            event(78.4, "display.set", ["count": 4, "complete": true]),
-            event(78.2, "coordinator.settling"),
-            event(78.1, "window.dryrun", ["planned": 9]),
-            event(30, "apply.plan", ["moved": 2]),
-            event(29.9, "apply.done", ["ok": true, "ms": 840]),
-            event(29.5, "window.restore", ["placed": 7, "total": 9]),
-            event(12, "apply.retry", ["reason": "macOS вернула своё"]),
-            event(11.9, "apply.failed", ["ok": false, "reason": "правая панель пересоздана"]),
-            event(2, "window.capture", ["windows": 9, "pinned": true]),
+            event(78.9, "display.reconfig", ["flags": "add", "display": 2, "n": 1]),
+            event(78.8, "display.reconfig", ["flags": "add,enabled", "display": 4, "n": 2]),
+            event(78.7, "display.set", ["reason": "poll", "count": 2, "active": 2]),
+            event(78.6, "coordinator.collecting", ["disturbances": 0, "wake": true]),
+            event(78.4, "display.set", ["reason": "poll", "count": 4, "active": 4]),
+            event(78.2, "apply.start", ["attempt": 1, "option": "permanently", "moves": 2]),
+            event(78.1, "apply.committed", ["attempt": 1]),
+            event(78.0, "coordinator.verified", ["kind": "applied", "epoch": 1, "changed": 2]),
+            event(77.9, "window.epoch", ["epoch": 1, "complete": true, "slots": 4]),
+            event(77.5, "window.restore", ["origin": "verified", "planned": 9, "moved": 7, "pending": 2]),
+            event(12, "apply.retry", ["entries": 1, "missing": 0]),
+            event(11.9, "apply.failed", ["failure": "правая панель пересоздана", "attempt": 2]),
+            event(2, "window.capture", ["windows": 9, "records": 9, "moved": 1]),
         ]
     }
 

@@ -46,6 +46,21 @@ enum WindowMapping {
         return result
     }
 
+    // MARK: Профили окон
+
+    /// Что записано для каждого набора экранов: сколько окон закреплено и в «последнем удачном» снимке и когда. Ключ — отпечаток набора
+    /// (тот же, что у раскладки), поэтому окно склеивает раскладку и окна одного набора в одну строку.
+    static func profileInfos(_ document: WindowsDocument) -> [WindowProfileInfo] {
+        document.profiles.values.map { profile in
+            WindowProfileInfo(
+                setID: profile.fingerprint,
+                pinnedCount: profile.pinned.map(\.count),
+                pinnedAt: profile.pinned == nil ? nil : profile.pinnedAt,
+                lastGoodCount: profile.lastGood.isEmpty ? nil : profile.lastGood.count,
+                lastGoodAt: profile.lastGood.isEmpty ? nil : profile.lastGoodAt)
+        }.sorted { $0.setID < $1.setID }
+    }
+
     // MARK: Отчёты
 
     /// Итог «Применить окна» (в том числе сухой прогон) по отчёту слоя.

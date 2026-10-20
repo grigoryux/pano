@@ -38,11 +38,15 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
     }
 
     private let backend: any WindowLayerBackend
+    private let windowsFile: URL?
     private let broadcast: StateBroadcast<WindowLayerState>
     private let book = Mutex(Book())
 
-    public init(backend: any WindowLayerBackend) {
+    /// - Parameter windowsFile: файл окон (`windows.json`): из него список профилей берёт, что записано по наборам экранов; без него
+    ///   список показывал бы «окон нет» даже после «Сохранить окна». Файл только читается (пишет координатор окон).
+    public init(backend: any WindowLayerBackend, windowsFile: URL? = nil) {
         self.backend = backend
+        self.windowsFile = windowsFile
         broadcast = StateBroadcast(WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false))
     }
 
@@ -110,7 +114,10 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
     /// Призраки окон на холсте. Пока слой окон не отдаёт записи профиля по слотам — холст без призраков.
     public func ghosts() async -> [WindowGhost] { [] }
 
-    public func profileInfo() async -> [WindowProfileInfo] { [] }
+    public func profileInfo() async -> [WindowProfileInfo] {
+        guard let windowsFile else { return [] }
+        return WindowMapping.profileInfos(WindowsStore(url: windowsFile).load().document)
+    }
 
     // MARK: Действия владельца
 

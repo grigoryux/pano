@@ -64,6 +64,26 @@ struct WindowMappingTests {
         #expect(state.status == .unavailable(reason: "файл окон записан более новой версией программы"))
     }
 
+    // MARK: Профили окон
+
+    @Test("Профили окон по наборам: закреплённое и «последнее удачное» — числа и время; пустое не считается записанным")
+    func profileInfos() {
+        var pinned = WindowProfile(fingerprint: "bbb")
+        let record = WindowRecord(
+            bundleID: "app.test", title: "t", ordinal: 0,
+            placement: Placement(frame: CGRect(x: 0, y: 0, width: 500, height: 400), slot: "левая", displayBounds: CGRect(x: 0, y: 0, width: 2000, height: 1000)))
+        pinned.pin([record, record], at: at)
+        pinned.updateLastGood([record], at: at.addingTimeInterval(-60))
+        var onlyLast = WindowProfile(fingerprint: "aaa")
+        onlyLast.updateLastGood([record, record, record], at: at)
+        let empty = WindowProfile(fingerprint: "ccc")
+        let infos = WindowMapping.profileInfos(WindowsDocument(profiles: ["bbb": pinned, "aaa": onlyLast, "ccc": empty]))
+        #expect(infos.map(\.setID) == ["aaa", "bbb", "ccc"], "по отпечатку, чтобы порядок был устойчивым")
+        #expect(infos[0].pinnedCount == nil && infos[0].lastGoodCount == 3 && infos[0].lastGoodAt == at)
+        #expect(infos[1].pinnedCount == 2 && infos[1].pinnedAt == at && infos[1].lastGoodCount == 1)
+        #expect(infos[2].pinnedCount == nil && infos[2].lastGoodCount == nil && infos[2].lastGoodAt == nil)
+    }
+
     // MARK: Отчёты
 
     @Test("Сухой прогон: «сдвинула бы N» и причины по плану — приложение не запущено, другой стол, свёрнуто, на весь экран")
