@@ -38,31 +38,28 @@ struct WindowControlAdapterTests {
         adapter.stop()
     }
 
-    @Test("«Отменить» доступно после настоящего возврата и не пропадает после проверки; после отмены — нет, до нового возврата")
+    @Test("«Отменить» доступно, пока слой окон хранит журнал отмены; итог «вернула 3» не пропадает после проверки, что всё на месте")
     func undoAvailability() async throws {
         let backend = FakeWindowBackend()
         let adapter = WindowControlAdapter(backend: backend)
         adapter.start()
-        // Окна вернулись.
-        backend.emit(MonitorWindows.WindowStatus(profileRecords: 9, lastRestore: summary(at: t0, moved: 3)))
+        // Окна вернулись: слой хранит журнал отмены.
+        backend.emit(MonitorWindows.WindowStatus(profileRecords: 9, lastRestore: summary(at: t0, moved: 3), canUndo: true))
         let restored = await waitForState(adapter) { $0.canUndo }
         #expect(restored?.status == .restored(placed: 3, total: 3, reasons: [], at: t0))
         // Через три секунды проход-проверка нашёл всё на месте: итог «вернула 3» остаётся, отменять по-прежнему можно.
         backend.emit(MonitorWindows.WindowStatus(
-            profileRecords: 9, lastRestore: summary(at: t0.addingTimeInterval(3), moved: 0, origin: "verification")))
+            profileRecords: 9, lastRestore: summary(at: t0.addingTimeInterval(3), moved: 0, origin: "verification"), canUndo: true))
         let checked = await waitForState(adapter) { _ in true }
         #expect(checked?.canUndo == true)
         #expect(checked?.status == .restored(placed: 3, total: 3, reasons: [], at: t0))
-        // Владелец нажал «Отменить».
+        // Владелец нажал «Отменить»: слой очистил журнал.
         backend.set(undo: UndoReport(outcome: .undone))
+        backend.emit(MonitorWindows.WindowStatus(profileRecords: 9, lastRestore: summary(at: t0, moved: 3), canUndo: false))
         let result = await adapter.undo()
         #expect(result.kind == .done)
         let undone = await waitForState(adapter) { !$0.canUndo }
         #expect(undone != nil)
-        // Новый возврат — отменять снова можно.
-        backend.emit(MonitorWindows.WindowStatus(profileRecords: 9, lastRestore: summary(at: t0.addingTimeInterval(60), moved: 2)))
-        let again = await waitForState(adapter) { $0.canUndo }
-        #expect(again?.status == .restored(placed: 2, total: 2, reasons: [], at: t0.addingTimeInterval(60)))
         adapter.stop()
     }
 

@@ -112,6 +112,8 @@ public actor WindowCoordinator {
     private var undoJournal: [UndoEntry] = []
     private var undoEpoch: Int?
     private var lastRestore: RestoreSummary?
+    /// Сколько окон видел Accessibility и знал оконный сервер при последнем опросе (для строки «Видно 9 из 43»).
+    private var lastScanCounts: (seen: Int, known: Int)?
 
     private var permissionTrusted = false
     private var permissionCheckedAt: Duration?
@@ -232,7 +234,10 @@ public actor WindowCoordinator {
             hasPinned: profile?.pinned != nil,
             pendingCount: ledger.count,
             lastRestore: lastRestore,
-            storeReadOnly: !storeWritable
+            storeReadOnly: !storeWritable,
+            seenWindows: lastScanCounts?.seen,
+            knownWindows: lastScanCounts?.known,
+            canUndo: !undoJournal.isEmpty && undoEpoch == epoch?.number
         )
     }
 
@@ -568,7 +573,13 @@ public actor WindowCoordinator {
     private func exclusiveScan() async -> WindowScan {
         await acquireAccess()
         defer { releaseAccess() }
-        return await source.scan()
+        let scan = await source.scan()
+        noteScan(scan)
+        return scan
+    }
+
+    private func noteScan(_ scan: WindowScan) {
+        lastScanCounts = (seen: scan.windows.count, known: scan.windowServerCount)
     }
 
     /// Перемещение с потолком по времени: зависший порт не должен держать проход (и условия снимка) вечно. Отмена
@@ -626,6 +637,7 @@ public actor WindowCoordinator {
         defer { releaseAccess() }
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let scan = await source.scan()
+        noteScan(scan)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
@@ -779,10 +791,15 @@ public actor WindowCoordinator {
     }
 
     private func summary(origin: Origin, dryRun: Bool, report: RestoreReport, plan: RestorePlan, aborted: Bool) -> RestoreSummary {
-        RestoreSummary(
+        var pendingReasons: [PendingReason: Int] = [:]
+        for record in plan.pending { pendingReasons[record.reason, default: 0] += 1 }
+        var skippedReasons: [PlanSkipReason: Int] = [:]
+        for skip in plan.skipped { skippedReasons[skip.reason, default: 0] += 1 }
+        return RestoreSummary(
             at: wallDate(), origin: origin.rawValue, dryRun: dryRun, wouldMove: plan.wouldMove,
             moved: report.moved, clamped: report.clamped, refused: report.refused, unresponsive: report.unresponsive,
-            skipped: plan.skipped.count, pending: plan.pending.count, aborted: aborted
+            skipped: plan.skipped.count, pending: plan.pending.count, aborted: aborted,
+            pendingReasons: pendingReasons, skippedReasons: skippedReasons
         )
     }
 
@@ -805,6 +822,7 @@ public actor WindowCoordinator {
         verifyTimer?.task.cancel()
         verifyTimer = nil
         let scan = await source.scan()
+        noteScan(scan)
         guard gen == generation else { return UndoReport(outcome: .aborted) }
 
         var report = UndoReport(outcome: .undone)

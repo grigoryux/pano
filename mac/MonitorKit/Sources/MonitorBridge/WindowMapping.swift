@@ -19,31 +19,29 @@ enum WindowMapping {
         !summary.dryRun && !summary.aborted && summary.moved + summary.clamped + summary.refused + summary.unresponsive > 0
     }
 
-    static func layerState(_ status: MonitorWindows.WindowStatus, lastReal: RestoreSummary?, canUndo: Bool) -> WindowLayerState {
+    static func layerState(_ status: MonitorWindows.WindowStatus, lastReal: RestoreSummary?) -> WindowLayerState {
         let shown: MonitorFeatures.WindowStatus
         if status.storeReadOnly {
             shown = .unavailable(reason: "файл окон записан более новой версией программы")
         } else if let last = lastReal {
             let placed = last.moved + last.clamped
-            let total = placed + last.refused + last.unresponsive + last.pending
-            shown = .restored(placed: placed, total: total, reasons: reasons(of: last), at: last.at)
+            let reasons = reasons(of: last)
+            // «Из скольких»: вернули плюс всё, что не вернулось (отказы, молчащие приложения, ждущие окна, свёрнутые и на весь экран).
+            let total = placed + reasons.reduce(0) { $0 + $1.count }
+            shown = .restored(placed: placed, total: total, reasons: reasons, at: last.at)
         } else {
             shown = .idle
         }
         return WindowLayerState(
             status: shown,
-            counts: WindowCounts(seen: 0, known: 0, saved: status.profileRecords),
+            counts: WindowCounts(seen: status.seenWindows ?? 0, known: status.knownWindows ?? 0, saved: status.profileRecords),
             hasProfile: status.profileRecords > 0,
-            canUndo: canUndo)
+            canUndo: status.canUndo)
     }
 
-    /// Причины по числам итога: подробнее слой окон пока не сообщает (в самом отчёте о проходе причины есть — см. `reasons(plan:...)`).
+    /// Причины, по которым окна итога не вернулись, по числам слоя окон.
     static func reasons(of summary: RestoreSummary) -> [PartialReason] {
-        var result: [PartialReason] = []
-        if summary.refused > 0 { result.append(PartialReason(.couldNotMove, summary.refused)) }
-        if summary.unresponsive > 0 { result.append(PartialReason(.appNotResponding, summary.unresponsive)) }
-        if summary.pending > 0 { result.append(PartialReason(.windowNotFound, summary.pending)) }
-        return result
+        reasons(pending: summary.pendingReasons, skipped: summary.skippedReasons, refused: summary.refused, unresponsive: summary.unresponsive)
     }
 
     // MARK: Профили окон
@@ -84,21 +82,26 @@ enum WindowMapping {
 
     /// Причины по плану и итогу перемещений: что не вернулось и почему.
     static func reasons(plan: RestorePlan?, refused: Int, unresponsive: Int) -> [PartialReason] {
+        var pending: [PendingReason: Int] = [:]
+        for record in plan?.pending ?? [] { pending[record.reason, default: 0] += 1 }
+        var skipped: [PlanSkipReason: Int] = [:]
+        for skip in plan?.skipped ?? [] { skipped[skip.reason, default: 0] += 1 }
+        return reasons(pending: pending, skipped: skipped, refused: refused, unresponsive: unresponsive)
+    }
+
+    static func reasons(pending: [PendingReason: Int], skipped: [PlanSkipReason: Int], refused: Int, unresponsive: Int) -> [PartialReason] {
         var counts: [PartialReason.Kind: Int] = [:]
-        for pending in plan?.pending ?? [] {
-            counts[kind(of: pending.reason), default: 0] += 1
-        }
-        for skip in plan?.skipped ?? [] {
-            switch skip.reason {
-            case .minimized, .fullScreen: counts[.minimizedOrFullscreen, default: 0] += 1
-            case .attemptLimit: counts[.couldNotMove, default: 0] += 1
+        for (reason, count) in pending { counts[kind(of: reason), default: 0] += count }
+        for (reason, count) in skipped {
+            switch reason {
+            case .minimized, .fullScreen: counts[.minimizedOrFullscreen, default: 0] += count
+            case .attemptLimit: counts[.couldNotMove, default: 0] += count
             case .alreadyInPlace, .ownerOverridden: break  // не «не вернулось»: окно стоит на месте или владелец поставил его сам
             }
         }
         if refused > 0 { counts[.couldNotMove, default: 0] += refused }
         if unresponsive > 0 { counts[.appNotResponding, default: 0] += unresponsive }
-        let order = PartialReason.Kind.allCases
-        return order.compactMap { kind in counts[kind].map { PartialReason(kind, $0) } }
+        return PartialReason.Kind.allCases.compactMap { kind in counts[kind].map { PartialReason(kind, $0) } }
     }
 
     static func kind(of reason: PendingReason) -> PartialReason.Kind {

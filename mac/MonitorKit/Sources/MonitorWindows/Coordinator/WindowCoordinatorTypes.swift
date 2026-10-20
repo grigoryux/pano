@@ -56,10 +56,14 @@ public struct RestoreSummary: Sendable, Equatable {
     public var skipped: Int
     public var pending: Int
     public var aborted: Bool
+    /// Почему записи не вернулись, по причинам (только числа): отложенные (`pending`) и пропущенные (`skipped`).
+    public var pendingReasons: [PendingReason: Int]
+    public var skippedReasons: [PlanSkipReason: Int]
 
     public init(
         at: Date, origin: String, dryRun: Bool, wouldMove: Int = 0, moved: Int = 0, clamped: Int = 0, refused: Int = 0,
-        unresponsive: Int = 0, skipped: Int = 0, pending: Int = 0, aborted: Bool = false
+        unresponsive: Int = 0, skipped: Int = 0, pending: Int = 0, aborted: Bool = false,
+        pendingReasons: [PendingReason: Int] = [:], skippedReasons: [PlanSkipReason: Int] = [:]
     ) {
         self.at = at
         self.origin = origin
@@ -72,6 +76,8 @@ public struct RestoreSummary: Sendable, Equatable {
         self.skipped = skipped
         self.pending = pending
         self.aborted = aborted
+        self.pendingReasons = pendingReasons
+        self.skippedReasons = skippedReasons
     }
 }
 
@@ -89,10 +95,16 @@ public struct WindowStatus: Sendable, Equatable {
     public var lastRestore: RestoreSummary?
     /// Файл профилей записан более новой сборкой: записи не сохраняются.
     public var storeReadOnly: Bool
+    /// Сколько окон видит Accessibility и сколько знает оконный сервер по последнему опросу (`nil`, пока опроса не было).
+    public var seenWindows: Int?
+    public var knownWindows: Int?
+    /// Есть что отменять: журнал отмены последнего возврата в этом наборе экранов не пуст.
+    public var canUndo: Bool
 
     public init(
         mode: WindowMode = .shadow, permission: Bool = false, epoch: Int? = nil, capture: CaptureState = .closed([.displaysUnknown]),
-        profileRecords: Int = 0, hasPinned: Bool = false, pendingCount: Int = 0, lastRestore: RestoreSummary? = nil, storeReadOnly: Bool = false
+        profileRecords: Int = 0, hasPinned: Bool = false, pendingCount: Int = 0, lastRestore: RestoreSummary? = nil, storeReadOnly: Bool = false,
+        seenWindows: Int? = nil, knownWindows: Int? = nil, canUndo: Bool = false
     ) {
         self.mode = mode
         self.permission = permission
@@ -103,6 +115,9 @@ public struct WindowStatus: Sendable, Equatable {
         self.pendingCount = pendingCount
         self.lastRestore = lastRestore
         self.storeReadOnly = storeReadOnly
+        self.seenWindows = seenWindows
+        self.knownWindows = knownWindows
+        self.canUndo = canUndo
     }
 }
 

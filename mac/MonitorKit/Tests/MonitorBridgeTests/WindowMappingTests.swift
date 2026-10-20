@@ -41,26 +41,39 @@ struct WindowMappingTests {
 
     @Test("Состояние для окна: записей нет — «покой» без профиля; есть — с профилем и числом записей")
     func layerStateBasics() {
-        let empty = WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: nil, canUndo: false)
-        #expect(empty.status == .idle && !empty.hasProfile && empty.counts == WindowCounts(seen: 0, known: 0, saved: 0))
-        let withProfile = WindowMapping.layerState(MonitorWindows.WindowStatus(profileRecords: 9), lastReal: nil, canUndo: false)
+        let empty = WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: nil)
+        #expect(empty.status == .idle && !empty.hasProfile && empty.counts == WindowCounts(seen: 0, known: 0, saved: 0) && !empty.canUndo)
+        let withProfile = WindowMapping.layerState(MonitorWindows.WindowStatus(profileRecords: 9), lastReal: nil)
         #expect(withProfile.hasProfile && withProfile.counts.saved == 9)
     }
 
-    @Test("Вернули 7 из 9: «вернула», с причинами по числам итога; всё вернули — без причин")
-    func layerStateRestored() {
-        let partial = summary(moved: 5, clamped: 2, refused: 1, pending: 1)
-        let state = WindowMapping.layerState(MonitorWindows.WindowStatus(profileRecords: 9), lastReal: partial, canUndo: true)
-        #expect(state.status == .restored(
-            placed: 7, total: 9, reasons: [PartialReason(.couldNotMove, 1), PartialReason(.windowNotFound, 1)], at: at))
+    @Test("Счётчики «видно из» и «есть что отменять» берутся у слоя окон как есть")
+    func countsAndUndoFromLayer() {
+        let status = MonitorWindows.WindowStatus(profileRecords: 7, seenWindows: 9, knownWindows: 43, canUndo: true)
+        let state = WindowMapping.layerState(status, lastReal: nil)
+        #expect(state.counts == WindowCounts(seen: 9, known: 43, saved: 7))
         #expect(state.canUndo)
-        let all = WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: summary(moved: 4), canUndo: false)
+    }
+
+    @Test("Вернули 7 из 10: «вернула», причины — по тому, почему не вернулись остальные; всё вернули — без причин")
+    func layerStateRestored() {
+        var partial = summary(moved: 5, clamped: 2, refused: 1)
+        partial.pendingReasons = [.appNotRunning: 1, .windowNotVisible: 1]
+        partial.skippedReasons = [.minimized: 1, .alreadyInPlace: 4, .ownerOverridden: 1]
+        let state = WindowMapping.layerState(MonitorWindows.WindowStatus(profileRecords: 12), lastReal: partial)
+        #expect(state.status == .restored(
+            placed: 7, total: 11,
+            reasons: [
+                PartialReason(.appNotRunning, 1), PartialReason(.otherSpace, 1), PartialReason(.minimizedOrFullscreen, 1),
+                PartialReason(.couldNotMove, 1),
+            ], at: at), "«уже на месте» и «владелец сдвинул сам» — не «не вернулось»: \(state.status)")
+        let all = WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: summary(moved: 4))
         #expect(all.status == .restored(placed: 4, total: 4, reasons: [], at: at))
     }
 
     @Test("Файл окон от более новой версии: слой окон «не работает» с понятной причиной")
     func layerStateReadOnly() {
-        let state = WindowMapping.layerState(MonitorWindows.WindowStatus(storeReadOnly: true), lastReal: summary(moved: 2), canUndo: true)
+        let state = WindowMapping.layerState(MonitorWindows.WindowStatus(storeReadOnly: true), lastReal: summary(moved: 2))
         #expect(state.status == .unavailable(reason: "файл окон записан более новой версией программы"))
     }
 

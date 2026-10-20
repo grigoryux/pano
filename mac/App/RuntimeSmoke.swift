@@ -164,6 +164,8 @@ enum RuntimeSmoke {
                   "сдвинула бы \(dry.planned)\(dry.refusal.map { ", отказ: \($0)" } ?? "")")
             let after = windowState.value
             check("слой окон: записи есть", after?.hasProfile == true, "записей \(after?.counts.saved ?? 0)")
+            let counts = after?.counts ?? .zero
+            check("слой окон: «видно N из M»", counts.seen > 0 && counts.known >= counts.seen, "видно \(counts.seen) из \(counts.known)")
             // Раскладка и окна одного набора склеиваются в одну строку списка по общему отпечатку набора.
             let infos = await windowAdapter.profileInfo()
             let layoutKey = (await displayAdapter.profiles()).first?.id

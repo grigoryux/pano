@@ -32,8 +32,6 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         var pump: Task<Void, Never>?
         /// Последний проход, в котором что-то произошло (см. `WindowMapping.isEventful`).
         var lastReal: RestoreSummary?
-        /// Итог, после которого владелец уже нажал «Отменить»: пока не будет нового, отменять нечего.
-        var undoneAt: Date?
         var current = WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false)
     }
 
@@ -99,10 +97,7 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
             if let last = status.lastRestore, WindowMapping.isEventful(last), last.at != book.lastReal?.at {
                 book.lastReal = last
             }
-            let canUndo = book.lastReal.map { real in
-                real.moved + real.clamped > 0 && real.at > (book.undoneAt ?? .distantPast)
-            } ?? false
-            let state = WindowMapping.layerState(status, lastReal: book.lastReal, canUndo: canUndo)
+            let state = WindowMapping.layerState(status, lastReal: book.lastReal)
             book.current = state
             return state
         }
@@ -135,11 +130,6 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
 
     public func undo() async -> ActionResult {
         let report = await backend.undoLastRestore()
-        if report.outcome == .undone {
-            book.withLock { book in
-                if let real = book.lastReal { book.undoneAt = real.at }
-            }
-        }
         publish(await backend.status())
         return WindowMapping.undoResult(report)
     }

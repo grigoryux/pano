@@ -79,12 +79,19 @@ public final class ManualClock: Clock, @unchecked Sendable {
 
     /// Двигает время вперёд. Будит спящих по порядку сроков и каждый раз даёт разбуженной задаче доехать
     /// до следующего сна, прежде чем идти дальше.
+    ///
+    /// Когда спящих со сроком до цели не осталось, время переставляется на цель В ТОМ ЖЕ захвате замка, в котором это
+    /// проверено: иначе сон, вставший между проверкой и перестановкой со сроком внутри `(now, target]`, остался бы в списке
+    /// спящих и не проснулся бы до следующего `advance` (находка исполнителя окон: тест, ждущий такую задачу, зависал).
     public func advance(by duration: Duration) async {
         let target = state.withLock { $0.now.advanced(by: duration) }
         while true {
             let next: Sleeper? = state.withLock { state in
                 guard let index = state.sleepers.indices.min(by: { state.sleepers[$0].deadline < state.sleepers[$1].deadline }),
-                      state.sleepers[index].deadline <= target else { return nil }
+                      state.sleepers[index].deadline <= target else {
+                    if state.now < target { state.now = target }
+                    return nil
+                }
                 let sleeper = state.sleepers.remove(at: index)
                 if sleeper.deadline > state.now { state.now = sleeper.deadline }
                 return sleeper
@@ -93,7 +100,6 @@ public final class ManualClock: Clock, @unchecked Sendable {
             sleeper.continuation.resume()
             await Self.settle()
         }
-        state.withLock { $0.now = target }
         await Self.settle()
     }
 
