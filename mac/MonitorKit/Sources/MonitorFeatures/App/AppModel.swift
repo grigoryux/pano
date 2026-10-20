@@ -79,6 +79,8 @@ public final class AppModel {
     @ObservationIgnored var reloadTask: Task<Void, Never>?
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
+    /// Хвост цепочки передач настроек слою экранов: каждая следующая ждёт предыдущую.
+    @ObservationIgnored var configPush: Task<Void, Never>?
     @ObservationIgnored var bannerCounter = 0
     @ObservationIgnored var permissionWatchGeneration = 0
 
@@ -200,7 +202,7 @@ public final class AppModel {
         for task in streamTasks + Array(actionTasks.values) { task.cancel() }
         streamTasks = []
         actionTasks = [:]
-        for task in [tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, reloadTask, bootstrapTask] { task?.cancel() }
+        for task in [tickerTask, permissionWatch, journalWatch, installedWatch, bannerTask, reloadTask, bootstrapTask, configPush] { task?.cancel() }
         tickerTask = nil
         permissionWatch = nil
         journalWatch = nil
@@ -208,12 +210,14 @@ public final class AppModel {
         bannerTask = nil
         reloadTask = nil
         bootstrapTask = nil
+        configPush = nil
     }
 
     /// Первичная загрузка: настройки уходят слою экранов, проверяется право, читаются экраны, профили, журнал.
     func bootstrap() async {
-        await displays.setAutoApply(settings.autoRestore)
-        await displays.setTuning(settings.tuning)
+        pushAutoRestore()
+        pushTuning()
+        await configPush?.value
         await recheckPermission()
         await reloadCanvas()
         await reloadProfiles()

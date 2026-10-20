@@ -109,9 +109,12 @@ final class HiddenWindow {
         window.sendEvent(up)
     }
 
-    /// Нажатие по центру элемента с этим именем. `false` — вид такой рамки не записал.
+    /// Нажатие по центру элемента с этим именем. `false` — вид такой рамки не записал. Перед нажатием окну даётся
+    /// перерисоваться: после изменения модели кнопка включается и встаёт на место не мгновенно, а человек так быстро
+    /// не нажимает.
     @discardableResult
     func click(_ id: String) async -> Bool {
+        await settle(150)
         guard let frame = await frame(id) else { return false }
         click(at: CGPoint(x: frame.midX, y: frame.midY))
         return true

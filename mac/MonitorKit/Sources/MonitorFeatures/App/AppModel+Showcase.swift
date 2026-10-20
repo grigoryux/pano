@@ -32,6 +32,34 @@ extension AppModel {
         package var windowVisible = true
 
         package init() {}
+
+        /// Выставляет входы так, чтобы общее состояние получилось заданным (обратная сторона `RestoreStatus.derive`).
+        /// Нужно листам и тестам: «покажи окно в состоянии X» без ручной сборки слоёв.
+        package mutating func setStatus(_ status: RestoreStatus) {
+            display = DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true)
+            windows = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false)
+            permission = .granted
+            settings.autoRestore = true
+            switch status {
+            case .needsPermission(.notGranted): permission = .notGranted
+            case .needsPermission(.grantedToEarlierBuild): permission = .grantedToEarlierBuild
+            case .idle: break
+            case .settling: display.status = .settling(since: now.addingTimeInterval(-2))
+            case .restoring(let done, let total): display.status = .applying(done: done, total: total)
+            case .applied(let at): display.status = .applied(at: at)
+            case .paused: settings.autoRestore = false
+            case .assembling(let have, let want, let since):
+                display = DisplayLayerState(status: .assembling(have: have, want: want, since: since), hasProfile: true, setIsComplete: false)
+            case .partial(let placed, let total, let reasons):
+                windows.status = .restored(placed: placed, total: total, reasons: reasons, at: now)
+            case .noProfile:
+                display = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
+            case .failed(.storeCorrupt): display.status = .storeCorrupt
+            case .failed(.axUnresponsive): windows.status = .axUnresponsive
+            case .failed(.displayLayer(let reason)): display.status = .degraded(reason: reason)
+            case .failed(.windowLayer(let reason)): windows.status = .unavailable(reason: reason)
+            }
+        }
     }
 
     /// Модель на подставных службах с выставленным состоянием.

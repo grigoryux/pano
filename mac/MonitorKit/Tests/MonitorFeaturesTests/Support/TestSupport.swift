@@ -99,4 +99,16 @@ struct ModelRig {
     func waitForSleepers(_ count: Int = 1) async {
         _ = await eventually { time.clock.sleeperCount == count }
     }
+
+    /// Двигает время шагами, после каждого шага дожидаясь, что спящие задачи снова уснули: под нагрузкой (соседние
+    /// наборы тестов делят главный поток) задача может записаться на сон позже конца `advance` и «проспать» шаг.
+    func advance(_ seconds: Int, step: Int = 1, sleepers: Int = 1) async {
+        var left = seconds
+        while left > 0 {
+            let chunk = min(step, left)
+            await time.advance(chunk)
+            await waitForSleepers(sleepers)
+            left -= chunk
+        }
+    }
 }

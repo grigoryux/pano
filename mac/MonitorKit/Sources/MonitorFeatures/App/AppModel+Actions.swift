@@ -59,6 +59,30 @@ extension AppModel {
         }
     }
 
+    /// Передача настройки слою экранов — строго по порядку: быстрые «+ + +» на шаговике или «вкл-выкл» не должны прийти
+    /// навыворот (раньше каждая шла отдельной задачей, и слой мог остаться со старым значением, пока окно показывало новое).
+    /// Каждая передача читает значение В МОМЕНТ отправки, поэтому лишние промежуточные просто повторяют последнее.
+    func pushConfig(_ body: @escaping @MainActor (AppModel) async -> Void) {
+        let previous = configPush
+        let id = UUID()
+        let task = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await body(self)
+            self.actionTasks.removeValue(forKey: id)
+        }
+        actionTasks[id] = task
+        configPush = task
+    }
+
+    func pushAutoRestore() {
+        pushConfig { await $0.displays.setAutoApply($0.settings.autoRestore) }
+    }
+
+    func pushTuning() {
+        pushConfig { await $0.displays.setTuning($0.settings.tuning) }
+    }
+
     /// Ждёт, пока закончатся все запущенные нажатиями действия.
     func waitForActions() async {
         while let task = actionTasks.values.first {
@@ -201,7 +225,7 @@ extension AppModel {
         settings.autoRestore = on
         settingsStore.save(settings)
         stateChanged()
-        spawn { await $0.displays.setAutoApply(on) }
+        pushAutoRestore()
     }
 
     /// Пауза ожидания: значение подгоняется под допустимые пределы поля.
@@ -224,7 +248,7 @@ extension AppModel {
         guard tuning != settings.tuning else { return }
         settings.tuning = tuning
         settingsStore.save(settings)
-        spawn { await $0.displays.setTuning(tuning) }
+        pushTuning()
     }
 
     /// «Открывать при входе в Mac».

@@ -42,10 +42,10 @@ struct AppModelTests {
         #expect(rig.model.presentation.glyph.badge == .text("3/4"))
 
         await rig.waitForSleepers()
-        await rig.time.advance(1)
-        #expect(rig.model.presentation.title == "Ждём экраны 3 из 4 · 8 с", "секунда прошла — строка обновилась без события службы")
-        await rig.time.advance(4)
-        #expect(rig.model.presentation.title == "Ждём экраны 3 из 4 · 12 с")
+        await rig.advance(1)
+        #expect(await eventually { rig.model.presentation.title == "Ждём экраны 3 из 4 · 8 с" }, "секунда прошла — строка обновилась без события службы")
+        await rig.advance(4)
+        #expect(await eventually { rig.model.presentation.title == "Ждём экраны 3 из 4 · 12 с" })
         #expect(rig.time.clock.sleeperCount == 1, "тикает один таймер")
 
         rig.displays.emit(DisplayLayerState(status: .applied(at: rig.time.now), hasProfile: true, setIsComplete: true))
@@ -118,10 +118,10 @@ struct AppModelTests {
         rig.model.perform(.recheckPermission)
         await rig.model.waitForActions()
         await rig.waitForSleepers()
-        await rig.time.advance(30)
+        await rig.advance(30, step: 2)
         rig.model.perform(.openAccessibilitySettings)
         await rig.waitForSleepers()
-        await rig.time.advance(10)
+        await rig.advance(10, step: 2)
         #expect(rig.permissions.requestCount == 0, "ничего, кроме кнопки, запрос не показывает")
         #expect(rig.permissions.probeCount >= 3, "проба шла много раз")
 
@@ -266,7 +266,7 @@ struct AppModelTests {
         await rig.time.advance(5)
         #expect(rig.model.banner?.id == second, "прошло 10 с от первого, но только 5 от второго — второе на месте")
         await rig.time.advance(4)
-        #expect(rig.model.banner == nil, "второе исчезло через 8 с после появления")
+        #expect(await eventually { rig.model.banner == nil }, "второе исчезло через 8 с после появления")
         rig.model.stop()
     }
 
@@ -475,7 +475,7 @@ struct AppModelTests {
         await rig.time.advance(29)
         #expect(rig.model.installedUpdate == nil)
         await rig.time.advance(2)
-        #expect(rig.model.installedUpdate == InstalledUpdate(version: "0.2.0 (80)"))
+        #expect(await eventually { rig.model.installedUpdate == InstalledUpdate(version: "0.2.0 (80)") })
         rig.model.stop()
     }
 
