@@ -69,6 +69,8 @@ struct JournalPresenterTests {
                 "окна для набора ещё не запомнены — обычный путь первого запуска, не тревога")
         #expect(entry("window.restore_skipped", ["reason": "no_permission"]).tone == .attention, "без права — внимание")
         #expect(entry("window.permission", ["trusted": true]).tone == .good, "запуск с выданным правом — не тревога")
+        #expect(entry("coordinator.degraded", ["reason": "unknown_set"]).tone == .neutral, "незнакомый набор при первом запуске — не тревога")
+        #expect(entry("coordinator.degraded", ["reason": "partial"]).tone == .attention)
         #expect(entry("window.permission", ["trusted": false]).tone == .attention)
     }
 

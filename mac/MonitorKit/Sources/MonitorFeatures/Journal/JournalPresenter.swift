@@ -355,6 +355,9 @@ public enum JournalPresenter {
             if fields["aborted"] == .bool(true) { return .attention }
             if case .int(let planned)? = fields["planned"], planned > 0, fields["moved"] == .int(0) { return .attention }
             return .good
+        case "coordinator.degraded":
+            // Незнакомый набор — обычный первый запуск или новый набор экранов (раскладка ещё не запомнена), не тревога.
+            return fields["reason"] == .string("unknown_set") ? .neutral : .attention
         case "window.permission":
             // Пишется при каждой смене, в том числе при запуске («неизвестно» → «доверено»): выдано — спокойно-зелёное, не тревога.
             return fields["trusted"] == .bool(true) ? .good : .attention
