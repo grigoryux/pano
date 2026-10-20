@@ -150,6 +150,16 @@ public enum StatusPresenter {
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark")),
                 callToAction: StatusCallToAction(title: "Применить сейчас", command: .applyLayout)
             )
+        case .incompleteSet(let have, let want):
+            return StatusPresentation(
+                title: "Подключено \(RussianText.outOf(have, want)) экранов",
+                subtitle: "Подключите недостающий экран или сохраните раскладку для этого набора",
+                compact: "Неполный набор",
+                symbol: "display.trianglebadge.exclamationmark",
+                tone: .attention,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(have)/\(want)")),
+                callToAction: StatusCallToAction(title: "Сохранить для этого набора", command: .saveLayout)
+            )
         case .assembling(let have, let want, let since):
             let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)))
             return StatusPresentation(

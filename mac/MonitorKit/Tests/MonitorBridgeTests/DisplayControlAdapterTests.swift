@@ -179,6 +179,41 @@ struct DisplayControlAdapterTests {
         #expect(waiting != nil, "пока набор собирается, у призрака есть отсчёт")
     }
 
+    @Test("Недостающий экран не пришёл за срок: окно видит «набор неполный» (не «ждём 3 из 4» бесконечно); «Сохранить» для этого набора работает")
+    func incompleteSetCanBeSaved() async throws {
+        let h = try await savedHarness()
+        h.world.set([Screens.builtin(), Screens.left(), Screens.middle()])
+        await h.coordinator.ingest(.power(.wake))
+        await h.drive(50)
+        let last = try #require(h.last)
+        #expect(last.status == .incomplete(have: 3, want: 4), "\(last.status)")
+        let canvas = await h.adapter.currentMonitors()
+        #expect(canvas.monitor(for: "правая")?.presence == .ghost(waitingSince: nil), "пунктир без отсчёта")
+        let saved = await h.call { await h.adapter.saveCurrentLayout() }
+        #expect(saved.kind == .done && saved.count == 3, "\(saved)")
+        await h.drive(1)
+        #expect(h.last?.status == .idle, "\(h.last as Any)")
+        #expect(h.last?.hasProfile == true && h.last?.setIsComplete == true)
+        #expect((await h.adapter.profiles()).count == 2, "раскладка набора из четырёх осталась, добавлена раскладка из трёх")
+    }
+
+    @Test("Режим тени: экраны переставлены — окно видит «стоят не так, сдвинула бы 2»; включили автовосстановление — применено само")
+    func shadowThenAutoApply() async throws {
+        let h = try await savedHarness()
+        h.world.set(Screens.swapped())
+        await h.reconfigure()
+        await h.drive(10)
+        #expect(h.last?.status == .differs(changes: 2), "\(h.last as Any)")
+        await h.adapter.setAutoApply(true)
+        await h.drive(6)
+        #expect(h.world.origin(of: "TriFold-L") == CGPoint(x: -2048, y: -1280))
+        #expect(h.world.origin(of: "TriFold-M") == CGPoint(x: 0, y: -1280))
+        guard case .applied? = h.last?.status else {
+            Issue.record("ожидалось «применено», а вышло \(h.last as Any)")
+            return
+        }
+    }
+
     @Test("Проверка записи: экраны сдвинулись, продержались и вернулись; итог «работает», положения как были")
     func writeCheckWorks() async throws {
         let h = try await savedHarness()

@@ -172,19 +172,26 @@ public enum Stabilizer {
             context.applyFinished(result)
         case .autoApplyChanged(let on):
             context.state.autoApply = on
+            // Включили автовосстановление, пока экраны стоят не так, как сохранено (режим тени): применяем сразу, а не ждём нового
+            // колбэка — владелец только что видел «стоят не так» и включил переключатель, чтобы это исправилось.
+            if on, case .shadow = context.state.status, context.state.phase == .watching || context.state.phase == .idle,
+               let snapshot = context.state.snapshot {
+                context.reevaluate(snapshot)
+            }
         case .documentChanged(let document):
             let before = context.state.document
             context.state.document = document
             context.state.autoApply = document.autoApply
             switch context.state.phase {
-            case .degraded:
-                context.beginCollecting()
-            case .watching, .idle:
+            case .degraded, .watching, .idle:
                 // Раскладку для набора сохранили, обновили или удалили: если подбор профиля изменился, оцениваем нынешний набор
-                // заново, не дожидаясь нового колбэка (иначе после удаления окно так и говорило бы «всё на месте»). Набор не менялся —
-                // снимок свежий, ждать тишины незачем.
-                if let snapshot = context.state.snapshot, Self.matchKey(snapshot, before) != Self.matchKey(snapshot, document) {
-                    context.reevaluate(snapshot)
+                // заново, не дожидаясь нового колбэка (иначе после удаления окно так и говорило бы «всё на месте», а после сохранения
+                // для неполного набора слой ещё 45 секунд ждал бы недостающий экран). Набор не менялся — снимок свежий (в «не
+                // удалось» слой опрашивает его раз в 5 с), ждать тишины незачем. Снимка нет — собираем набор с начала.
+                if let snapshot = context.state.snapshot {
+                    if Self.matchKey(snapshot, before) != Self.matchKey(snapshot, document) { context.reevaluate(snapshot) }
+                } else if context.state.phase == .degraded {
+                    context.beginCollecting()
                 }
             default:
                 break

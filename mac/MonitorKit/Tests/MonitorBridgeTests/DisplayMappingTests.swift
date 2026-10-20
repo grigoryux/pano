@@ -50,13 +50,13 @@ struct DisplayMappingTests {
         #expect(later == .settling(since: now))
     }
 
-    @Test("Не дождались экрана, но слой слушает дальше: окну это всё то же ожидание с прежним началом")
-    func partialStaysAssembling() {
+    @Test("Не дождались экрана: окну это «набор неполный», а не вечное «ждём N с» — иначе «Сохранить» было бы недоступно")
+    func partialIsIncomplete() {
         let waiting = DisplayMapping.status(.assembling(have: 3, want: 4, since: since), previous: nil, now: now, lastApplyChanged: 0)
         #expect(DisplayMapping.status(.partial(have: 3, want: 4), previous: waiting, now: now, lastApplyChanged: 0)
-            == .assembling(have: 3, want: 4, since: since))
+            == .incomplete(have: 3, want: 4))
         #expect(DisplayMapping.status(.partial(have: 3, want: 4), previous: nil, now: now, lastApplyChanged: 0)
-            == .assembling(have: 3, want: 4, since: now))
+            == .incomplete(have: 3, want: 4))
     }
 
     @Test("Запись раскладки: сколько экранов сдвигается; запись одной транзакцией, поэтому «0 из N»")

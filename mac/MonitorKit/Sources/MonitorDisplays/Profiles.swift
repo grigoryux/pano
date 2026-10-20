@@ -111,6 +111,7 @@ public enum ProfileMatcher {
     /// Стабилизатор (M3) по ним решает: применять меньший профиль или ждать большего.
     public static func candidates(snapshot: DisplaySnapshot, document: LayoutDocument) -> (complete: DisplayProfile?, partial: PartialMatch?) {
         let present = Set(DisplaySetFingerprint.tokens(for: snapshot.displays))
+        let switchedOff = switchedOffTokens(snapshot)
         var bestComplete: DisplayProfile?
         var bestPartial: (match: PartialMatch, overlap: Int)?
 
@@ -125,6 +126,9 @@ public enum ProfileMatcher {
                     bestComplete = profile
                 }
             } else {
+                // Не хватает только экранов, которые система видит, но держит выключенными (закрытая крышка): они не «придут», ждать
+                // их нечего, и профиль с ними — не кандидат (для набора с закрытой крышкой нужна своя раскладка).
+                if missing.isSubset(of: switchedOff) { continue }
                 let overlap = required.count - missing.count
                 guard overlap > 0 else { continue }
                 let missingKeys = profile.layouts.filter { missing.contains($0.token) }.map(\.key)
@@ -143,6 +147,13 @@ public enum ProfileMatcher {
             bestPartial = nil
         }
         return (bestComplete, bestPartial?.match)
+    }
+
+    /// Токены экранов, которые подключены, но выключены: встроенный при закрытой крышке.
+    static func switchedOffTokens(_ snapshot: DisplaySnapshot) -> Set<String> {
+        let inactive = snapshot.displays.filter { !$0.isActive }
+        let ordinals = Ordinals.assign(inactive)
+        return Set(inactive.map { "\($0.key)#\(ordinals[$0.runtimeID] ?? 0)" })
     }
 
     /// Привязка экранов профиля к живым экранам по токену `ключ#номер`.

@@ -80,6 +80,29 @@ struct MatcherTests {
         #expect(partial.missing.map(\.name) == ["TriFold-R"])
     }
 
+    @Test("Крышка закрыта: встроенный экран виден системе, но выключен — профиль с ним не «неполный набор», ждать нечего")
+    func switchedOffDisplayIsNotAwaited() {
+        let profile = Fixture.profile()
+        let lidClosed = DisplaySnapshot(
+            capturedAt: Date(), displays: [Fixture.builtin(active: false), Fixture.left(), Fixture.middle(), Fixture.right()], mainID: 4)
+        #expect(ProfileMatcher.match(snapshot: lidClosed, document: document(profile)) == .unknown,
+                "экран из профиля не придёт: он выключен, а не опаздывает")
+        // Раскладка для набора с закрытой крышкой сохранена: она подходит сразу, большой профиль не ждём.
+        let closedProfile = Fixture.profile(from: lidClosed, name: "Крышка закрыта")
+        let candidates = ProfileMatcher.candidates(snapshot: lidClosed, document: document(profile, closedProfile))
+        #expect(candidates.complete == closedProfile)
+        #expect(candidates.partial == nil, "ждать выключенный встроенный экран нечего")
+    }
+
+    @Test("Экрана нет вовсе (не онлайн) — по-прежнему «неполный набор»: он может прийти позже")
+    func absentDisplayIsStillAwaited() {
+        let absent = DisplaySnapshot(capturedAt: Date(), displays: [Fixture.builtin(), Fixture.left(), Fixture.middle()], mainID: 1)
+        guard case .partial = ProfileMatcher.match(snapshot: absent, document: document(Fixture.profile())) else {
+            Issue.record("ожидался .partial")
+            return
+        }
+    }
+
     @Test("Побеждает самый большой из подходящих профилей")
     func largestSatisfiedWins() {
         let small = Fixture.profile(

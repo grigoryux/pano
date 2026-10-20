@@ -29,7 +29,17 @@ struct StatusDerivationTests {
         #expect(derive(display: .settling(since: now), autoRestore: false) == .settling, "идущая работа важнее")
         #expect(derive(display: .degraded(reason: "x"), autoRestore: false) == .failed(.displayApplyFailed(reason: "x")))
         #expect(derive(display: .idle, autoRestore: false) == .paused, "разницы нет — по-прежнему «выключено»")
+        #expect(derive(display: .differs(changes: 2), autoRestore: true) == .idle,
+                "автовосстановление включили, а «стоят не так» ещё не обновилось: слой вот-вот применит, показывать нечего")
         #expect(!RestoreStatus.layoutDiffers(changes: 2).isBusy, "применить можно: кнопки не гасятся")
+    }
+
+    @Test("Набор неполный и слой больше не ждёт: «неполный набор» — не «занято»: сохранить для этого набора можно; выше «нужен доступ»")
+    func incompleteSet() {
+        #expect(derive(display: .incomplete(have: 3, want: 4)) == .incompleteSet(have: 3, want: 4))
+        #expect(derive(permission: .notGranted, display: .incomplete(have: 3, want: 4)) == .incompleteSet(have: 3, want: 4))
+        #expect(derive(display: .assembling(have: 3, want: 4, since: now)) == .assembling(have: 3, want: 4, since: now), "пока ждём — «ждём»")
+        #expect(!RestoreStatus.incompleteSet(have: 3, want: 4).isBusy, "иначе «Сохранить» гасло бы навсегда")
     }
 
     @Test("Право: не выдано и выдано прежней сборке — «нужен доступ»; «не проверено» не пугает")

@@ -60,6 +60,10 @@ struct StatusPresenterTests {
         #expect(differs.callToAction == StatusCallToAction(title: "Применить сейчас", command: .applyLayout))
         #expect(differs.glyph.badge == .symbol("exclamationmark"))
         #expect(present(.layoutDiffers(changes: 5)).subtitle?.hasSuffix("5 экранов") == true)
+        let incomplete = present(.incompleteSet(have: 3, want: 4))
+        #expect(incomplete.title == "Подключено 3 из 4 экранов")
+        #expect(incomplete.callToAction == StatusCallToAction(title: "Сохранить для этого набора", command: .saveLayout))
+        #expect(incomplete.glyph.badge == .text("3/4") && incomplete.tone == .attention)
         #expect(present(.paused).title == "Автовосстановление выключено")
         #expect(present(.paused).tone == .neutral)
         #expect(present(.paused).subtitle?.contains("записывает в журнал") == true, "объясняет режим тени")
@@ -136,7 +140,7 @@ struct StatusPresenterTests {
     @Test("Каждое состояние имеет заголовок, короткую подпись, значок и подсказку; подсказка склеивает заголовок и пояснение")
     func everyStatusIsPresentable() {
         let all = MonitorFixtures.allStatuses(now: now)
-        #expect(all.count == 16)
+        #expect(all.count == 17)
         for (name, status) in all {
             let presentation = present(status)
             #expect(!presentation.title.isEmpty, "\(name): заголовок")

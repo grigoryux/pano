@@ -69,6 +69,59 @@ struct DocumentChangeTests {
         #expect(h.lastVerified?.isComplete == true)
     }
 
+    @Test("Набор неполный (правой нет), раскладку для него сохранили: принято сразу, без нового ожидания «недостающего» экрана")
+    func savingForIncompleteSetIsImmediate() async throws {
+        let displays = [Fixture.builtin(), Fixture.left(), Fixture.middle()]
+        let h = try Harness(displays: displays, autoApply: false)
+        await h.start()
+        await h.hint(.power(.wake))
+        await h.drive(50)
+        #expect(h.statuses.last == DisplayLayerStatus.partial(have: 3, want: 4), "\(h.statuses.last as Any)")
+        try await h.coordinator.store.saveCurrent(snapshot: h.world.current)
+        await h.coordinator.reloadDocument()
+        await h.settle()
+        #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect, "\(h.statuses.last as Any)")
+        #expect(h.lastVerified?.isComplete == true)
+        #expect(h.world.commitAttempts == 0)
+    }
+
+    @Test("Крышка закрыта, раскладки для такого набора нет: через 10 с «нет раскладки» (а не вечное ожидание встроенного экрана)")
+    func closedLidIsAnUnknownSetNotAnIncompleteOne() async throws {
+        let closed = [Fixture.builtin(active: false), Fixture.left(), Fixture.middle(), Fixture.right()]
+        let h = try Harness(displays: closed, autoApply: false, mainID: 4)
+        await h.start()
+        await h.hint(.power(.wake))
+        await h.drive(14)
+        #expect(h.statuses.last == DisplayLayerStatus.noProfile, "\(h.statuses.last as Any)")
+        #expect(!h.statuses.contains { if case .partial = $0 { true } else { false } })
+    }
+
+    @Test("Автовосстановление включили, пока экраны стоят не так (режим тени): раскладка применяется сразу, без нового колбэка")
+    func turningAutoApplyOnAppliesWhatShadowOnlyReported() async throws {
+        let h = try Harness(displays: Fixture.swappedSet(), autoApply: false)
+        await h.start()
+        await h.drive(8)
+        #expect(h.statuses.last == DisplayLayerStatus.shadow(wouldChange: 2))
+        #expect(h.world.commitAttempts == 0)
+        try await h.coordinator.setAutoApply(true)
+        await h.drive(6)
+        #expect(h.world.commits.count == 1)
+        #expect(h.statuses.last == DisplayLayerStatus.applied(changed: 2), "\(h.statuses.last as Any)")
+        #expect(DisplayDiff.compare(snapshot: h.world.current, profile: Fixture.profile()).isEmpty)
+    }
+
+    @Test("Автовосстановление включили при верной раскладке: ничего не применяется и нового подтверждения для окон нет")
+    func turningAutoApplyOnWhenCorrectDoesNothing() async throws {
+        let h = try Harness(displays: Fixture.good().displays, autoApply: false)
+        await h.start()
+        await h.drive(8)
+        let epochs = h.verifiedEpochs.count
+        try await h.coordinator.setAutoApply(true)
+        await h.drive(6)
+        #expect(h.world.commitAttempts == 0)
+        #expect(h.verifiedEpochs.count == epochs)
+    }
+
     @Test("Во время проверки записи изменение раскладок запоминается, но слой не вмешивается")
     func documentChangeDuringWriteCheckIsDeferred() async throws {
         let h = try Harness(displays: Fixture.good().displays, autoApply: false)

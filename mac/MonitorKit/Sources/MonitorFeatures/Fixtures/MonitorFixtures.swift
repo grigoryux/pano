@@ -146,6 +146,7 @@ public enum MonitorFixtures {
             ("applied", .applied(at: now.addingTimeInterval(-90))),
             ("paused", .paused),
             ("layoutDiffers", .layoutDiffers(changes: 2)),
+            ("incompleteSet", .incompleteSet(have: 3, want: 4)),
             ("assembling", .assembling(have: 3, want: 4, since: now.addingTimeInterval(-7))),
             ("partial", .partial(placed: 7, total: 9, reasons: [PartialReason(.appNotRunning, 1), PartialReason(.otherSpace, 1)])),
             ("noProfile", .noProfile),

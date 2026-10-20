@@ -17,6 +17,7 @@ private func context(for name: String) -> ActionContext {
     case "needsPermission-earlier-build": ActionContext(permission: .grantedToEarlierBuild)
     case "assembling": ActionContext(setIsComplete: false)
     case "noProfile": ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false)
+    case "incompleteSet": ActionContext(autoRestore: false, hasLayoutProfile: false, hasWindowProfile: false, setIsComplete: false)
     case "paused", "layoutDiffers": ActionContext(autoRestore: false)
     case "applied", "partial": ActionContext(autoRestore: true, canUndo: true)
     case "failed-storeCorrupt": ActionContext(hasLayoutProfile: false)
@@ -112,9 +113,9 @@ func statusSheets() -> [Sheet] {
             statuses: pick(["needsPermission-earlier-build", "failed-displayApply", "failed-windowLayer"])
         ),
         statusSheet(
-            name: "statuses-f", title: "Состояния · режим тени",
-            subtitle: "Автовосстановление выключено: программа покажет, что экраны стоят не так, как сохранено, и предложит применить",
-            statuses: pick(["paused", "layoutDiffers"])
+            name: "statuses-f", title: "Состояния · режим тени и неполный набор",
+            subtitle: "Автовосстановление выключено: «стоят не так» с призывом применить; «неполный набор» после срока ожидания — с призывом сохранить",
+            statuses: pick(["paused", "layoutDiffers", "incompleteSet"])
         ),
         glyphSheet(),
     ]

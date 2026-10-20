@@ -43,6 +43,8 @@ public enum RestoreStatus: Sendable, Equatable {
     case paused
     /// Автовосстановление выключено, а экраны стоят не так, как сохранено: `changes` экранов сдвинула бы. Призыв «Применить сейчас».
     case layoutDiffers(changes: Int)
+    /// Подключено `have` экранов из `want`, недостающий не пришёл за срок ожидания. Призыв «Сохранить для этого набора».
+    case incompleteSet(have: Int, want: Int)
     /// Набор неполный: есть `have` экранов из `want`, ждём с момента `since`.
     case assembling(have: Int, want: Int, since: Date)
     /// Окна вернулись не все.
@@ -71,7 +73,7 @@ extension RestoreStatus {
     /// Сводит состояния слоёв и права в одно. Порядок (первое подходящее):
     /// 1. отказы (повреждённый файл, слой не работает, Accessibility молчит);
     /// 2. идёт работа: запись раскладки или окон → сбор набора → «экраны меняются»;
-    /// 3. экраны стоят не так, как сохранено (режим тени);
+    /// 3. экраны стоят не так, как сохранено (режим тени) или набор неполный и слой больше не ждёт;
     /// 4. нет права на окна;
     /// 5. окна вернулись не все;
     /// 6. для набора нет раскладки;
@@ -101,7 +103,9 @@ extension RestoreStatus {
         if case .settling = input.display { return .settling }
 
         // Раскладку экранов можно поправить прямо сейчас (и без права на окна), поэтому «стоят не так» выше «нужен доступ».
-        if case .differs(let changes) = input.display { return .layoutDiffers(changes: changes) }
+        // Включено автовосстановление — «стоят не так» устарело: слой вот-вот применит раскладку (см. стабилизатор), показывать нечего.
+        if case .differs(let changes) = input.display, !input.autoRestore { return .layoutDiffers(changes: changes) }
+        if case .incomplete(let have, let want) = input.display { return .incompleteSet(have: have, want: want) }
 
         switch input.permission {
         case .notGranted: return .needsPermission(.notGranted)

@@ -54,6 +54,8 @@ extension AppModel {
             case .layoutDiffers(let changes):
                 display.status = .differs(changes: changes)
                 settings.autoRestore = false
+            case .incompleteSet(let have, let want):
+                display = DisplayLayerState(status: .incomplete(have: have, want: want), hasProfile: false, setIsComplete: false)
             case .assembling(let have, let want, let since):
                 display = DisplayLayerState(status: .assembling(have: have, want: want, since: since), hasProfile: true, setIsComplete: false)
             case .partial(let placed, let total, let reasons):

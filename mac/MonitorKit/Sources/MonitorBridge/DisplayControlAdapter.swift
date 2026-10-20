@@ -132,7 +132,6 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         let waitingSince: Date?
         switch state.status {
         case .assembling(_, _, let since): waitingSince = since
-        case .partial: waitingSince = state.collectingSinceWall
         default: waitingSince = nil
         }
         return DisplayMapping.canvas(snapshot: snapshot, document: document, waitingSince: waitingSince)

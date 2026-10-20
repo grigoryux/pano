@@ -40,19 +40,29 @@ enum DisplayMapping {
         case .noProfile:
             return .noProfile
         case .partial(let have, let want):
-            // Недостающий экран не пришёл за срок, но слой слушает дальше: для окна это всё то же ожидание.
-            if case .assembling(_, _, let since)? = previous { return .assembling(have: have, want: want, since: since) }
-            return .assembling(have: have, want: want, since: now)
+            // Недостающий экран не пришёл за срок. Слой слушает дальше, но «ждём N с» бесконечно — неправда, и кнопка «Сохранить»
+            // обязана работать (набор с закрытой крышкой или без одной панели — тоже набор): окно видит «набор неполный».
+            return .incomplete(have: have, want: want)
         case .failed(let failure):
             return .degraded(reason: DisplayTexts.reason(failure))
         }
     }
 
     /// Снимок слоя для окна: статус плюс то, что нужно кнопкам (есть ли раскладка набора, полон ли набор).
+    ///
+    /// «Набор полон» — слово слоя, а не сверка с самым большим профилем: пока слой ждёт недостающий экран или сдался («набор неполный»),
+    /// набор неполон; а когда слой принял раскладку именно для этих экранов (владелец сохранил её для набора без одной панели или
+    /// с закрытой крышкой), он полон, хотя профиль побольше ещё хранится.
     static func layerState(status: DisplayStatus, snapshot: DisplaySnapshot?, document: LayoutDocument) -> DisplayLayerState {
-        guard let snapshot else { return DisplayLayerState(status: status, hasProfile: false, setIsComplete: true) }
+        let complete: Bool
+        switch status {
+        case .incomplete: complete = false
+        case .assembling(let have, let want, _): complete = have >= want
+        default: complete = true
+        }
+        guard let snapshot else { return DisplayLayerState(status: status, hasProfile: false, setIsComplete: complete) }
         let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
-        return DisplayLayerState(status: status, hasProfile: candidates.complete != nil, setIsComplete: candidates.partial == nil)
+        return DisplayLayerState(status: status, hasProfile: candidates.complete != nil, setIsComplete: complete)
     }
 
     // MARK: Холст
@@ -84,7 +94,7 @@ enum DisplayMapping {
             if display.isActive {
                 monitors.append(CanvasMonitor(
                     slot: slot, name: label(for: display), bounds: display.bounds, presence: .active, isBuiltIn: display.evidence.isBuiltin))
-            } else if let layout = profile?.layouts.first(where: { $0.slot == slot }) {
+            } else if let layout = savedLayout(for: slot, in: document) {
                 // Выключенный экран система рисует где попало; ставим его туда, где он стоит в сохранённой раскладке.
                 monitors.append(CanvasMonitor(
                     slot: slot, name: label(for: display), bounds: frame(of: layout), presence: .inactive, isBuiltIn: display.evidence.isBuiltin))
@@ -166,6 +176,14 @@ enum DisplayMapping {
     static func label(for layout: SlotLayout) -> String {
         if !layout.key.name.isEmpty { return layout.key.name }
         return layout.slot == "ноутбук" ? builtInLabel : layout.slot.rawValue
+    }
+
+    /// Где место стоит в самой свежей раскладке, в которой оно есть (выключенному экрану своей раскладки может и не быть).
+    private static func savedLayout(for slot: SlotID, in document: LayoutDocument) -> SlotLayout? {
+        document.profiles
+            .sorted { $0.savedAt > $1.savedAt }
+            .lazy.compactMap { profile in profile.layouts.first { $0.slot == slot } }
+            .first
     }
 
     private static func frame(of layout: SlotLayout) -> CGRect {

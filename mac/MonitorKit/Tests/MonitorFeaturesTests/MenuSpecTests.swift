@@ -117,6 +117,13 @@ struct MenuSpecTests {
         #expect(!enabled(menu).contains(Self.saveWindows))
     }
 
+    @Test("Набор неполный и слой больше не ждёт: «Сохранить» доступно (раскладка для этого набора), «Применить» — нет")
+    func incompleteSetCanBeSaved() {
+        let menu = spec(.incompleteSet(have: 3, want: 4), ActionContext(hasLayoutProfile: false, setIsComplete: false))
+        #expect(enabled(menu).contains(Self.save))
+        #expect(!enabled(menu).contains(Self.apply))
+    }
+
     @Test("Переключатель автовосстановления показывает текущее значение и выключается только при отказе слоя")
     func autoRestoreToggle() {
         func toggle(_ menu: MenuSpec) -> (Bool, Bool)? {
