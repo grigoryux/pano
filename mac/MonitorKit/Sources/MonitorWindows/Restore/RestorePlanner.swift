@@ -80,12 +80,19 @@ public struct RestorePlan: Sendable, Equatable {
     public var pending: [PendingRecord]
     /// Живые обычные окна, для которых записи не нашлось: они остаются нетронутыми.
     public var untouchedWindows: Int
+    /// С каким живым окном запись оказалась в паре (номер записи → окно) — у ВСЕХ записей сопоставления, в том числе вне
+    /// `onlyRecords`: по ним координатор помнит, какое окно — то самое (запрет пары по столам его не касается).
+    public var pairs: [UUID: WindowHandle]
 
-    public init(moves: [WindowMove] = [], skipped: [PlanSkip] = [], pending: [PendingRecord] = [], untouchedWindows: Int = 0) {
+    public init(
+        moves: [WindowMove] = [], skipped: [PlanSkip] = [], pending: [PendingRecord] = [], untouchedWindows: Int = 0,
+        pairs: [UUID: WindowHandle] = [:]
+    ) {
         self.moves = moves
         self.skipped = skipped
         self.pending = pending
         self.untouchedWindows = untouchedWindows
+        self.pairs = pairs
     }
 
     /// «Сдвинула бы N окон».
@@ -109,6 +116,8 @@ public struct PlanOptions: Sendable, Equatable {
     public var tolerance: FrameTolerance
     /// Окна, которые мы сами поставили для записи в этом запуске: запрет пары по столам их не касается (`DesktopRules.placed`).
     public var placedHandles: [UUID: WindowHandle]
+    /// Номер окна оконного сервера, с которым запись была в паре на своём столе: то же окно запрет не касается (`DesktopRules.paired`).
+    public var pairedNumbers: [UUID: Int]
 
     public init(
         minimumSizes: [String: CGSize] = [:],
@@ -117,7 +126,8 @@ public struct PlanOptions: Sendable, Equatable {
         overridden: Set<UUID> = [],
         onlyRecords: Set<UUID>? = nil,
         tolerance: FrameTolerance = .standard,
-        placedHandles: [UUID: WindowHandle] = [:]
+        placedHandles: [UUID: WindowHandle] = [:],
+        pairedNumbers: [UUID: Int] = [:]
     ) {
         self.minimumSizes = minimumSizes
         self.attempts = attempts
@@ -126,6 +136,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.onlyRecords = onlyRecords
         self.tolerance = tolerance
         self.placedHandles = placedHandles
+        self.pairedNumbers = pairedNumbers
     }
 }
 
@@ -143,7 +154,8 @@ public enum RestorePlanner {
         // возвращённой записи могло бы достаться отложенной (то же приложение, тот же размер) и уехать с места.
         // `onlyRecords` лишь ограничивает, о каких записях строится план.
         let live = scan.windows.filter(\.isTracked)
-        let matcher = WindowMatcher(areas: areas, desktops: DesktopRules.of(scan, placed: options.placedHandles))
+        let rules = DesktopRules.of(scan, placed: options.placedHandles, paired: options.pairedNumbers)
+        let matcher = WindowMatcher(areas: areas, desktops: rules)
         let result = matcher.match(records: records, live: live)
         func isPlanned(_ index: Int) -> Bool {
             options.onlyRecords.map { $0.contains(records[index].id) } ?? true
@@ -151,6 +163,7 @@ public enum RestorePlanner {
 
         var plan = RestorePlan()
         plan.untouchedWindows = result.unmatchedLive.count
+        for pair in result.pairs { plan.pairs[records[pair.record].id] = live[pair.live].handle }
 
         for pair in result.pairs where isPlanned(pair.record) {
             let record = records[pair.record]

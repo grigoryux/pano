@@ -43,6 +43,8 @@ public struct DesktopsProbe: Sendable, Equatable {
     public var unanswered = 0
     /// Видимых окон, которые источник отнёс не к открытому столу их экрана.
     public var visibilityMisses = 0
+    /// Видимые окна по виду ответа системы (свой экран, соседний, неоткрытый стол, «на всех», без ответа).
+    public var visibleAnswers = DesktopAnnotator.VisibleAnswers()
     /// Почему файл настроек не годится (`SpacesFileReader.Failure`); `nil` — разобран.
     public var fileFailure: String?
     public var fileMilliseconds = 0.0
@@ -95,7 +97,8 @@ extension SelfChecks {
                 case .unknown: probe.unanswered += 1
                 }
             }
-            probe.visibilityMisses = DesktopAnnotator.visibilityMisses(windows, layout: layout, slotBounds: slotBounds, answers: answers)
+            probe.visibleAnswers = DesktopAnnotator.visibleAnswers(windows, layout: layout, slotBounds: slotBounds, answers: answers)
+            probe.visibilityMisses = probe.visibleAnswers.misses
         }
 
         let file = SpacesFileReader()

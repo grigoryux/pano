@@ -133,6 +133,8 @@ enum WindowMapping {
         case .noProfile: refusal = "окна для этого набора экранов ещё не записаны"
         case .noPermission: refusal = "нужен «Универсальный доступ» — откройте «Права»"
         case .displaysNotVerified: refusal = "экраны ещё не подтверждены — подождите несколько секунд"
+        case .aborted where report.desktopChanged:
+            refusal = "рабочий стол сменился, пока программа искала окна, — ничего не сдвинуто, нажмите «Вернуть» ещё раз"
         case .aborted: refusal = "экраны изменились во время возврата окон — повторите"
         case .busy: refusal = "возврат окон уже идёт — подождите"
         }

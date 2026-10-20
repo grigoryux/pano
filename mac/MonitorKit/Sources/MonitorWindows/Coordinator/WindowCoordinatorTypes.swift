@@ -36,6 +36,10 @@ public struct WindowSettings: Sendable, Equatable {
     /// Через сколько после смены рабочего стола столы перечитываются ещё раз (первый раз — сразу): за время анимации перехода
     /// оконный сервер ещё не всё переложил. Пачка переключений склеивается в один такой пересчёт после последнего.
     public var spaceSettleDelay: Duration = .milliseconds(500)
+    /// Сколько раз подряд автоматический проход откладывается из-за смены открытого стола во время опроса (повтор — через
+    /// `spaceSettleDelay`). Дальше — не повторяем сами: отложенные ждут обычных поводов (смена стола, запуск приложения, пробуждение),
+    /// а «Вернуть» работает всегда. Предел — против бесконечного опроса Accessibility, если раскладка столов «мигает».
+    public var maximumDesktopPostponements = 5
     /// Через сколько правка «последнего хорошего» сдвигает прежнее поколение.
     public var generationRollInterval: TimeInterval = 30 * 60
 
@@ -226,10 +230,14 @@ public struct RestoreReport: Sendable, Equatable {
     public var clamped = 0
     public var refused = 0
     public var unresponsive = 0
+    /// `.aborted` потому, что открытый рабочий стол сменился за время опроса настоящего прохода: окна опроса — с разных столов, пары
+    /// по столам ненадёжны, и ничего не сдвинуто (автоматический проход повторится сам через `spaceSettleDelay`).
+    public var desktopChanged: Bool
 
-    public init(outcome: Outcome, plan: RestorePlan? = nil) {
+    public init(outcome: Outcome, plan: RestorePlan? = nil, desktopChanged: Bool = false) {
         self.outcome = outcome
         self.plan = plan
+        self.desktopChanged = desktopChanged
     }
 
     public var wouldMove: Int { plan?.wouldMove ?? 0 }

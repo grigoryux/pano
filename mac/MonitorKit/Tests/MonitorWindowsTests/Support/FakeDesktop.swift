@@ -73,6 +73,8 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         var stopsWhenCancelled = false
         /// Вызывается в начале каждого перемещения (до шлагбаума): тест может заглянуть в координатор, пока проход идёт.
         var onMove: (@Sendable (MoveRequest) async -> Void)?
+        /// Вызывается посреди каждого опроса окон с его номером по счёту: тест может «сменить стол» во время опроса.
+        var onScan: (@Sendable (Int) -> Void)?
         /// Ждущие, пока закончится столько-то перемещений.
         var finishWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
         var scanCount = 0
@@ -187,6 +189,10 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         state.withLock { $0.stopsWhenCancelled = stops }
     }
 
+    func setOnScan(_ hook: (@Sendable (Int) -> Void)?) {
+        state.withLock { $0.onScan = hook }
+    }
+
     func setOnMove(_ hook: (@Sendable (MoveRequest) async -> Void)?) {
         state.withLock { $0.onMove = hook }
     }
@@ -234,8 +240,12 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     }
 
     func scan() async -> WindowScan {
-        state.withLock { $0.scanCount += 1 }
+        let (hook, count) = state.withLock { state -> ((@Sendable (Int) -> Void)?, Int) in
+            state.scanCount += 1
+            return (state.onScan, state.scanCount)
+        }
         await scanLatch.pass()
+        hook?(count)
         return state.withLock { state in
             // Как у настоящей склейки описи: окно Accessibility несёт номер своего окна сервера (здесь — номер окна стенда), и
             // не свёрнутые окна — на экране.
@@ -253,7 +263,8 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
                 windows: windows,
                 cgOnly: state.cgOnly,
                 runningBundleIDs: state.running,
-                runningPIDs: Set(state.windows.values.map(\.handle.pid)),
+                // Как у настоящего опроса: запущены все приложения, в том числе те, чьи окна сейчас только на других столах.
+                runningPIDs: Set(state.windows.values.map(\.handle.pid)).union(state.cgOnly.map(\.pid)).subtracting(state.deadPIDs),
                 unresponsiveBundleIDs: state.unresponsive,
                 appsScanned: state.running.count,
                 windowServerCount: state.windows.count + state.cgOnly.count,

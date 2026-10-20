@@ -12,6 +12,8 @@ import MonitorCore
 //   • снимки профиля — только когда открыт `CaptureGate`: дешёвая сводка раз в 2 с, опрос Accessibility после
 //     5 с покоя и без перетаскивания; если за время опроса окна сдвинулись — опрос выбрасывается;
 //   • отложенные записи повторяются по смене стола (+400 мс), запуску приложения (+1,5 с), пробуждению;
+//   • открытый рабочий стол сменился за время опроса настоящего прохода — проход ничего не двигает (окна опроса с разных столов) и
+//     сам повторяется через 0,5 с; «Вернуть» в таком случае — отказ словами;
 //   • всё, что записано в окна, идёт в журнал отмены последнего восстановления (он живёт в пределах набора экранов);
 //   • «призраки» для холста (`ghosts()`): записи активного слоя профиля и их состояние (на месте / сдвинет / ждёт) по
 //     последнему плану или опросу, без нового живого опроса; владелец переносит призрака (`movePlacement`) и убирает
@@ -173,6 +175,22 @@ public actor WindowCoordinator {
     /// весь запуск (а не эпоху: возврат с переподключения проверяется уже в новой эпохе), чистится по завершившимся процессам.
     private var placedHandles: [UUID: WindowHandle] = [:]
 
+    /// С каким окном оконного сервера запись была в паре НА СВОЁМ столе (по надёжным столам опроса: план, «Запомнить», привязка
+    /// снимков): то же окно двойником быть не может, и запрет пары по столам его не касается — владелец мог перенести окно на другой
+    /// стол того же экрана через Mission Control и не нажать «Запомнить». Номер окна живёт, пока живо окно: процесс завершился —
+    /// забываем. Только память.
+    private struct PairedWindow: Equatable {
+        var number: Int
+        var pid: Int32
+    }
+    private var pairedWindows: [UUID: PairedWindow] = [:]
+
+    /// Автоматический проход, отложенный потому, что открытый стол сменился во время его опроса: повтор через `spaceSettleDelay`.
+    private var postponedPass: PassRequest?
+    private var postponedTimer: Wakeup?
+    /// Сколько раз подряд проход откладывался из-за смены стола (предел — `maximumDesktopPostponements`).
+    private var postponedInARow = 0
+
     /// Окна, которые последний план сдвинул бы (номер окна оконного сервера → запись и где окно стояло): оранжевые рамки на холсте.
     /// Только по надёжным столам опроса и только для видимых окон; окно с тех пор сдвинулось — рамки нет (план устарел).
     private struct Misplaced: Equatable {
@@ -311,6 +329,7 @@ public actor WindowCoordinator {
         phase = newPhase
         generation += 1
         cancelBackgroundWork()
+        postponedInARow = 0
         restoreProgress = nil  // идущий проход прервётся сам: поколение сменилось
         cadence.invalidate()
         updater.invalidateBaseline()
@@ -443,6 +462,10 @@ public actor WindowCoordinator {
             log("window.capture_discarded", ["why": "phase_changed"])
             return
         }
+        guard !scan.desktopsChangedDuringScan else {
+            log("window.capture_discarded", ["why": "desktop_changed"])  // окна опроса — с разных столов
+            return
+        }
         let areas = await areaProvider.areas(for: epoch)
         let after = await source.cgSnapshot()
         guard gen == generation, gate.isOpen(at: time.now()) else {
@@ -460,9 +483,15 @@ public actor WindowCoordinator {
     private func applyCapture(scan: WindowScan, areas: [SlotID: DisplayArea], epoch: DisplayEpoch) {
         let date = wallDate()
         let current = document.profile(for: epoch.fingerprint)?.lastGood ?? []
+        // Окна мы ставили по записям активного слоя, а у записей «последнего хорошего» другие номера: поставленное нами окно запрет
+        // не касается ни для одной из них.
+        let rules = DesktopRules.of(scan, exempt: Set(placedHandles.values), paired: pairedNumbers)
         let result = updater.update(
             records: current, scan: scan.windows, areas: areas, alivePIDs: scan.runningPIDs.isEmpty ? nil : scan.runningPIDs, at: date,
-            desktops: DesktopRules.of(scan, placed: placedHandles))
+            desktops: rules)
+        var bound: [UUID: WindowHandle] = [:]
+        for window in scan.windows { if let id = updater.recordID(boundTo: window.handle) { bound[id] = window.handle } }
+        rememberPairs(bound, records: result.records, scan: scan)
         if result.records != current {
             let roll = settings.generationRollInterval
             document.withProfile(for: epoch.fingerprint) { $0.updateLastGood(result.records, at: date, rollInterval: roll) }
@@ -496,28 +525,40 @@ public actor WindowCoordinator {
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return SaveReport(outcome: .aborted) }
 
-        if pinned {
-            if scan.desktopsChangedDuringScan {
+        // Открытый стол сменился за время опроса: окна опроса — с разных столов. Ни закрепление, ни «последнее хорошее» по такому
+        // опросу не пишутся.
+        if scan.desktopsChangedDuringScan {
+            if pinned {
                 log("window.save_aborted", ["why": "desktop_changed"])
-                return SaveReport(outcome: .aborted, desktopChanged: true)
+            } else {
+                log("window.capture_discarded", ["why": "desktop_changed"])
             }
+            return SaveReport(outcome: .aborted, desktopChanged: true)
+        }
+        if pinned {
             let profile = document.profile(for: epoch.fingerprint)
             let known = profile?.lastGood ?? []
             var records = updater.snapshot(scan: scan.windows, areas: areas, knownRecords: known, at: wallDate())
-            var carried = 0
-            var filled = 0
+            var merged: DesktopPinning.Result?
             if let layout = scan.reliableLayout {
-                let merged = DesktopPinning.merge(snapshot: records, pinned: profile?.pinned ?? [], lastGood: known, scan: scan, layout: layout)
-                records = merged.records
-                carried = merged.carried
-                filled = merged.filled
+                merged = DesktopPinning.merge(
+                    snapshot: records, pinned: profile?.pinned ?? [], lastGood: known, scan: scan, layout: layout,
+                    slotBounds: areas.mapValues(\.bounds))
+                records = merged?.records ?? records
             }
             guard !records.isEmpty else { return SaveReport(outcome: .nothingToSave) }
             let date = wallDate()
             document.withProfile(for: epoch.fingerprint) { $0.pin(records, at: date) }
             persist()
+            // Перенесённые записи неоткрытых столов — в паре с теми окнами оконного сервера, к которым их назначил перенос.
+            for (id, number) in merged?.windowNumbers ?? [:] {
+                if let pid = scan.cgOnly.first(where: { $0.number == number })?.pid { pairedWindows[id] = PairedWindow(number: number, pid: pid) }
+            }
             noteGhosts(scan: scan, areas: areas, epoch: epoch)
-            log("window.save", ["pinned": true, "records": .int(records.count), "carried": .int(carried), "filled": .int(filled)])
+            log("window.save", [
+                "pinned": true, "records": .int(records.count), "carried": .int(merged?.carried ?? 0), "filled": .int(merged?.filled ?? 0),
+                "unanswered": .int(merged?.unanswered ?? 0),
+            ])
             publishStatus()
             return SaveReport(outcome: .saved, records: records.count)
         }
@@ -852,6 +893,7 @@ public actor WindowCoordinator {
             epochState = EpochState()
             ghostStates = [:]
             placedHandles = [:]
+            pairedWindows = [:]
             forgetMisplaced(recordIDs: nil)
         }
         log("window.profile_deleted", ["current": .bool(isCurrent)])
@@ -896,9 +938,22 @@ public actor WindowCoordinator {
             ghostStates = [:]
             return
         }
-        let plan = RestorePlanner.plan(records: profile.activeRecords, scan: scan, areas: areas, options: planOptions(only: nil, manual: false))
-        rememberGhosts(of: plan, records: profile.activeRecords, only: nil)
-        rememberMisplaced(of: plan, scan: scan, only: nil)
+        let records = profile.activeRecords
+        let plan = RestorePlanner.plan(records: records, scan: scan, areas: areas, options: planOptions(only: nil, manual: false))
+        rememberGhosts(of: plan, records: records, only: nil)
+        rememberPairs(plan.pairs, records: records, scan: scan)
+        rememberMisplaced(of: framesPlan(plan, isManual: false, records: records, scan: scan, areas: areas, only: nil), scan: scan, only: nil)
+    }
+
+    /// План для оранжевых рамок — что сделал бы «Вернуть» (параметры РУЧНОГО действия: без счётчиков попыток и без «владелец сдвинул
+    /// сам»), по тому же опросу, сухо. Иначе окно, которое владелец отодвинул после возврата, было бы без рамки, а «Вернуть» его сдвинет.
+    private func framesPlan(
+        _ plan: RestorePlan, isManual: Bool, records: [WindowRecord], scan: WindowScan, areas: [SlotID: DisplayArea], only: Set<UUID>?
+    ) -> RestorePlan {
+        let manual = planOptions(only: only, manual: true)
+        // План уже ручной или счётчиков нет (параметры совпали) — второй план был бы тем же.
+        guard !isManual, manual != planOptions(only: only, manual: false) else { return plan }
+        return RestorePlanner.plan(records: records, scan: scan, areas: areas, options: manual)
     }
 
     /// Запись всё ещё такая, какой её видел план: владелец с тех пор не переносил призрака и не менял активный слой.
@@ -916,12 +971,17 @@ public actor WindowCoordinator {
             maximumAttempts: settings.maximumAppliesPerEpoch,
             overridden: manual ? [] : epochState.overridden,
             onlyRecords: only,
-            placedHandles: placedHandles
+            placedHandles: placedHandles,
+            pairedNumbers: pairedNumbers
         )
     }
 
     /// Сколько записей помнит память о призраках (для проверок: она не растёт сверх активного слоя).
     var ghostStateCount: Int { ghostStates.count }
+    /// Сколько окон помнится как «поставлены нами» и сколько записей помнят своё окно (для проверок чистки).
+    var placedHandleCount: Int { placedHandles.count }
+    var pairedWindowCount: Int { pairedWindows.count }
+    func pairedWindowNumber(for recordID: UUID) -> Int? { pairedWindows[recordID]?.number }
 
     // MARK: Фоновые задачи
 
@@ -989,7 +1049,8 @@ public actor WindowCoordinator {
         var awaited = Set<Task<Void, Never>>()
         while true {
             let now = time.now()
-            let due = [restoreTimer, retryTimer, verifyTimer, desksTimer].compactMap { $0 }.filter { $0.at <= now && !awaited.contains($0.task) }
+            let due = [restoreTimer, retryTimer, verifyTimer, desksTimer, postponedTimer].compactMap { $0 }
+                .filter { $0.at <= now && !awaited.contains($0.task) }
             if due.isEmpty { return }
             for wakeup in due {
                 awaited.insert(wakeup.task)
@@ -1017,11 +1078,14 @@ public actor WindowCoordinator {
         retryTimer?.task.cancel()
         verifyTimer?.task.cancel()
         desksTimer?.task.cancel()
+        postponedTimer?.task.cancel()
         restoreTimer = nil
         retryTimer = nil
         verifyTimer = nil
         desksTimer = nil
+        postponedTimer = nil
         deferredPass = nil
+        postponedPass = nil
     }
 
     // MARK: Доступ к Accessibility
@@ -1056,8 +1120,27 @@ public actor WindowCoordinator {
     /// завершившихся процессов больше не «поставлены нами».
     private func noteScan(_ scan: WindowScan) {
         lastScanCounts = (seen: scan.windows.count, known: scan.windowServerCount)
-        if !scan.runningPIDs.isEmpty { placedHandles = placedHandles.filter { scan.runningPIDs.contains($0.value.pid) } }
+        guard !scan.runningPIDs.isEmpty else { return }
+        placedHandles = placedHandles.filter { scan.runningPIDs.contains($0.value.pid) }
+        pairedWindows = pairedWindows.filter { scan.runningPIDs.contains($0.value.pid) }
     }
+
+    /// Запоминает, с каким окном оконного сервера запись в паре НА СВОЁМ столе. Стол окна известен только по надёжным столам опроса
+    /// (иначе он «неизвестен»), так что ненадёжный опрос ничего не запоминает. Пары через исключения (окно стоит на другом столе или
+    /// на другом экране: поставлено нами, то же окно, двойник с другой панели) не запоминаются: двойника так не узаконить.
+    private func rememberPairs(_ pairs: [UUID: WindowHandle], records: [WindowRecord], scan: WindowScan) {
+        guard !pairs.isEmpty else { return }
+        let byHandle = Dictionary(scan.windows.map { ($0.handle, $0) }, uniquingKeysWith: { first, _ in first })
+        for record in records {
+            guard let handle = pairs[record.id], let window = byHandle[handle], let number = window.windowNumber,
+                  let desktopID = record.desktopID, window.desktop == .on(desktopID)
+            else { continue }
+            pairedWindows[record.id] = PairedWindow(number: number, pid: handle.pid)
+        }
+    }
+
+    /// Номера окон, с которыми записи в паре (для запрета пары по столам).
+    private var pairedNumbers: [UUID: Int] { pairedWindows.mapValues(\.number) }
 
     /// Перемещение с потолком по времени: зависший порт не должен держать проход (и условия снимка) вечно. Отмена
     /// прохода передаётся перемещателю — он перестаёт писать. Когда победил потолок, брошенное перемещение отменяется
@@ -1120,6 +1203,10 @@ public actor WindowCoordinator {
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
+        if !dryRun {
+            guard !scan.desktopsChangedDuringScan else { return postponeForDesktopChange(origin: origin, only: only) }
+            postponedInARow = 0
+        }
 
         // Явное действие игнорирует счётчики и «владелец сдвинул»; применённое явное — ещё и стирает их.
         let isManual = origin == .manual
@@ -1133,7 +1220,8 @@ public actor WindowCoordinator {
         let plannedPlacements = Dictionary(records.map { ($0.id, $0.placement) }, uniquingKeysWith: { first, _ in first })
         let plan = RestorePlanner.plan(records: records, scan: scan, areas: areas, options: planOptions(only: only, manual: isManual))
         rememberGhosts(of: plan, records: records, only: only)
-        rememberMisplaced(of: plan, scan: scan, only: only)
+        rememberPairs(plan.pairs, records: records, scan: scan)
+        rememberMisplaced(of: framesPlan(plan, isManual: isManual, records: records, scan: scan, areas: areas, only: only), scan: scan, only: only)
         ledger.update(covering: only, with: plan.pending)
         var report = RestoreReport(outcome: dryRun ? .dryRun : .applied, plan: plan)
 
@@ -1223,6 +1311,41 @@ public actor WindowCoordinator {
     /// Записи не отвечающих приложений повторяются по таймеру (приложение после пробуждения оживает само).
     private func armUnresponsiveRetry() {
         if ledger.scheduleUnresponsiveRetry(at: time.now()) { scheduleRetry() }
+    }
+
+    /// Открытый стол сменился за время опроса НАСТОЯЩЕГО прохода: окна опроса — с разных столов, пары по столам ненадёжны (двойник с
+    /// одного стола занял бы место окна другого). Ничего не двигаем и ничего не решаем: отложенные остаются отложенными, план и память
+    /// о призраках — прежние. Автоматический проход повторяется сам через `spaceSettleDelay` (не больше `maximumDesktopPostponements`
+    /// раз подряд), «Вернуть» — честный отказ: владелец нажмёт ещё раз, когда переход закончится.
+    private func postponeForDesktopChange(origin: Origin, only: Set<UUID>?) -> RestoreReport {
+        let retry = origin != .manual && postponedInARow < settings.maximumDesktopPostponements
+        if retry {
+            postponedInARow += 1
+            schedulePostponedPass(PassRequest(origin: origin, only: only))
+        }
+        log("window.restore_postponed", ["origin": .string(origin.rawValue), "why": "desktop_changed", "retry": .bool(retry)])
+        publishStatus()
+        return RestoreReport(outcome: .aborted, desktopChanged: true)
+    }
+
+    private func schedulePostponedPass(_ request: PassRequest) {
+        postponedPass = postponedPass.map { $0.merged(with: request) } ?? request
+        postponedTimer?.task.cancel()
+        let gen = generation
+        let at = time.now() + settings.spaceSettleDelay
+        postponedTimer = Wakeup(
+            task: Task {
+                do { try await time.sleepUntil(at) } catch { return }
+                guard gen == generation, let next = takePostponedPass() else { return }
+                _ = await performRestore(origin: next.origin, dryRun: next.origin == .verification ? false : mode == .shadow, only: next.only)
+            },
+            at: at
+        )
+    }
+
+    private func takePostponedPass() -> PassRequest? {
+        defer { postponedPass = nil }
+        return postponedPass
     }
 
     /// Окно, ушедшее с места, куда мы его поставили: если за это время мышью тащили окно или прошло больше

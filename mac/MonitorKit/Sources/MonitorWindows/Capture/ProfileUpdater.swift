@@ -79,6 +79,11 @@ struct ProfileUpdater: Sendable, Equatable {
 
     var hasBaseline: Bool { baselineValid }
 
+    /// К какой записи «последнего хорошего» привязано живое окно (`nil` — ни к какой).
+    func recordID(boundTo handle: WindowHandle) -> UUID? {
+        bindings[handle]?.recordID
+    }
+
     // MARK: Дельты
 
     /// - Parameter alivePIDs: процессы, которые сейчас запущены; привязки окон завершённых процессов забываются.

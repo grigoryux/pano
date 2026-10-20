@@ -50,4 +50,22 @@ struct JournalDesktopsTests {
         #expect(aborted.tone == .attention)
         #expect(NSImage(systemSymbolName: aborted.symbol, accessibilityDescription: nil) != nil)
     }
+
+    @Test("Окна «только сервера» без ответа о столе при «Запомнить» — числом, по-русски")
+    func saveUnansweredIsRussian() {
+        let saved = JournalPresenter.entry(
+            LogEvent("window.save", ["pinned": true, "records": 3, "carried": 0, "filled": 0, "unanswered": 2], at: MonitorFixtures.referenceNow), id: 0)
+        #expect(saved.detail?.contains("окон без ответа о столе 2") == true, "\(saved.detail ?? "—")")
+    }
+
+    @Test("Возврат окон отложен, потому что открытый стол сменился во время поиска окон: своя фраза без точки, причины по-русски, цвет спокойный")
+    func restorePostponedIsRussian() {
+        let postponed = JournalPresenter.entry(
+            LogEvent("window.restore_postponed", ["origin": "pending", "why": "desktop_changed", "retry": true], at: MonitorFixtures.referenceNow), id: 0)
+        #expect(JournalPresenter.hasPhrase("window.restore_postponed"))
+        #expect(postponed.text == "Возврат окон отложен: рабочий стол сменился во время поиска окон" && !postponed.text.contains("."))
+        #expect(postponed.detail == "почему: открытый рабочий стол сменился · когда: повтор отложенных · повторю сам: да", "\(postponed.detail ?? "—")")
+        #expect(postponed.tone == .neutral)
+        #expect(NSImage(systemSymbolName: postponed.symbol, accessibilityDescription: nil) != nil)
+    }
 }

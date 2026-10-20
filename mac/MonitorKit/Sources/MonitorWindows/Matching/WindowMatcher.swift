@@ -24,15 +24,26 @@ public struct DesktopRules: Sendable, Equatable {
     /// Окна, которые мы сами поставили для записи в этом запуске (номер записи → окно): возвращённое с переподключения окно встаёт
     /// на открытый стол панели, а не на стол записи, и проверка через 3 с без этого исключения разорвала бы пару навсегда.
     public var placed: [UUID: WindowHandle]
+    /// Окна, которых запрет не касается ни для какой записи. Нужно обновлению «последнего хорошего»: окна мы ставили по записям
+    /// закреплённого слоя, а у записей «последнего хорошего» другие номера, и по `placed` исключение для них не сработало бы.
+    public var exempt: Set<WindowHandle>
+    /// Номер окна оконного сервера, с которым запись была в паре на своём столе (номер записи → номер окна): то же окно двойником
+    /// быть не может. Владелец мог перенести окно на другой стол того же экрана через Mission Control, не нажимая «Запомнить», —
+    /// оно возвращается, как до рабочих столов.
+    public var paired: [UUID: Int]
 
-    public init(layout: DesktopLayout, placed: [UUID: WindowHandle] = [:]) {
+    public init(layout: DesktopLayout, placed: [UUID: WindowHandle] = [:], exempt: Set<WindowHandle> = [], paired: [UUID: Int] = [:]) {
         self.layout = layout
         self.placed = placed
+        self.exempt = exempt
+        self.paired = paired
     }
 
     /// Правила для опроса: только при надёжных столах; иначе запретов нет (`nil`).
-    public static func of(_ scan: WindowScan, placed: [UUID: WindowHandle] = [:]) -> DesktopRules? {
-        scan.reliableLayout.map { DesktopRules(layout: $0, placed: placed) }
+    public static func of(
+        _ scan: WindowScan, placed: [UUID: WindowHandle] = [:], exempt: Set<WindowHandle> = [], paired: [UUID: Int] = [:]
+    ) -> DesktopRules? {
+        scan.reliableLayout.map { DesktopRules(layout: $0, placed: placed, exempt: exempt, paired: paired) }
     }
 }
 
@@ -102,7 +113,8 @@ struct WindowMatcher: Sendable {
     ///   • окно на экране записи. Сравниваются места, а НЕ то, какому экрану принадлежат столы: после отключения macOS может
     ///     слить столы панелей в ноутбук, и запрет по владельцу стола сломал бы возврат после переподключения;
     ///   • это не тот же документ;
-    ///   • окно не поставлено нами для этой записи в этом запуске.
+    ///   • окно не поставлено нами для этой записи в этом запуске и не из тех, кого запрет не касается вовсе (`exempt`);
+    ///   • это не то же окно, с которым запись была в паре на своём столе (тот же номер окна оконного сервера).
     func forbids(record: WindowRecord, live: LiveWindow) -> Bool {
         guard let rules = desktops,
               let recordDesktop = record.desktopID, rules.layout.contains(recordDesktop),
@@ -110,9 +122,17 @@ struct WindowMatcher: Sendable {
               !record.isMinimized, !record.isFullScreen, !live.isMinimized, !live.isFullScreen,
               currentSlot(of: live) == record.placement.slot,
               !Self.sameDocument(record, live),
-              rules.placed[record.id] != live.handle
+              rules.placed[record.id] != live.handle,
+              !rules.exempt.contains(live.handle),
+              !Self.isSameWindow(live, pairedNumber: rules.paired[record.id])
         else { return false }
         return true
+    }
+
+    /// Окно — то самое, с которым запись была в паре: у оконного сервера тот же номер окна (номер живёт, пока живо окно).
+    static func isSameWindow(_ live: LiveWindow, pairedNumber: Int?) -> Bool {
+        guard let number = live.windowNumber, let pairedNumber else { return false }
+        return number == pairedNumber
     }
 
     /// Составляющие балла (каждая 0…1) — отдельно, чтобы тесты могли проверить их по одной.

@@ -106,6 +106,23 @@ struct DesktopAnnotatorTests {
         let answers: [Int: [String]] = [1: [D.left1], 2: [D.left1, D.left2], 3: [D.left2], 5: [D.left2]]
         #expect(DesktopAnnotator.visibilityMisses(windows, layout: layout, slotBounds: slotBounds, answers: answers) == 2, "окно 3 не на открытом, у окна 4 ответа нет")
     }
+
+    @Test("Видимые окна по виду ответа системы: свой экран, открытый стол соседнего (окно на стыке панелей), неоткрытый стол, «на всех», без ответа")
+    func visibleAnswersBreakdown() {
+        let layout = D.layout()
+        let windows = [
+            D.entry(1, on: Fixture.left), D.entry(2, on: Fixture.left), D.entry(3, on: Fixture.left), D.entry(4, on: Fixture.left),
+            D.entry(5, on: Fixture.left), D.entry(6, on: Fixture.left, onScreen: false),
+        ]
+        let answers: [Int: [String]] = [1: [D.left1], 2: [D.middle1], 3: [D.left2], 4: [D.left1, D.left2], 6: [D.left2]]
+        var expected = DesktopAnnotator.VisibleAnswers()
+        expected.ownScreenOpen = 1
+        expected.otherScreenOpen = 1
+        expected.closed = 1
+        expected.all = 1
+        expected.missing = 1
+        #expect(DesktopAnnotator.visibleAnswers(windows, layout: layout, slotBounds: slotBounds, answers: answers) == expected)
+    }
 }
 
 @Suite("Рабочие столы: столы и окна для окна программы")

@@ -71,18 +71,42 @@ public enum DesktopAnnotator {
         return .on(current.id)
     }
 
-    /// Сколько видимых окон источник отнёс НЕ к открытому столу их экрана (и не «на все столы»): проверка живых данных в
-    /// самопроверке. Окна вне экранов набора не считаются.
+    /// Видимые окна по ответу системы — проверка живых данных в самопроверке (только числа): ответ — открытый стол экрана под центром
+    /// окна, открытый стол ДРУГОГО экрана (окно на стыке панелей), неоткрытый стол, «на всех столах», ответа нет или «ни на одном».
+    public struct VisibleAnswers: Sendable, Equatable {
+        public var ownScreenOpen = 0
+        public var otherScreenOpen = 0
+        public var closed = 0
+        public var all = 0
+        public var missing = 0
+        /// Промахи правила «стол — открытый стол экрана под центром»: ответ не он и не «на всех столах».
+        public var misses: Int { otherScreenOpen + closed + missing }
+
+        public init() {}
+    }
+
+    /// Видимые окна по ответу системы. Окна вне экранов набора не считаются.
+    public static func visibleAnswers(
+        _ windows: [CGWindowEntry], layout: DesktopLayout, slotBounds: [SlotID: CGRect], answers: [Int: [String]]
+    ) -> VisibleAnswers {
+        var result = VisibleAnswers()
+        for window in windows {
+            guard window.isOnScreen, let slot = SlotLookup.slot(containingCenterOf: window.bounds, in: slotBounds) else { continue }
+            switch desktop(answer: answers[window.number]) {
+            case .all: result.all += 1
+            case .on(let id) where layout.screen(slot)?.current?.id == id: result.ownScreenOpen += 1
+            case .on(let id) where layout.isOpen(id): result.otherScreenOpen += 1
+            case .on: result.closed += 1
+            case .none, .unknown: result.missing += 1
+            }
+        }
+        return result
+    }
+
+    /// Сколько видимых окон источник отнёс НЕ к открытому столу их экрана (и не «на все столы»).
     public static func visibilityMisses(
         _ windows: [CGWindowEntry], layout: DesktopLayout, slotBounds: [SlotID: CGRect], answers: [Int: [String]]
     ) -> Int {
-        windows.filter { window in
-            guard window.isOnScreen, let slot = SlotLookup.slot(containingCenterOf: window.bounds, in: slotBounds) else { return false }
-            switch desktop(answer: answers[window.number]) {
-            case .all: return false
-            case .on(let id): return layout.screen(slot)?.current?.id != id
-            case .none, .unknown: return true
-            }
-        }.count
+        visibleAnswers(windows, layout: layout, slotBounds: slotBounds, answers: answers).misses
     }
 }

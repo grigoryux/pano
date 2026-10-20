@@ -11,7 +11,9 @@ import MonitorCore
 //   • раскладка до и после опроса одна и та же: открытый стол ни одного экрана не сменился, столы не переставляли. Иначе окна
 //     опроса — с разных столов, и столы этого опроса «неизвестны» (`desktopsChangedDuringScan`).
 //
-// Стол видимого окна — ОТКРЫТЫЙ стол его экрана: ответ системы по окну нужен лишь, чтобы узнать «на всех столах». Невидимое окно
+// Стол видимого окна: ответ системы, если это ровно один ОТКРЫТЫЙ стол (окно на стыке двух панелей принадлежит столу той, где его
+// больше, а не той, где его центр: смена стола соседней панели не меняет его стола); «на всех столах» — по ответу; иначе (ответа нет,
+// «ни на одном», неоткрытый стол у окна на экране — переход или запаздывание) — открытый стол экрана под центром окна. Невидимое окно
 // (свёрнутое, окна скрытого приложения, окна «только сервера») — по ответу системы. Окно Accessibility без номера (пары с окном
 // сервера нет) — «неизвестно».
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -50,10 +52,15 @@ public enum DesktopScan {
                 scan.windows[index].desktop = base
                 continue
             }
-            if base == .all {
+            switch base {
+            case .all:
                 scan.windows[index].desktop = .all
-            } else if let slot = SlotLookup.slot(containingCenterOf: window.frame, in: slotBounds), let open = after.screen(slot)?.current {
-                scan.windows[index].desktop = .on(open.id)
+            case .on(let id) where after.isOpen(id):
+                scan.windows[index].desktop = .on(id)
+            case .on, .none, .unknown:
+                if let slot = SlotLookup.slot(containingCenterOf: window.frame, in: slotBounds), let open = after.screen(slot)?.current {
+                    scan.windows[index].desktop = .on(open.id)
+                }
             }
         }
         for index in scan.cgOnly.indices {

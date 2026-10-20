@@ -77,6 +77,15 @@ struct DesktopDecisionsMappingTests {
         #expect(displays.message == "экраны изменились во время записи — повторите")
     }
 
+    @Test("«Вернуть» отказало: рабочий стол сменился, пока программа искала окна, — так и сказано, ничего не сдвинуто; экраны изменились — прежний текст")
+    func restoreAbortReasons() {
+        let desktop = WindowMapping.restoreReport(RestoreReport(outcome: .aborted, desktopChanged: true), dryRun: false)
+        #expect(desktop.refusal == "рабочий стол сменился, пока программа искала окна, — ничего не сдвинуто, нажмите «Вернуть» ещё раз")
+        #expect(desktop.planned == 0 && desktop.moved == 0)
+        let displays = WindowMapping.restoreReport(RestoreReport(outcome: .aborted), dryRun: false)
+        #expect(displays.refusal == "экраны изменились во время возврата окон — повторите")
+    }
+
     @Test("Оранжевая рамка окна холста доходит до окна программы как есть")
     func misplacedReachesTheWindow() {
         let frame = CGRect(x: 2100, y: -1400, width: 900, height: 700)

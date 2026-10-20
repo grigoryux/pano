@@ -226,6 +226,8 @@ enum RuntimeSmoke {
             let queries = "запросов по одному окну \(desksProbe.windowQueries) за \(ms(desksProbe.windowQueriesMilliseconds))"
             let answers = "на одном столе \(desksProbe.onOneDesktop), на всех \(desksProbe.onAllDesktops), ни на одном (закрыто, но живо) \(desksProbe.onNoDesktop), без ответа \(desksProbe.unanswered)"
             print("        столы окон: \(queries); \(answers)")
+            let visible = desksProbe.visibleAnswers
+            print("        видимые окна по ответу системы: открытый стол своего экрана \(visible.ownScreenOpen), открытый стол соседнего \(visible.otherScreenOpen), неоткрытый стол \(visible.closed), на всех \(visible.all), без ответа \(visible.missing)")
             if desksProbe.visibilityMisses > 0 {
                 print("ВНИМАНИЕ окна на экране отнесены не к открытому столу своего экрана: \(desksProbe.visibilityMisses) (не красный: окна могли сдвинуться во время проверки)")
             } else {

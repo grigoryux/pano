@@ -9,11 +9,15 @@ import MonitorCore
 // Accessibility видит окна только открытых столов, поэтому снимок описывает лишь их. Чтобы «Запомнить» на столе 1 не стирало стол 2:
 //   • открытые столы (открытый стол каждого экрана; при открытом столе программы во весь экран обычные столы этого экрана скрыты)
 //     заменяются снимком;
-//   • закреплённые записи неоткрытых СУЩЕСТВУЮЩИХ обычных столов переносятся — не больше, чем окон этого приложения сейчас на том
-//     столе (свежие первыми; окон нет — запись выпадает): если окно перетащили со стола на стол, дубля не будет;
-//   • неоткрытый стол без закреплённых записей заполняется копиями записей «последнего хорошего» этого стола (новые номера записей,
-//     тот же предел) — иначе первое «Запомнить» после обновления программы ничего бы не перенесло;
+//   • записи неоткрытых СУЩЕСТВУЮЩИХ обычных столов переносятся по паре «стол + приложение»: закреплённые записи этой пары, а если
+//     их нет — копии записей «последнего хорошего» этой пары (новые номера записей). Иначе браузер, открытый на столе 2 после
+//     закрепления мессенджера, не сохранился бы;
+//   • записей переносится не больше, чем окон этого приложения сейчас на том столе, и КАКИЕ — решают настоящие окна: оконный сервер
+//     знает их рамки, запись встаёт в пару с окном, к рамке которого её место ближе всего (назначение один к одному), «видели
+//     последней» — только последним признаком. У записей одного «Запомнить» отметка «видели» одинаковая, и без рамок решал бы
+//     случай: осталась бы запись закрытого или перенесённого окна (потом встанет не туда или дубль);
 //   • записи удалённых столов, столов во весь экран и записи без стола не переносятся.
+// Окна «только сервера», о столе которых источник не ответил, предел не пополняют: их число идёт в журнал (без имён).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 enum DesktopPinning {
@@ -21,13 +25,17 @@ enum DesktopPinning {
         var records: [WindowRecord]
         /// Закреплённых записей неоткрытых столов перенесено.
         var carried: Int
-        /// Записей «последнего хорошего» добавлено на неоткрытые столы без закреплённых записей.
+        /// Записей «последнего хорошего» добавлено на неоткрытые столы (по парам «стол + приложение» без закреплённых записей).
         var filled: Int
+        /// Окон «только сервера» без ответа о столе у приложений, чьи записи ждали переноса: предел их не учёл.
+        var unanswered: Int
+        /// С каким окном оконного сервера встала в пару каждая перенесённая или добавленная запись (номер записи → номер окна).
+        var windowNumbers: [UUID: Int]
     }
 
     static func merge(
         snapshot: [WindowRecord], pinned: [WindowRecord], lastGood: [WindowRecord], scan: WindowScan, layout: DesktopLayout,
-        makeID: () -> UUID = { UUID() }
+        slotBounds: [SlotID: CGRect], makeID: () -> UUID = { UUID() }
     ) -> Result {
         // Неоткрытые существующие обычные столы — по порядку экранов и столов.
         var hidden: [String] = []
@@ -36,41 +44,69 @@ enum DesktopPinning {
                 if !hidden.contains(desktop.id) { hidden.append(desktop.id) }
             }
         }
-        // Сколько окон каждого приложения лежит сейчас на каждом неоткрытом столе. Окна открытых столов (и свёрнутые, которые видит
-        // Accessibility) уже в снимке; здесь — окна, которые знает только оконный сервер.
-        var capacity: [String: [String: Int]] = [:]
+        // Окна каждого приложения на каждом неоткрытом столе — их знает только оконный сервер (окна открытых столов и свёрнутые,
+        // которые видит Accessibility, уже в снимке).
+        var windows: [String: [String: [CGOnlyWindow]]] = [:]
         for window in scan.cgOnly {
             guard case .on(let desktopID) = window.desktop, let bundleID = window.bundleID else { continue }
-            capacity[desktopID, default: [:]][bundleID, default: 0] += 1
+            windows[desktopID, default: [:]][bundleID, default: []].append(window)
         }
 
-        var records = snapshot
-        var carried = 0
-        var filled = 0
+        var result = Result(records: snapshot, carried: 0, filled: 0, unanswered: 0, windowNumbers: [:])
+        var waiting = Set<String>()  // приложения, чьи записи ждали переноса
         for desktopID in hidden {
-            let fromPinned = pinned.filter { $0.desktopID == desktopID }
-            let source = fromPinned.isEmpty ? lastGood.filter { $0.desktopID == desktopID } : fromPinned
-            for bundleID in Set(source.map(\.bundleID)).sorted() {
-                let limit = capacity[desktopID]?[bundleID] ?? 0
-                guard limit > 0 else { continue }
-                let chosen = source
-                    .filter { $0.bundleID == bundleID }
-                    .sorted { ($0.lastSeen, $1.id.uuidString) > ($1.lastSeen, $0.id.uuidString) }
-                    .prefix(limit)
-                if fromPinned.isEmpty {
-                    records += chosen.map { record in
-                        var copy = record
-                        copy.id = makeID()
-                        return copy
+            let pinnedHere = pinned.filter { $0.desktopID == desktopID }
+            let lastGoodHere = lastGood.filter { $0.desktopID == desktopID }
+            for bundleID in Set(pinnedHere.map(\.bundleID)).union(lastGoodHere.map(\.bundleID)).sorted() {
+                waiting.insert(bundleID)
+                let fromPinned = pinnedHere.filter { $0.bundleID == bundleID }
+                let candidates = fromPinned.isEmpty ? lastGoodHere.filter { $0.bundleID == bundleID } : fromPinned
+                let here = windows[desktopID]?[bundleID] ?? []
+                for (record, window) in assign(candidates, to: here, slotBounds: slotBounds) {
+                    var kept = record
+                    if fromPinned.isEmpty {
+                        kept.id = makeID()
+                        result.filled += 1
+                    } else {
+                        result.carried += 1
                     }
-                    filled += chosen.count
-                } else {
-                    records += chosen
-                    carried += chosen.count
+                    result.windowNumbers[kept.id] = window.number
+                    result.records.append(kept)
                 }
             }
         }
-        return Result(records: records, carried: carried, filled: filled)
+        result.unanswered = scan.cgOnly.filter { window in
+            window.desktop == .unknown && window.bundleID.map(waiting.contains) == true
+        }.count
+        return result
+    }
+
+    /// Какие записи с какими окнами: назначение один к одному, где сумма расстояний от места записи до рамки окна наименьшая;
+    /// при равенстве — свежее «видели последней», затем номер записи (порядок не случаен). Записей больше, чем окон, — лишние
+    /// выпадают; окон больше — лишние окна остаются без записи. Порядок итога — порядок записей.
+    static func assign(_ records: [WindowRecord], to windows: [CGOnlyWindow], slotBounds: [SlotID: CGRect]) -> [(WindowRecord, CGOnlyWindow)] {
+        guard !records.isEmpty, !windows.isEmpty else { return [] }
+        let freshness = records.indices.sorted { left, right in
+            (records[left].lastSeen, records[left].id.uuidString) < (records[right].lastSeen, records[right].id.uuidString)
+        }
+        var rank = [Int](repeating: 0, count: records.count)
+        for (position, index) in freshness.enumerated() { rank[index] = position }
+        let weights = records.indices.map { row in
+            windows.map { window in
+                // Ближе — тяжелее; вес всегда больше нуля (ноль у венгерского алгоритма — «пары нет»), свежесть — младшие разряды.
+                let closeness = max(1, 1_000_000 - Int64(min(999_999, distance(of: records[row], to: window.bounds, slotBounds: slotBounds).rounded())))
+                return closeness * 1_000 + Int64(min(rank[row], 999))
+            }
+        }
+        let assignment = Hungarian.maximize(weights)
+        return records.indices.compactMap { row in assignment[row].map { (records[row], windows[$0]) } }
+    }
+
+    /// Насколько место записи далеко от рамки окна: сдвиг начала плюс разница размеров (в пунктах). Экрана записи нет — очень далеко.
+    static func distance(of record: WindowRecord, to frame: CGRect, slotBounds: [SlotID: CGRect]) -> CGFloat {
+        guard let bounds = slotBounds[record.placement.slot] else { return 999_999 }
+        let target = record.placement.target(onDisplay: bounds)
+        return target.travel(to: frame) + abs(target.width - frame.width) + abs(target.height - frame.height)
     }
 
     /// На скольких разных столах лежат записи; `nil` — ни у одной записи стол неизвестен.

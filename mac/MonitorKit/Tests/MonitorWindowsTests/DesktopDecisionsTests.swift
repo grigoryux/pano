@@ -38,7 +38,7 @@ struct DesktopScanTests {
         WindowScan(windows: windows, cgOnly: cgOnly, onScreenNumbers: onScreen)
     }
 
-    @Test("Видимое окно — на открытом столе своего экрана, что бы ни сказал ответ по окну; ответ нужен лишь, чтобы узнать «на всех столах»")
+    @Test("Видимое окно, о котором система говорит «неоткрытый стол» (переход или запаздывание), — на открытом столе своего экрана; «на всех столах» — по ответу")
     func visibleWindowIsOnTheOpenDesktop() {
         let visible = Desk.live(1, frame: Desk.rightFrame, desktop: .unknown)
         let sticky = Desk.live(2, frame: Desk.rightFrame, desktop: .unknown)
@@ -46,8 +46,20 @@ struct DesktopScanTests {
             scan([visible, sticky], onScreen: [1, 2]), before: D.layout(), after: D.layout(),
             answers: [1: [D.right2], 2: [D.right1, D.right2]], slotBounds: slotBounds)
         #expect(marked.desktopsReliable && !marked.desktopsChangedDuringScan)
-        #expect(marked.windows[0].desktop == .on(D.right1), "видно на экране — значит, на открытом столе")
+        #expect(marked.windows[0].desktop == .on(D.right1), "видно на экране — значит, на открытом столе, а не на неоткрытом из ответа")
         #expect(marked.windows[1].desktop == .all)
+    }
+
+    @Test("Видимое окно на стыке панелей: ответ системы — ровно один открытый стол — берётся он, а не открытый стол экрана под центром; смена стола панели под центром стол окна не меняет")
+    func straddlingWindowFollowsTheSystemAnswer() {
+        // Центр — на средней панели (ширина 2048), правый край заходит на правую; система относит окно к столу правой.
+        let straddling = Desk.live(1, frame: Fixture.frame(on: Fixture.middle, x: 1400, y: 200, width: 1100, height: 700), desktop: .unknown)
+        for middleOpen in [D.middle1, D.middle2] {
+            let layout = D.layout(currents: [Fixture.middle: middleOpen])
+            let marked = DesktopScan.annotate(
+                scan([straddling], onScreen: [1]), before: layout, after: layout, answers: [1: [D.right1]], slotBounds: slotBounds)
+            #expect(marked.windows[0].desktop == .on(D.right1), "на средней открыт \(middleOpen)")
+        }
     }
 
     @Test("Невидимые окна — по ответу системы: свёрнутое, окна только сервера; окно без пары с окном сервера — неизвестно")
@@ -166,6 +178,27 @@ struct DesktopPairingTests {
         #expect(paired(record, placed, rules: DesktopRules(layout: Desk.layout, placed: [record.id: placed.handle])))
         let stranger = Desk.live(2, frame: Desk.rightFrame, desktop: .on(D.right1))
         #expect(!paired(record, stranger, rules: DesktopRules(layout: Desk.layout, placed: [record.id: placed.handle])), "чужое окно — нет")
+    }
+
+    @Test("То же окно (номер окна оконного сервера, с которым запись была в паре на своём столе) остаётся в паре и на другом столе экрана; окно с другим номером — нет")
+    func theSameWindowStaysPaired() {
+        let record = Desk.record(desktop: D.right1)
+        let moved = Desk.live(1, frame: Desk.rightFrame, desktop: .on(D.right2))
+        let rules = DesktopRules(layout: D.layout(currents: [Fixture.right: D.right2]), paired: [record.id: 1])
+        #expect(paired(record, moved, rules: rules), "владелец перенёс окно через Mission Control — это то же окно")
+        #expect(!paired(record, Desk.live(2, frame: Desk.rightFrame, desktop: .on(D.right2)), rules: rules), "двойник с другим номером — нет")
+        var unnumbered = moved
+        unnumbered.windowNumber = nil
+        #expect(!paired(record, unnumbered, rules: rules), "у окна нет номера — не узнать, то ли это окно")
+    }
+
+    @Test("Окна, которых запрет не касается вовсе (поставлены нами по записям другого слоя), — в паре с любой записью; остальные — нет")
+    func exemptWindowsArePairedWithAnyRecord() {
+        let record = Desk.record(desktop: D.right2)
+        let placed = Desk.live(1, frame: Desk.rightFrame, desktop: .on(D.right1))
+        let rules = DesktopRules(layout: Desk.layout, exempt: [placed.handle])
+        #expect(paired(record, placed, rules: rules))
+        #expect(!paired(record, Desk.live(2, frame: Desk.rightFrame, desktop: .on(D.right1)), rules: rules))
     }
 }
 

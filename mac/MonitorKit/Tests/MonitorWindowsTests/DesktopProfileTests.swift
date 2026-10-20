@@ -82,22 +82,41 @@ struct DesktopPinningTests {
     private typealias D = DesksFixture
     private let chat = "com.example.chat"
     private let mail = "com.example.mail"
+    private let browser = "com.example.browser"
     private let t0 = Date(timeIntervalSince1970: 1_760_000_000)
+    /// Место окна на правой панели по умолчанию.
+    private let place = Fixture.frame(on: Fixture.right, x: 10, y: 10, width: 900, height: 700)
 
-    private func record(_ bundleID: String, desktop: String?, on slot: SlotID = Fixture.right, seen: Double = 0, title: String = "") -> WindowRecord {
-        var record = Fixture.record(bundleID, title: title, slot: slot, frame: Fixture.frame(on: slot, x: 10, y: 10, width: 900, height: 700),
+    private func record(
+        _ bundleID: String, desktop: String?, on slot: SlotID = Fixture.right, seen: Double = 0, title: String = "", frame: CGRect? = nil,
+        id: UUID = UUID()
+    ) -> WindowRecord {
+        var record = Fixture.record(bundleID, title: title, slot: slot, frame: frame ?? Fixture.frame(on: slot, x: 10, y: 10, width: 900, height: 700),
                                     lastSeen: t0.addingTimeInterval(seen))
         record.desktopID = desktop
+        record.id = id
         return record
     }
 
-    private func serverWindow(_ number: Int, _ bundleID: String, desktop: String) -> CGOnlyWindow {
-        CGOnlyWindow(number: number, pid: 300, bundleID: bundleID, bounds: CGRect(x: 2100, y: -1400, width: 900, height: 700),
-                     classification: .otherSpace, desktop: .on(desktop))
+    private func serverWindow(_ number: Int, _ bundleID: String, desktop: WindowDesktop, frame: CGRect? = nil) -> CGOnlyWindow {
+        CGOnlyWindow(number: number, pid: 300, bundleID: bundleID, bounds: frame ?? place, classification: .otherSpace, desktop: desktop)
     }
 
-    private func scan(_ cgOnly: [CGOnlyWindow]) -> WindowScan {
-        WindowScan(cgOnly: cgOnly, desktopLayout: D.layout(), desktopsReliable: true)
+    private func serverWindow(_ number: Int, _ bundleID: String, desktop: String, frame: CGRect? = nil) -> CGOnlyWindow {
+        serverWindow(number, bundleID, desktop: .on(desktop), frame: frame)
+    }
+
+    private func scan(_ cgOnly: [CGOnlyWindow], layout: DesktopLayout = DesksFixture.layout()) -> WindowScan {
+        WindowScan(cgOnly: cgOnly, desktopLayout: layout, desktopsReliable: true)
+    }
+
+    private func merge(
+        snapshot: [WindowRecord] = [], pinned: [WindowRecord], lastGood: [WindowRecord] = [], _ cgOnly: [CGOnlyWindow],
+        layout: DesktopLayout = DesksFixture.layout(), makeID: () -> UUID = { UUID() }
+    ) -> DesktopPinning.Result {
+        DesktopPinning.merge(
+            snapshot: snapshot, pinned: pinned, lastGood: lastGood, scan: scan(cgOnly, layout: layout), layout: layout,
+            slotBounds: Fixture.slotBounds(), makeID: makeID)
     }
 
     private var sequentialIDs: () -> UUID {
@@ -108,6 +127,8 @@ struct DesktopPinningTests {
         }
     }
 
+    private static func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "AAAAAAAA-0000-0000-0000-%012d", n))! }
+
     @Test("«Запомнить» на столе 1 сохраняет стол 2: закреплённая запись неоткрытого стола переносится, открытый стол заменён снимком")
     func pinningOnTheFirstDesktopKeepsTheSecond() {
         let snapshot = [record(chat, desktop: D.right1, title: "снимок")]
@@ -115,12 +136,11 @@ struct DesktopPinningTests {
         let second = record(chat, desktop: D.right2, title: "второй стол")
         // На открытом столе тоже бывает окно, которое знает только оконный сервер (свёрнутое без пары с Accessibility): его запись
         // всё равно не переносится — открытый стол целиком по снимку, иначе запись задвоилась бы.
-        let result = DesktopPinning.merge(
-            snapshot: snapshot, pinned: [openOld, second], lastGood: [],
-            scan: scan([serverWindow(1, chat, desktop: D.right2), serverWindow(2, chat, desktop: D.right1)]), layout: D.layout())
+        let result = merge(snapshot: snapshot, pinned: [openOld, second], [serverWindow(1, chat, desktop: D.right2), serverWindow(2, chat, desktop: D.right1)])
         #expect(result.records.map(\.title) == ["снимок", "второй стол"], "\(result.records.map(\.title))")
         #expect(result.carried == 1 && result.filled == 0)
         #expect(result.records.last?.id == second.id, "перенесённая запись — та же, с тем же номером")
+        #expect(result.windowNumbers == [second.id: 1], "и знает своё окно оконного сервера")
     }
 
     @Test("Не переносятся: записи удалённого стола, стола во весь экран и записи без стола")
@@ -128,29 +148,65 @@ struct DesktopPinningTests {
         let pinned = [
             record(chat, desktop: "удалённый-стол"), record(chat, desktop: D.middleFull, on: Fixture.middle), record(chat, desktop: nil),
         ]
-        let result = DesktopPinning.merge(
-            snapshot: [], pinned: pinned, lastGood: [],
-            scan: scan([serverWindow(1, chat, desktop: "удалённый-стол"), serverWindow(2, chat, desktop: D.middleFull)]), layout: D.layout())
+        let result = merge(pinned: pinned, [serverWindow(1, chat, desktop: "удалённый-стол"), serverWindow(2, chat, desktop: D.middleFull)])
         #expect(result.records.isEmpty && result.carried == 0)
     }
 
-    @Test("Предел против дублей: со стола переносится не больше записей, чем окон приложения сейчас на нём, свежие первыми; окон нет — запись выпадает")
+    @Test("Предел против дублей: со стола переносится не больше записей, чем окон приложения сейчас на нём; окон нет — запись выпадает")
     func carriedRecordsAreLimitedByWindows() {
         let older = record(chat, desktop: D.right2, seen: 0, title: "старая")
         let fresher = record(chat, desktop: D.right2, seen: 100, title: "свежая")
         let gone = record(mail, desktop: D.right2, title: "окно перетащили на другой стол")
-        let result = DesktopPinning.merge(
-            snapshot: [], pinned: [older, fresher, gone], lastGood: [], scan: scan([serverWindow(1, chat, desktop: D.right2)]), layout: D.layout())
-        #expect(result.records.map(\.title) == ["свежая"])
+        let result = merge(pinned: [older, fresher, gone], [serverWindow(1, chat, desktop: D.right2)])
+        #expect(result.records.map(\.title) == ["свежая"], "места одинаковые — решает «видели последней»")
         #expect(result.carried == 1)
+    }
+
+    @Test("Какие записи остаются, решают настоящие окна, а не случай: у записей одного «Запомнить» отметка «видели» одна, и остаётся запись того окна, что на столе (при любом порядке номеров записей)")
+    func theWindowThatIsThereKeepsItsRecord() {
+        let closedPlace = Fixture.frame(on: Fixture.right, x: 10, y: 10, width: 900, height: 700)
+        let livePlace = Fixture.frame(on: Fixture.right, x: 1200, y: 500, width: 1100, height: 800)
+        for (closedID, liveID) in [(Self.id(1), Self.id(2)), (Self.id(2), Self.id(1))] {
+            // Два окна мессенджера на неоткрытом столе 2; одно закрыли (или перенесли на стол 1) и нажали «Запомнить» на столе 1.
+            let closed = record(chat, desktop: D.right2, title: "закрытое", frame: closedPlace, id: closedID)
+            let live = record(chat, desktop: D.right2, title: "осталось", frame: livePlace, id: liveID)
+            let result = merge(pinned: [closed, live], [serverWindow(7, chat, desktop: D.right2, frame: livePlace.offsetBy(dx: 4, dy: -3))])
+            #expect(result.records.map(\.title) == ["осталось"], "номера \(closedID.uuidString.suffix(1))/\(liveID.uuidString.suffix(1)): \(result.records.map(\.title))")
+            #expect(result.windowNumbers[liveID] == 7)
+        }
+    }
+
+    @Test("Назначение один к одному: две записи и два окна стоят крест-накрест — каждая запись получает ближнее к своему месту окно")
+    func assignmentIsOneToOne() {
+        let left = Fixture.frame(on: Fixture.right, x: 10, y: 10, width: 900, height: 700)
+        let right = Fixture.frame(on: Fixture.right, x: 1400, y: 600, width: 900, height: 700)
+        let a = record(chat, desktop: D.right2, title: "а", frame: left, id: Self.id(1))
+        let b = record(chat, desktop: D.right2, title: "б", frame: right, id: Self.id(2))
+        let result = merge(pinned: [a, b], [serverWindow(30, chat, desktop: D.right2, frame: right), serverWindow(31, chat, desktop: D.right2, frame: left)])
+        #expect(result.windowNumbers == [a.id: 31, b.id: 30])
+        #expect(result.carried == 2)
+    }
+
+    @Test("Запасной источник — по паре «стол + приложение»: браузер, открытый на столе 2 после закрепления мессенджера, сохраняется из последнего удачного")
+    func fallbackIsChosenPerDesktopAndApp() {
+        let browserPlace = Fixture.frame(on: Fixture.right, x: 900, y: 300, width: 1200, height: 900)
+        let pinnedChat = record(chat, desktop: D.right2, title: "мессенджер закреплён")
+        let browserLater = record(browser, desktop: D.right2, title: "браузер открыт позже", frame: browserPlace)
+        let result = merge(
+            pinned: [pinnedChat], lastGood: [browserLater],
+            [serverWindow(1, chat, desktop: D.right2), serverWindow(2, browser, desktop: D.right2, frame: browserPlace)],
+            makeID: sequentialIDs)
+        #expect(Set(result.records.map(\.title)) == ["мессенджер закреплён", "браузер открыт позже"], "\(result.records.map(\.title))")
+        #expect(result.carried == 1 && result.filled == 1)
     }
 
     @Test("Неоткрытый стол без закреплённых записей заполняется копиями записей «последнего хорошего» этого стола: новые номера, тот же предел")
     func emptyDesktopsAreFilledFromLastGood() {
         let fromLastGood = record(mail, desktop: D.left2, on: Fixture.left, title: "из последнего удачного")
-        let result = DesktopPinning.merge(
-            snapshot: [], pinned: [], lastGood: [fromLastGood, record(mail, desktop: D.left2, on: Fixture.left, seen: -10)],
-            scan: scan([serverWindow(1, mail, desktop: D.left2)]), layout: D.layout(), makeID: sequentialIDs)
+        let result = merge(
+            pinned: [], lastGood: [fromLastGood, record(mail, desktop: D.left2, on: Fixture.left, seen: -10)],
+            [serverWindow(1, mail, desktop: D.left2, frame: Fixture.frame(on: Fixture.left, x: 10, y: 10, width: 900, height: 700))],
+            makeID: sequentialIDs)
         #expect(result.records.map(\.title) == ["из последнего удачного"])
         #expect(result.filled == 1 && result.carried == 0)
         #expect(result.records.first?.id != fromLastGood.id, "копия под новым номером: «последнее хорошее» не делит записи с закреплённым")
@@ -161,10 +217,16 @@ struct DesktopPinningTests {
     func fullScreenOpenHidesTheRegularDesktops() {
         let layout = D.layout(currents: [Fixture.middle: D.middleFull])
         let first = record(chat, desktop: D.middle1, on: Fixture.middle, title: "первый стол средней")
-        let result = DesktopPinning.merge(
-            snapshot: [], pinned: [first], lastGood: [],
-            scan: WindowScan(cgOnly: [serverWindow(1, chat, desktop: D.middle1)], desktopLayout: layout, desktopsReliable: true), layout: layout)
+        let result = merge(pinned: [first], [serverWindow(1, chat, desktop: D.middle1)], layout: layout)
         #expect(result.records.map(\.title) == ["первый стол средней"])
+    }
+
+    @Test("Окна «только сервера» без ответа о столе предел не пополняют — их число в итоге (только у приложений, чьи записи ждали переноса)")
+    func windowsWithoutAnAnswerAreCounted() {
+        let second = record(chat, desktop: D.right2, title: "второй стол")
+        let result = merge(pinned: [second], [serverWindow(1, chat, desktop: .unknown), serverWindow(2, mail, desktop: .unknown)])
+        #expect(result.records.isEmpty, "окно без ответа о столе — не окно этого стола")
+        #expect(result.unanswered == 1, "окно почты не в счёт: её записи переноса не ждали")
     }
 }
 

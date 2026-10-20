@@ -136,6 +136,7 @@ public enum JournalPresenter {
         "window.store_readonly": ("Файл окон только для чтения", "macwindow", .attention),
         "window.desktops": ("Рабочие столы: откуда программа их знает", "macwindow.on.rectangle", .neutral),
         "window.save_aborted": ("Окна не запомнены: рабочий стол сменился во время записи", "macwindow", .attention),
+        "window.restore_postponed": ("Возврат окон отложен: рабочий стол сменился во время поиска окон", "macwindow", .neutral),
         // Устаревшие виды (первые наброски; `screens.*` писались без `power.`)
         "screens.sleep": ("Экраны уснули", "display", .neutral),
         "screens.wake": ("Экраны проснулись", "display", .neutral),
@@ -179,6 +180,7 @@ public enum JournalPresenter {
         "step": "шаг", "code": "код", "screens": "экраны", "dy": "сдвиг", "win": "окон на экранах", "win_all": "окон всего",
         "found": "версия файла", "current": "набор подключён сейчас",
         "source": "источник", "carried": "перенесено с неоткрытых столов", "filled": "добавлено из последнего удачного",
+        "unanswered": "окон без ответа о столе", "retry": "повторю сам",
     ]
 
     /// Единицы у чисел: число и единица стоят вместе («заняло: 25031 мс»).
