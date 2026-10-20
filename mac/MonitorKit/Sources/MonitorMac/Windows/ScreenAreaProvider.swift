@@ -13,24 +13,42 @@ import Synchronization
 /// тогда нет, берутся целые границы экрана БЕЗ запаса на строку меню: на внешних экранах её может не быть вовсе, а на
 /// главном система сама не пустит окно выше строки меню. Выдуманный запас сдвигал бы окна на каждом проходе.
 ///
-/// Требует главного потока (`NSScreen`): командной строке, которая блокирует главный поток в ожидании, этот поставщик
-/// не подходит — там берут `BoundsDisplayAreas`.
+/// Требует, чтобы главный поток обслуживался (`NSScreen` читается только на нём): командная строка, которая ждёт результат,
+/// должна крутить главный цикл событий (как `DisplaysRunLoopBridge`), а не блокировать поток. Наглухо заблокированному
+/// главному потоку этот поставщик не подходит — там берут `BoundsDisplayAreas`.
 public final class ScreenAreaProvider: DisplayAreaProvider {
     /// Сколько раз и с каким шагом перечитываем `NSScreen`, пока он не сошёлся с CoreGraphics.
     static let catchUpAttempts = 15
     static let catchUpStep: Duration = .milliseconds(100)
 
+    /// Одно чтение областей: сами области и признак, что хотя бы для одного экрана пришлось взять целые границы.
+    typealias Reading = (areas: [SlotID: DisplayArea], usedFallback: Bool)
+
     /// Эпохи, для которых ждать уже пробовали и не дождались: повторно по полторы секунды на каждом опросе не ждём.
     private let givenUp = Mutex(Set<Int>())
+    private let reader: @Sendable (DisplayEpoch) async -> Reading
+    private let sleep: @Sendable (Duration) async throws -> Void
 
-    public init() {}
+    public init() {
+        reader = { epoch in await MainActor.run { Self.read(epoch) } }
+        sleep = { try await Task.sleep(for: $0) }
+    }
+
+    /// Для проверок: подставные часы и подставное чтение экранов.
+    init<C: Clock & Sendable>(clock: C, reader: @escaping @Sendable (DisplayEpoch) async -> Reading) where C.Duration == Duration {
+        self.reader = reader
+        sleep = { try await clock.sleep(for: $0) }
+    }
 
     public func areas(for epoch: DisplayEpoch) async -> [SlotID: DisplayArea] {
-        var result = await MainActor.run { Self.read(epoch) }
+        var result = await reader(epoch)
         guard result.usedFallback, !givenUp.withLock({ $0.contains(epoch.number) }) else { return result.areas }
         for _ in 0..<Self.catchUpAttempts {
-            try? await Task.sleep(for: Self.catchUpStep)
-            result = await MainActor.run { Self.read(epoch) }
+            // Отмена (сменилась фаза экранов, система засыпает): не ждали и не дождёмся — выходим сразу. «Сдались» не
+            // трогаем: иначе пятнадцать мгновенных заходов на главный поток записали бы эпоху в безнадёжные, хотя
+            // дожидаться по-настоящему мы не пробовали.
+            do { try await sleep(Self.catchUpStep) } catch { return result.areas }
+            result = await reader(epoch)
             if !result.usedFallback { return result.areas }
         }
         givenUp.withLock { _ = $0.insert(epoch.number) }
@@ -38,7 +56,7 @@ public final class ScreenAreaProvider: DisplayAreaProvider {
     }
 
     @MainActor
-    static func read(_ epoch: DisplayEpoch) -> (areas: [SlotID: DisplayArea], usedFallback: Bool) {
+    static func read(_ epoch: DisplayEpoch) -> Reading {
         let screens = NSScreen.screens
         let primaryHeight = screens.first?.frame.height ?? 0
         var screenByID: [CGDirectDisplayID: NSScreen] = [:]

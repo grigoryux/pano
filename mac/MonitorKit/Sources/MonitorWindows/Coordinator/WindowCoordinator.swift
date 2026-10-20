@@ -583,7 +583,8 @@ public actor WindowCoordinator {
     }
 
     /// Перемещение с потолком по времени: зависший порт не должен держать проход (и условия снимка) вечно. Отмена
-    /// прохода передаётся перемещателю — он перестаёт писать.
+    /// прохода передаётся перемещателю — он перестаёт писать. Когда победил потолок, брошенное перемещение отменяется
+    /// тоже: иначе приложение, очнувшись, дописало бы проходы 2–3 уже после конца прохода, при открытых условиях снимка.
     private func moveWithDeadline(_ request: MoveRequest) async -> MoveResult {
         let race = FirstResult<MoveResult>()
         let mover = self.mover
@@ -600,6 +601,7 @@ public actor WindowCoordinator {
             moveTask.cancel()
         }
         timer.cancel()
+        moveTask.cancel()  // если перемещение уже закончилось, отмена ничего не меняет
         return result
     }
 

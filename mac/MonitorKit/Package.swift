@@ -11,7 +11,9 @@
 //   MonitorBridge — переводчики между слоями и окном: службы экранов и окон → порты `MonitorFeatures` (значения для окна);
 //                без обращений к системе, проверяется на подставных мирах
 //   MonitorMac — настоящие реализации портов: CoreGraphics, Accessibility, права, вход при загрузке;
-//                подключается только оболочкой программы (App/), `MonitorFeatures` её не знает: всё проверяется без экрана
+//                подключается только оболочкой программы (App/), `MonitorFeatures` её не знает: всё проверяется без экрана.
+//                Сами вызовы системы тестами не покрыты (их проверяют самопроверки программы в гейте); MonitorMacTests берут
+//                только то, что в живом слое решается без Accessibility и экрана: подставные порты и ручные часы
 //   monitor-snap — листы состояний в PNG без окон (swift run monitor-snap)
 //
 // Источник перенесённого оформления и хранения — DeskOS (рабочая копия deskos/tyler, коммит 0e5337c);
@@ -89,6 +91,11 @@ let package = Package(
         .testTarget(
             name: "MonitorWindowsTests",
             dependencies: ["MonitorCore", "MonitorWindows"],
+            swiftSettings: settings
+        ),
+        .testTarget(
+            name: "MonitorMacTests",
+            dependencies: ["MonitorCore", "MonitorWindows", "MonitorMac"],
             swiftSettings: settings
         ),
         .testTarget(

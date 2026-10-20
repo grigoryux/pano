@@ -48,6 +48,11 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         var refusing: Set<UInt64> = []
         var minimumSizes: [String: CGSize] = [:]
         var moveCalls: [MoveRequest] = []
+        /// Сколько перемещений дошло до конца (после шлагбаума), и сколько из них застали отмену своей задачи.
+        var finishedMoves = 0
+        var cancelledMoves = 0
+        /// Как настоящий перемещатель: застигнутое отменой перемещение ничего не пишет.
+        var stopsWhenCancelled = false
         var scanCount = 0
         var snapshotCount = 0
         var trusted = true
@@ -72,6 +77,8 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     var moveCalls: [MoveRequest] { state.withLock { $0.moveCalls } }
     var scanCount: Int { state.withLock { $0.scanCount } }
     var snapshotCount: Int { state.withLock { $0.snapshotCount } }
+    var finishedMoves: Int { state.withLock { $0.finishedMoves } }
+    var cancelledMoves: Int { state.withLock { $0.cancelledMoves } }
 
     func frame(_ token: UInt64) -> CGRect? {
         state.withLock { $0.windows[token]?.frame }
@@ -141,6 +148,18 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
         state.withLock { $0.minimumSizes[bundleID] = size }
     }
 
+    func setStopsWhenCancelled(_ stops: Bool) {
+        state.withLock { $0.stopsWhenCancelled = stops }
+    }
+
+    /// Ждёт, пока не закончатся `count` перемещений (в том числе брошенные по потолку времени и дожившие до конца).
+    func waitForFinishedMoves(_ count: Int) async {
+        for _ in 0..<100_000 {
+            if finishedMoves >= count { return }
+            await Task.yield()
+        }
+    }
+
     // MARK: WindowSource
 
     func cgSnapshot() async -> CGWindowSnapshot {
@@ -174,7 +193,11 @@ final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, 
     func move(_ request: MoveRequest) async -> MoveResult {
         state.withLock { $0.moveCalls.append(request) }
         await moveLatch.pass()
+        let cancelled = Task.isCancelled
         return state.withLock { state in
+            state.finishedMoves += 1
+            if cancelled { state.cancelledMoves += 1 }
+            if cancelled, state.stopsWhenCancelled { return MoveResult(outcome: .refused) }
             guard var window = state.windows[request.handle.token] else { return MoveResult(outcome: .refused) }
             if state.unresponsive.contains(window.bundleID) { return MoveResult(outcome: .appUnresponsive) }
             if state.refusing.contains(request.handle.token) { return MoveResult(outcome: .refused, finalFrame: window.frame) }
