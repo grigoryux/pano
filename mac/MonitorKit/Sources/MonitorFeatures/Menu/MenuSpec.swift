@@ -68,6 +68,7 @@ public struct ActionAvailability: Sendable, Equatable {
     /// - пока идёт работа (экраны меняются, набор собирается, окна возвращаются), сохранять и применять нельзя —
     ///   раскладка в движении, а запись половины набора вредна;
     /// - слой экранов не работает — выключено всё, кроме открыть окно и выйти;
+    /// - раскладку применить не удалось — экраны доступны (сохранить, показать разницу, применить снова), окна ждут;
     /// - файл раскладок повреждён — сохранить можно (это и есть лечение), остальное нет;
     /// - окна требуют права «Универсальный доступ» и полного набора экранов;
     /// - применять раскладку и окна можно, только если для набора есть что применять;
@@ -77,15 +78,18 @@ public struct ActionAvailability: Sendable, Equatable {
         var layerDown = false
         var corrupt = false
         var windowsBroken = false
+        var applyFailed = false
         if case .failed(let failure) = status {
             switch failure {
             case .storeCorrupt: corrupt = true
             case .displayLayer: layerDown = true
+            case .displayApplyFailed: applyFailed = true
             case .axUnresponsive, .windowLayer: windowsBroken = true
             }
         }
         let displaysUsable = !busy && !layerDown && !corrupt
-        let windowsUsable = displaysUsable && !windowsBroken && context.permission == .granted && context.setIsComplete
+        // Пока раскладка экранов не подтверждена, окна не записываем и не возвращаем: их положения привязаны к экранам.
+        let windowsUsable = displaysUsable && !windowsBroken && !applyFailed && context.permission == .granted && context.setIsComplete
         return ActionAvailability(
             saveLayout: !busy && !layerDown,
             previewChanges: displaysUsable && context.hasLayoutProfile,

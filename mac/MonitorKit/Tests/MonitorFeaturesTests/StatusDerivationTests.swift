@@ -43,7 +43,8 @@ struct StatusDerivationTests {
         #expect(derive(permission: .notGranted, display: .storeCorrupt) == .failed(.storeCorrupt))
         #expect(derive(display: .unavailable(reason: "слой не подключён"), windows: .unavailable(reason: "слой не подключён"))
             == .failed(.displayLayer(reason: "слой не подключён")), "оба слоя не подключены — одна ошибка, про экраны")
-        #expect(derive(display: .degraded(reason: "macOS вернула своё")) == .failed(.displayLayer(reason: "macOS вернула своё")))
+        #expect(derive(display: .degraded(reason: "macOS вернула своё")) == .failed(.displayApplyFailed(reason: "macOS вернула своё")),
+                "не удалось применить — не то же самое, что слой не работает")
         #expect(derive(windows: .unavailable(reason: "нет Accessibility")) == .failed(.windowLayer(reason: "нет Accessibility")))
         #expect(derive(windows: .axUnresponsive) == .failed(.axUnresponsive))
         #expect(derive(display: .assembling(have: 1, want: 4, since: now), windows: .axUnresponsive) == .failed(.axUnresponsive),

@@ -22,6 +22,7 @@ public enum ActionHints {
     public static func windows(status: RestoreStatus, context: ActionContext) -> String? {
         switch status {
         case .failed(.displayLayer), .failed(.storeCorrupt): return "Окна ждут, пока заработает слой экранов"
+        case .failed(.displayApplyFailed): return "Окна ждут, пока раскладка экранов подтвердится"
         case .failed(.axUnresponsive): return "Система не отвечает на запросы к окнам"
         case .failed(.windowLayer(let reason)): return StatusPresenter.capitalized(reason)
         case .settling, .assembling, .restoring: return "Подождите: экраны ещё меняются"

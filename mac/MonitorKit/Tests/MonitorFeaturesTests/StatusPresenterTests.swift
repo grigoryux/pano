@@ -113,10 +113,13 @@ struct StatusPresenterTests {
         let display = present(.failed(.displayLayer(reason: "слой не подключён")))
         #expect(display.title == "Слой экранов не работает")
         #expect(display.subtitle == "Слой не подключён")
+        let applyFailed = present(.failed(.displayApplyFailed(reason: "macOS вернула свою раскладку")))
+        #expect(applyFailed.title == "Раскладку не удалось применить")
+        #expect(applyFailed.subtitle == "macOS вернула свою раскладку", "название системы не получает заглавную первую букву")
         let windows = present(.failed(.windowLayer(reason: "нет связи с Accessibility")))
         #expect(windows.title == "Слой окон не работает")
         #expect(windows.subtitle == "Нет связи с Accessibility")
-        for item in [corrupt, unresponsive, display, windows] {
+        for item in [corrupt, unresponsive, display, applyFailed, windows] {
             #expect(item.tone == .bad)
             #expect(item.glyph.symbol == "display.trianglebadge.exclamationmark")
             #expect(item.compact == "Ошибка")
@@ -126,7 +129,7 @@ struct StatusPresenterTests {
     @Test("Каждое состояние имеет заголовок, короткую подпись, значок и подсказку; подсказка склеивает заголовок и пояснение")
     func everyStatusIsPresentable() {
         let all = MonitorFixtures.allStatuses(now: now)
-        #expect(all.count == 14)
+        #expect(all.count == 15)
         for (name, status) in all {
             let presentation = present(status)
             #expect(!presentation.title.isEmpty, "\(name): заголовок")

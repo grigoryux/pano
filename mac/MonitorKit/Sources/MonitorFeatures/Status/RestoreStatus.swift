@@ -19,8 +19,11 @@ public enum RestoreFailure: Sendable, Equatable {
     case storeCorrupt
     /// Accessibility не отвечает.
     case axUnresponsive
-    /// Слой экранов: причина словами («слой не подключён», «macOS вернула свою раскладку»).
+    /// Слой экранов не работает совсем («слой не подключён»): кнопки группы «Экраны» не нажимаются.
     case displayLayer(reason: String)
+    /// Раскладку применить не удалось («macOS вернула свою раскладку», «система отказала на записи»). Слой жив: сохранить,
+    /// показать разницу и применить снова можно — это и есть выход из такого состояния.
+    case displayApplyFailed(reason: String)
     /// Слой окон.
     case windowLayer(reason: String)
 }
@@ -78,7 +81,7 @@ extension RestoreStatus {
         switch input.display {
         case .storeCorrupt: return .failed(.storeCorrupt)
         case .unavailable(let reason): return .failed(.displayLayer(reason: reason))
-        case .degraded(let reason): return .failed(.displayLayer(reason: reason))
+        case .degraded(let reason): return .failed(.displayApplyFailed(reason: reason))
         default: break
         }
         switch input.windows {

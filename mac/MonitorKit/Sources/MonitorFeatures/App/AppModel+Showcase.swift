@@ -57,7 +57,8 @@ extension AppModel {
                 display = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
             case .failed(.storeCorrupt): display.status = .storeCorrupt
             case .failed(.axUnresponsive): windows.status = .axUnresponsive
-            case .failed(.displayLayer(let reason)): display.status = .degraded(reason: reason)
+            case .failed(.displayLayer(let reason)): display.status = .unavailable(reason: reason)
+            case .failed(.displayApplyFailed(let reason)): display.status = .degraded(reason: reason)
             case .failed(.windowLayer(let reason)): windows.status = .unavailable(reason: reason)
             }
         }

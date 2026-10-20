@@ -199,6 +199,16 @@ public enum StatusPresenter {
                 glyph: failureGlyph,
                 callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
             )
+        case .failed(.displayApplyFailed(let reason)):
+            return StatusPresentation(
+                title: "Раскладку не удалось применить",
+                subtitle: capitalized(reason),
+                compact: "Ошибка",
+                symbol: "exclamationmark.octagon.fill",
+                tone: .bad,
+                glyph: failureGlyph,
+                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+            )
         case .failed(.windowLayer(let reason)):
             return StatusPresentation(
                 title: "Слой окон не работает",
@@ -225,6 +235,8 @@ public enum StatusPresenter {
 
     static func capitalized(_ text: String) -> String {
         guard let first = text.first else { return text }
+        // «macOS» пишется только так: «MacOS» — ошибка в названии системы.
+        if text.hasPrefix("macOS") { return text }
         return first.uppercased() + text.dropFirst()
     }
 }

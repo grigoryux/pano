@@ -108,8 +108,8 @@ func statusSheets() -> [Sheet] {
         ),
         statusSheet(
             name: "statuses-e", title: "Состояния · остальное",
-            subtitle: "Доступ выдан прежней сборке; слой окон не работает",
-            statuses: pick(["needsPermission-earlier-build", "failed-windowLayer"])
+            subtitle: "Доступ выдан прежней сборке; раскладку не удалось применить; слой окон не работает",
+            statuses: pick(["needsPermission-earlier-build", "failed-displayApply", "failed-windowLayer"])
         ),
         glyphSheet(),
     ]

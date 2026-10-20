@@ -100,6 +100,14 @@ struct MenuSpecTests {
 
         let ax = spec(.failed(.axUnresponsive))
         #expect(enabled(ax) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit], "экраны работают, окна — нет")
+
+        let applyFailed = spec(.failed(.displayApplyFailed(reason: "macOS вернула свою раскладку")))
+        #expect(enabled(applyFailed) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit],
+                "раскладку не применили: сохранить, показать разницу и применить снова можно, окна ждут")
+        guard case .autoRestore(_, let applyToggle) = applyFailed.items.first(where: { if case .autoRestore = $0 { true } else { false } }) else {
+            Issue.record("нет переключателя"); return
+        }
+        #expect(applyToggle, "переключатель автовосстановления после неудачного применения не выключается")
     }
 
     @Test("Переключатель автовосстановления показывает текущее значение и выключается только при отказе слоя")

@@ -150,7 +150,8 @@ public enum MonitorFixtures {
             ("noProfile", .noProfile),
             ("failed-storeCorrupt", .failed(.storeCorrupt)),
             ("failed-axUnresponsive", .failed(.axUnresponsive)),
-            ("failed-displayLayer", .failed(.displayLayer(reason: "macOS вернула свою раскладку"))),
+            ("failed-displayLayer", .failed(.displayLayer(reason: "слой не подключён"))),
+            ("failed-displayApply", .failed(.displayApplyFailed(reason: "macOS вернула свою раскладку"))),
             ("failed-windowLayer", .failed(.windowLayer(reason: "слой не подключён"))),
         ]
     }
