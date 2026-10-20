@@ -1,0 +1,195 @@
+import CoreGraphics
+import Foundation
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Склейка описи: ответы приложений (Accessibility) + опись оконного сервера (без заголовков) → `WindowScan`.
+// Чистая функция без обращений к системе — живой слой подаёт ей готовые значения, тесты — подставные.
+//
+//   • окно сервера связывается с окном Accessibility по ПРОЦЕССУ и ТОЧНЫМ границам (±0,5 пт на плавающую точку);
+//   • непарные окна сервера классифицируются: приложение скрыто → `hidden`; окно на экране, а Accessibility его не
+//     отдаёт, и все окна приложения, которое не ответило или не успело, → `notExposed` (нельзя сказать, «где» они: на
+//     другом столе или просто не прочитаны); вне экрана → `minimized` (если у приложения есть свёрнутые окна
+//     Accessibility без пары) или `otherSpace`; окно процесса, которого мы не опрашиваем, → `nonStandard`.
+//   • порядковый номер считается среди ОБЫЧНЫХ окон приложения в порядке Accessibility; у необычных он −1.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Приложение, окна которого опрашиваются.
+public struct AppTarget: Sendable, Hashable {
+    public var pid: Int32
+    public var bundleID: String
+    public var isHidden: Bool
+
+    public init(pid: Int32, bundleID: String, isHidden: Bool = false) {
+        self.pid = pid
+        self.bundleID = bundleID
+        self.isHidden = isHidden
+    }
+}
+
+/// Окно, как его прочитал Accessibility (до присвоения порядкового номера).
+public struct RawWindow: Sendable, Equatable {
+    public var token: UInt64
+    public var title: String
+    public var role: String
+    public var subrole: String
+    public var document: String?
+    public var frame: CGRect
+    public var isMinimized: Bool
+    public var isFullScreen: Bool
+
+    public init(
+        token: UInt64, title: String = "", role: String = WindowRole.window, subrole: String = WindowRole.standardSubrole,
+        document: String? = nil, frame: CGRect, isMinimized: Bool = false, isFullScreen: Bool = false
+    ) {
+        self.token = token
+        self.title = title
+        self.role = role
+        self.subrole = subrole
+        self.document = document
+        self.frame = frame
+        self.isMinimized = isMinimized
+        self.isFullScreen = isFullScreen
+    }
+}
+
+/// Ответ одного приложения на чтение окон.
+public struct AppReading: Sendable, Equatable {
+    public enum Status: Sendable, Equatable {
+        case ok
+        /// Не отвечает (или признано не отвечающим на ближайшие секунды).
+        case unresponsive
+        /// Accessibility отвечает «нет права».
+        case noPermission
+        /// Приложение не отдаёт список окон.
+        case unsupported
+    }
+
+    public var status: Status
+    public var windows: [RawWindow]
+
+    public init(status: Status, windows: [RawWindow] = []) {
+        self.status = status
+        self.windows = windows
+    }
+}
+
+/// Окно в описи оконного сервера (без заголовка).
+public struct ServerWindow: Sendable, Equatable {
+    /// Окна меньше этого в число «известных» не входят.
+    public static let minimumSide: CGFloat = 100
+
+    public var number: Int
+    public var pid: Int32
+    public var layer: Int
+    public var bounds: CGRect
+    public var isOnScreen: Bool
+
+    public init(number: Int, pid: Int32, layer: Int = 0, bounds: CGRect, isOnScreen: Bool) {
+        self.number = number
+        self.pid = pid
+        self.layer = layer
+        self.bounds = bounds
+        self.isOnScreen = isOnScreen
+    }
+
+    /// Обычное окно приложения: слой 0, не меньше 100 пт по каждой стороне.
+    public var isKnown: Bool {
+        layer == 0 && bounds.width >= Self.minimumSide && bounds.height >= Self.minimumSide
+    }
+}
+
+public enum ScanComposer {
+    public static func compose(
+        targets: [AppTarget],
+        reads: [(target: AppTarget, reading: AppReading)],
+        timedOut: [AppTarget],
+        server: [ServerWindow]
+    ) -> WindowScan {
+        let known = server.filter(\.isKnown)
+        var windows: [LiveWindow] = []
+        var unresponsive = Set<String>()
+        var ordinalByBundle: [String: Int] = [:]
+        var axByPID: [Int32: [(index: Int, frame: CGRect, isMinimized: Bool)]] = [:]
+
+        let ordered = reads.sorted { ($0.target.bundleID, $0.target.pid) < ($1.target.bundleID, $1.target.pid) }
+        for (target, reading) in ordered {
+            if reading.status == .unresponsive { unresponsive.insert(target.bundleID) }
+            for raw in reading.windows {
+                let isStandard = raw.role == WindowRole.window && raw.subrole == WindowRole.standardSubrole
+                var ordinal = -1
+                if isStandard {
+                    ordinal = ordinalByBundle[target.bundleID, default: 0]
+                    ordinalByBundle[target.bundleID] = ordinal + 1
+                }
+                windows.append(
+                    LiveWindow(
+                        handle: WindowHandle(pid: target.pid, token: raw.token),
+                        bundleID: target.bundleID,
+                        title: raw.title,
+                        role: raw.role,
+                        subrole: raw.subrole,
+                        docURL: raw.document,
+                        frame: raw.frame,
+                        isMinimized: raw.isMinimized,
+                        isFullScreen: raw.isFullScreen,
+                        ordinal: ordinal
+                    )
+                )
+                axByPID[target.pid, default: []].append((windows.count - 1, raw.frame, raw.isMinimized))
+            }
+        }
+        for target in timedOut { unresponsive.insert(target.bundleID) }
+
+        // Связывание по процессу и точным границам; каждое окно Accessibility занимается не больше одним окном сервера.
+        var claimed = Set<Int>()
+        var paired = Set<Int>()
+        for record in known {
+            guard let candidates = axByPID[record.pid] else { continue }
+            if let match = candidates.first(where: { !claimed.contains($0.index) && nearlyEqual($0.frame, record.bounds) }) {
+                claimed.insert(match.index)
+                paired.insert(record.number)
+            }
+        }
+        // Свёрнутые окна Accessibility без пары: на них «сажаем» непарные окна сервера вне экрана.
+        var unpairedMinimized: [Int32: Int] = [:]
+        for (pid, frames) in axByPID {
+            unpairedMinimized[pid] = frames.filter { $0.isMinimized && !claimed.contains($0.index) }.count
+        }
+
+        let targetByPID = Dictionary(targets.map { ($0.pid, $0) }, uniquingKeysWith: { first, _ in first })
+        let unreadPIDs = Set(targets.filter { unresponsive.contains($0.bundleID) }.map(\.pid))
+        var cgOnly: [CGOnlyWindow] = []
+        for record in known where !paired.contains(record.number) {
+            let target = targetByPID[record.pid]
+            let classification: CGOnlyClassification
+            if target == nil {
+                classification = .nonStandard
+            } else if target?.isHidden == true {
+                classification = .hidden
+            } else if record.isOnScreen || unreadPIDs.contains(record.pid) {
+                classification = .notExposed
+            } else if unpairedMinimized[record.pid, default: 0] > 0 {
+                unpairedMinimized[record.pid, default: 0] -= 1
+                classification = .minimized
+            } else {
+                classification = .otherSpace
+            }
+            cgOnly.append(CGOnlyWindow(number: record.number, pid: record.pid, bundleID: target?.bundleID, bounds: record.bounds, classification: classification))
+        }
+
+        return WindowScan(
+            windows: windows,
+            cgOnly: cgOnly,
+            runningBundleIDs: Set(targets.map(\.bundleID)),
+            runningPIDs: Set(targets.map(\.pid)),
+            unresponsiveBundleIDs: unresponsive,
+            appsScanned: targets.count,
+            windowServerCount: known.count,
+            deadlineHit: !timedOut.isEmpty
+        )
+    }
+
+    private static func nearlyEqual(_ a: CGRect, _ b: CGRect) -> Bool {
+        abs(a.minX - b.minX) <= 0.5 && abs(a.minY - b.minY) <= 0.5 && abs(a.width - b.width) <= 0.5 && abs(a.height - b.height) <= 0.5
+    }
+}
