@@ -1,0 +1,230 @@
+import Foundation
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Как состояние выглядит для человека: заголовок, пояснение, значок, смысл цвета, значок в строке меню с «3/4».
+// Чистая функция от состояния и «сейчас»: тексты проверяются без экрана, а листы состояний и живая программа
+// берут их отсюда же.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/// Смысл цвета. Цвет только по смыслу: зелёный — готово, оранжевый — нужно внимание, красный — сломалось,
+/// синий — идёт работа или приглашение, серый — спокойно.
+public enum StatusTone: Sendable, Equatable {
+    case neutral
+    case good
+    case progress
+    case attention
+    case bad
+}
+
+/// Значок в строке меню: основной значок и необязательная пометка справа («3/4», галочка).
+public struct MenuBarGlyph: Sendable, Equatable {
+    public enum Badge: Sendable, Equatable {
+        /// Короткий текст: «3/4».
+        case text(String)
+        /// SF Symbol: галочка, пауза, плюс.
+        case symbol(String)
+    }
+
+    public var symbol: String
+    public var badge: Badge?
+
+    public init(symbol: String, badge: Badge? = nil) {
+        self.symbol = symbol
+        self.badge = badge
+    }
+
+    /// Основной значок программы: два экрана.
+    public static let baseSymbol = "display.2"
+}
+
+/// Призыв к действию под состоянием: кнопка, которую стоит нажать.
+public struct StatusCallToAction: Sendable, Equatable {
+    public var title: String
+    public var command: AppCommand
+
+    public init(title: String, command: AppCommand) {
+        self.title = title
+        self.command = command
+    }
+}
+
+public struct StatusPresentation: Sendable, Equatable {
+    /// Строка состояния: «Ждём экраны 3 из 4 · 7 с».
+    public var title: String
+    /// Пояснение: что происходит и что делать.
+    public var subtitle: String?
+    /// Короткий вариант для тесных мест (плашка внизу боковой панели).
+    public var compact: String
+    /// Значок состояния в окне (SF Symbols).
+    public var symbol: String
+    public var tone: StatusTone
+    public var glyph: MenuBarGlyph
+    public var callToAction: StatusCallToAction?
+
+    /// Подсказка к значку в строке меню: заголовок и пояснение одной строкой.
+    public var help: String {
+        guard let subtitle else { return title }
+        return "\(title). \(subtitle)"
+    }
+}
+
+public enum StatusPresenter {
+    /// - Parameters:
+    ///   - now: «сейчас» — от него считаются секунды ожидания.
+    ///   - timeZone: пояс для «сегодня в 14:32» (в тестах задан явно).
+    public static func present(_ status: RestoreStatus, now: Date, timeZone: TimeZone = .current) -> StatusPresentation {
+        switch status {
+        case .needsPermission(.notGranted):
+            return StatusPresentation(
+                title: "Нужен доступ к окнам",
+                subtitle: "Выдайте «Универсальный доступ» — без него окна не вернуть",
+                compact: "Нужен доступ",
+                symbol: "hand.raised.fill",
+                tone: .attention,
+                glyph: MenuBarGlyph(symbol: "lock.display"),
+                callToAction: StatusCallToAction(title: "Выдать доступ…", command: .openWindow(.permissions))
+            )
+        case .needsPermission(.grantedToEarlierBuild):
+            return StatusPresentation(
+                title: "Доступ выдан прежней сборке",
+                subtitle: "Включите его для этой сборки заново: выключите переключатель и включите снова",
+                compact: "Нужен доступ",
+                symbol: "hand.raised.fill",
+                tone: .attention,
+                glyph: MenuBarGlyph(symbol: "lock.display"),
+                callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
+            )
+        case .idle:
+            return StatusPresentation(
+                title: "Всё на месте",
+                subtitle: "Слежу за экранами и окнами",
+                compact: "Всё на месте",
+                symbol: "checkmark.circle.fill",
+                tone: .good,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol)
+            )
+        case .settling:
+            return StatusPresentation(
+                title: "Экраны меняются",
+                subtitle: "Жду, пока всё успокоится",
+                compact: "Экраны меняются",
+                symbol: "hourglass",
+                tone: .progress,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("ellipsis"))
+            )
+        case .restoring(let done, let total):
+            return StatusPresentation(
+                title: "Возвращаю расстановку",
+                subtitle: RussianText.outOf(done, total),
+                compact: "Возвращаю · \(RussianText.outOf(done, total))",
+                symbol: "arrow.triangle.2.circlepath",
+                tone: .progress,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(done)/\(total)"))
+            )
+        case .applied(let at):
+            let when = at.map { capitalized(RussianText.dayAndClock($0, now: now, timeZone: timeZone)) } ?? "Только что"
+            return StatusPresentation(
+                title: "Расстановка возвращена",
+                subtitle: when,
+                compact: "Вернула",
+                symbol: "checkmark.circle.fill",
+                tone: .good,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("checkmark"))
+            )
+        case .paused:
+            return StatusPresentation(
+                title: "Автовосстановление выключено",
+                subtitle: "Программа лишь записывает в журнал, что сделала бы. Включить можно в настройках",
+                compact: "Выключено",
+                symbol: "pause.circle.fill",
+                tone: .neutral,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("pause.fill"))
+            )
+        case .assembling(let have, let want, let since):
+            let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)))
+            return StatusPresentation(
+                title: "Ждём экраны \(RussianText.outOf(have, want)) · \(waited)",
+                subtitle: "Раскладку применю, когда подключатся все",
+                compact: "Ждём экраны \(RussianText.outOf(have, want))",
+                symbol: "display.2",
+                tone: .attention,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(have)/\(want)"))
+            )
+        case .partial(let placed, let total, let reasons):
+            return StatusPresentation(
+                title: "Вернула \(RussianText.windows(placed)) из \(total)",
+                subtitle: partialSubtitle(reasons),
+                compact: "Вернула \(RussianText.outOf(placed, total))",
+                symbol: "exclamationmark.triangle.fill",
+                tone: .attention,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(placed)/\(total)"))
+            )
+        case .noProfile:
+            return StatusPresentation(
+                title: "Раскладка не сохранена",
+                subtitle: "Расставьте окна как нужно и нажмите «Сохранить»",
+                compact: "Не сохранено",
+                symbol: "square.and.arrow.down",
+                tone: .progress,
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("plus")),
+                callToAction: StatusCallToAction(title: "Сохранить", command: .saveLayout)
+            )
+        case .failed(.storeCorrupt):
+            return StatusPresentation(
+                title: "Файл раскладок повреждён",
+                subtitle: "Старый файл отложен в сторону, автовосстановление выключено. Сохраните раскладку заново",
+                compact: "Ошибка",
+                symbol: "exclamationmark.octagon.fill",
+                tone: .bad,
+                glyph: failureGlyph,
+                callToAction: StatusCallToAction(title: "Сохранить заново", command: .saveLayout)
+            )
+        case .failed(.axUnresponsive):
+            return StatusPresentation(
+                title: "Окна не отвечают",
+                subtitle: "Система не ответила на запрос к окнам. Подождите или проверьте право в настройках",
+                compact: "Ошибка",
+                symbol: "exclamationmark.octagon.fill",
+                tone: .bad,
+                glyph: failureGlyph,
+                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+            )
+        case .failed(.displayLayer(let reason)):
+            return StatusPresentation(
+                title: "Слой экранов не работает",
+                subtitle: capitalized(reason),
+                compact: "Ошибка",
+                symbol: "exclamationmark.octagon.fill",
+                tone: .bad,
+                glyph: failureGlyph,
+                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+            )
+        case .failed(.windowLayer(let reason)):
+            return StatusPresentation(
+                title: "Слой окон не работает",
+                subtitle: capitalized(reason),
+                compact: "Ошибка",
+                symbol: "exclamationmark.octagon.fill",
+                tone: .bad,
+                glyph: failureGlyph,
+                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+            )
+        }
+    }
+
+    private static let failureGlyph = MenuBarGlyph(symbol: "display.trianglebadge.exclamationmark")
+
+    /// Причины одной строкой: первые две, остальные — «и ещё N».
+    static func partialSubtitle(_ reasons: [PartialReason]) -> String {
+        let reasons = reasons.filter { $0.count > 0 }
+        guard !reasons.isEmpty else { return "Остальные окна не нашлись" }
+        let shown = reasons.prefix(2).map(\.text).joined(separator: "; ")
+        let rest = reasons.count - 2
+        return rest > 0 ? "\(shown); и ещё \(rest)" : shown
+    }
+
+    static func capitalized(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        return first.uppercased() + text.dropFirst()
+    }
+}

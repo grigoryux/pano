@@ -1,0 +1,96 @@
+import Foundation
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Русские формы слов и коротких величин для строк состояния. Всё чистое: часовой пояс и «сейчас» передаются
+// снаружи, поэтому тексты одинаковы в тестах, на листах состояний и в живой программе.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+public enum RussianText {
+    /// Форма слова по числу: «1 экран», «2 экрана», «5 экранов», «11 экранов», «21 экран».
+    public static func plural(_ number: Int, one: String, few: String, many: String) -> String {
+        let n10 = abs(number) % 10
+        let n100 = abs(number) % 100
+        if n10 == 1, n100 != 11 { return one }
+        if (2...4).contains(n10), !(12...14).contains(n100) { return few }
+        return many
+    }
+
+    /// «4 экрана».
+    public static func screens(_ number: Int) -> String {
+        "\(number) \(plural(number, one: "экран", few: "экрана", many: "экранов"))"
+    }
+
+    /// «9 окон».
+    public static func windows(_ number: Int) -> String {
+        "\(number) \(plural(number, one: "окно", few: "окна", many: "окон"))"
+    }
+
+    /// «3 из 4» — две величины без единицы.
+    public static func outOf(_ part: Int, _ whole: Int) -> String {
+        "\(part) из \(whole)"
+    }
+
+    /// Сколько прошло: «7 с», «1 мин 5 с», «2 ч 3 мин». Отрицательное считается нулём.
+    public static func elapsed(_ seconds: Int) -> String {
+        let total = max(0, seconds)
+        if total < 60 { return "\(total) с" }
+        if total < 3600 {
+            let minutes = total / 60
+            let rest = total % 60
+            return rest == 0 ? "\(minutes) мин" : "\(minutes) мин \(rest) с"
+        }
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        return minutes == 0 ? "\(hours) ч" : "\(hours) ч \(minutes) мин"
+    }
+
+    /// Давность: «только что», «5 мин назад», «2 ч назад». Больше суток — пустая строка (покажут дату).
+    public static func ago(_ seconds: TimeInterval) -> String? {
+        let total = max(0, Int(seconds))
+        if total < 60 { return "только что" }
+        if total < 3600 { return "\(total / 60) мин назад" }
+        if total < 86_400 { return "\(total / 3600) ч назад" }
+        return nil
+    }
+
+    /// Число со знаком: настоящий минус (U+2212), а не дефис, — «−2048», «0», «2056».
+    public static func signed(_ value: Int) -> String {
+        value < 0 ? "−\(-value)" : "\(value)"
+    }
+
+    /// Размер экрана или окна в точках: «2048×1280».
+    public static func size(_ width: Int, _ height: Int) -> String {
+        "\(width)×\(height)"
+    }
+
+    /// «14:32» в заданном часовом поясе.
+    public static func clock(_ date: Date, timeZone: TimeZone = .current) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
+    /// «сегодня в 14:32», «вчера в 09:10», «19.10 в 15:30».
+    public static func dayAndClock(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let time = clock(date, timeZone: timeZone)
+        if calendar.isDate(date, inSameDayAs: now) { return "сегодня в \(time)" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "вчера в \(time)"
+        }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "dd.MM"
+        return "\(formatter.string(from: date)) в \(time)"
+    }
+
+    /// Когда это было: «только что», «5 мин назад» или, если давно, «вчера в 09:10».
+    public static func when(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
+        if let short = ago(now.timeIntervalSince(date)) { return short }
+        return dayAndClock(date, now: now, timeZone: timeZone)
+    }
+}
