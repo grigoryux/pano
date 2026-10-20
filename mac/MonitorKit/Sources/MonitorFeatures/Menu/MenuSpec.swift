@@ -10,8 +10,8 @@ import MonitorDesign
 /// Подписи двух кнопок сохранения. На них ссылаются подсказки («нажмите «Сохранить текущую раскладку», а затем …»), поэтому они
 /// заданы один раз: кнопку переименуют — подсказки переименуются вместе с ней, а не разойдутся.
 enum SaveButtonTitles {
-    static let layout = "Сохранить текущую раскладку"
-    static let windows = "Сохранить окна для этого набора"
+    static let layout = "Запомнить только экраны"
+    static let windows = "Запомнить только окна"
 }
 
 /// Из чего выводятся доступные действия, кроме самого состояния.
@@ -191,7 +191,7 @@ public struct MenuSpec: Equatable, Sendable {
         case status(title: String, subtitle: String?, symbol: String, tone: StatusTone)
         /// Что сделать, когда это не «Запомнить» и не «Вернуть»: открыть «Права» или журнал.
         case callToAction(MenuCommand)
-        /// Что программа сделала последним: «Последнее действие: Раскладка сохранена · 15:42».
+        /// Что программа сделала последним: «Последнее действие: Раскладка запомнена · 15:42».
         case lastAction(title: String, symbol: String, tone: StatusTone)
         case command(MenuCommand)
         /// Переключатель «Возвращать само».

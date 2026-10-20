@@ -30,7 +30,7 @@ public struct Plate: ViewModifier {
         let dark = scheme == .dark
         if reduceTransparency { return dark ? Color(hex: 0x2A2B2F) : Color.white }
         if highlighted { return dark ? Color.white.opacity(0.10) : Color.white.opacity(0.85) }
-        return dark ? Color.white.opacity(0.055) : Color.white.opacity(0.58)
+        return dark ? Color.white.opacity(0.055) : Color.white.opacity(0.74)
     }
 
     private var stroke: Color {

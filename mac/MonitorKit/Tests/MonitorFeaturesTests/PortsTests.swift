@@ -68,9 +68,9 @@ struct PermissionChecklistTests {
 struct ActionMessagesTests {
     @Test("Служба прислала свой текст — берём его, иначе обычная фраза с числом")
     func defaultsAndOverrides() {
-        #expect(ActionMessages.text(for: .done(count: 4), subject: .layout).text == "Раскладка сохранена · 4 экрана")
-        #expect(ActionMessages.text(for: .done(), subject: .layout).text == "Раскладка сохранена")
-        #expect(ActionMessages.text(for: .done(count: 9), subject: .windows).text == "Окна сохранены · 9 окон")
+        #expect(ActionMessages.text(for: .done(count: 4), subject: .layout).text == "Раскладка запомнена · 4 экрана")
+        #expect(ActionMessages.text(for: .done(), subject: .layout).text == "Раскладка запомнена")
+        #expect(ActionMessages.text(for: .done(count: 9), subject: .windows).text == "Окна запомнены · 9 окон")
         #expect(ActionMessages.text(for: .done(count: 1), subject: .undo).text == "Отменено · 1 окно")
         #expect(ActionMessages.text(for: .done(message: "сохранено в 15:30"), subject: .layout).text == "Сохранено в 15:30")
         #expect(ActionMessages.text(for: .nothingToDo, subject: .undo).text == "Отменять нечего")
@@ -122,13 +122,13 @@ struct ProfileRowTests {
     func lines() {
         let rows = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
         #expect(rows[0].title == "4 экрана")
-        #expect(rows[0].layoutLine(now: now, timeZone: zone) == "Раскладка сохранена сегодня в 15:30")
+        #expect(rows[0].layoutLine(now: now, timeZone: zone) == "Раскладка запомнена сегодня в 15:30")
         #expect(rows[0].windowsLine(now: now, timeZone: zone) == "Окна: 9, закреплены сегодня в 15:31")
-        #expect(rows[1].layoutLine(now: now, timeZone: zone) == "Раскладка сохранена вчера в 11:32")
+        #expect(rows[1].layoutLine(now: now, timeZone: zone) == "Раскладка запомнена вчера в 11:32")
         #expect(rows[2].title == "1 экран")
         #expect(rows[2].windowsLine(now: now, timeZone: zone) == "Окна: 4 (последний удачный снимок), 17.10 в 08:32")
         let bare = ProfileRow(id: "x", screens: [], savedAt: nil, isCurrent: false, windows: nil)
-        #expect(bare.layoutLine(now: now, timeZone: zone) == "Раскладка сохранена")
+        #expect(bare.layoutLine(now: now, timeZone: zone) == "Раскладка запомнена")
         #expect(bare.windowsLine(now: now, timeZone: zone) == "Окон нет")
     }
 }

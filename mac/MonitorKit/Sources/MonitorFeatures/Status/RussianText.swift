@@ -48,6 +48,12 @@ public enum RussianText {
         return "на \(place)\(suffix)"
     }
 
+    /// Число не отрывается от следующего слова при переносе строки («4 экрана» не разойдётся на две строки): пробел после цифры —
+    /// неразрывный.
+    public static func keepingNumbersWithWords(_ text: String) -> String {
+        text.replacing(#/(\d) /#) { match in "\(match.output.1)\u{00A0}" }
+    }
+
     /// «3 из 4 экранов», «1 из 1 экрана», «3 из 21 экрана»: после «из» слово согласуется с общим числом.
     public static func screensOutOf(_ part: Int, _ whole: Int) -> String {
         "\(part) из \(whole) \(plural(whole, one: "экрана", few: "экранов", many: "экранов"))"

@@ -19,10 +19,12 @@ func menuSheets() -> [Sheet] {
     let longFailure = "Проверка записи: экраны не удалось вернуть на место (система отказала на записи (смена режима, код 1000)). "
         + "Расставьте их в «Системных настройках → Мониторы» или выйдите из системы: запись была только на сеанс"
     let cases: [(String, AppModel)] = [
-        ("1 · успех при закрытом окне: «Раскладка сохранена»", AppModel.showcase { values in
-            values.lastAction = last("Раскладка сохранена · 4 экрана", .good)
+        ("1 · успех при закрытом окне: «Раскладка запомнена»", AppModel.showcase { values in
+            values.windowVisible = false
+            values.lastAction = last("Раскладка запомнена · 4 экрана", .good)
         }),
         ("2 · отказ при закрытом окне: имя экрана не пришло", AppModel.showcase { values in
+            values.windowVisible = false
             values.setStatus(.incompleteSet(have: 3, want: 4))
             values.canvas = MonitorFixtures.missingRight
             values.lastAction = last("Имя одного из экранов ещё не пришло от системы — подождите несколько секунд и повторите", .attention, minutesAgo: 4)

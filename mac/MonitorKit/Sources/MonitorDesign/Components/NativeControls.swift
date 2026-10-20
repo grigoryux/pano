@@ -73,6 +73,8 @@ public struct PanoSlider: View {
     private let accessibilityLabel: String
     private let valueText: (Double) -> String
     private let onEditingChanged: (Bool) -> Void
+    /// Цвет заполненной части; `nil` — цвет акцента, как у системного.
+    private let tint: Color?
     @Environment(\.staticRender) private var staticRender
     @Environment(\.isEnabled) private var isEnabled
 
@@ -81,6 +83,7 @@ public struct PanoSlider: View {
         in range: ClosedRange<Double>,
         step: Double,
         showsSuns: Bool = false,
+        tint: Color? = nil,
         accessibilityLabel: String,
         valueText: @escaping (Double) -> String = { "\(Int($0.rounded()))" },
         onEditingChanged: @escaping (Bool) -> Void = { _ in }
@@ -89,6 +92,7 @@ public struct PanoSlider: View {
         self.range = range
         self.step = step
         self.showsSuns = showsSuns
+        self.tint = tint
         self.accessibilityLabel = accessibilityLabel
         self.valueText = valueText
         self.onEditingChanged = onEditingChanged
@@ -103,12 +107,13 @@ public struct PanoSlider: View {
                     .accessibilityHidden(true)
             }
             if staticRender {
-                DrawnSlider(fraction: fraction(value), isEnabled: isEnabled)
+                DrawnSlider(fraction: fraction(value), isEnabled: isEnabled, tint: tint ?? Color.accentColor)
             } else {
                 Slider(value: quantized, in: range, onEditingChanged: onEditingChanged) {
                     Text(accessibilityLabel)
                 }
                 .labelsHidden()
+                .tint(tint)
                 .accessibilityValue(valueText(value))
             }
             if showsSuns {
@@ -143,6 +148,7 @@ public struct PanoSlider: View {
 private struct DrawnSlider: View {
     let fraction: Double
     let isEnabled: Bool
+    let tint: Color
 
     var body: some View {
         GeometryReader { proxy in
@@ -151,7 +157,7 @@ private struct DrawnSlider: View {
             let x = knob / 2 + travel * fraction
             ZStack(alignment: .leading) {
                 Capsule().fill(Palette.track).frame(height: 5)
-                Capsule().fill(Color.accentColor).frame(width: max(5, x), height: 5).opacity(isEnabled ? 1 : 0.4)
+                Capsule().fill(tint).frame(width: max(5, x), height: 5).opacity(isEnabled ? 1 : 0.4)
                 Capsule()
                     .fill(Color.white)
                     .frame(width: knob + 6, height: knob)

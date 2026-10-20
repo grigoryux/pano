@@ -21,7 +21,9 @@ struct PermissionsPane: View {
                     PermissionRowView(row: row, model: model)
                 }
             }
-            HintLine(text: "Право может «залипнуть»: переключатель в настройках включён, а программа не доверена. Тогда его нужно выключить и включить заново.")
+            if model.permission == .grantedToEarlierBuild {
+                HintLine(text: "Право «залипло»: переключатель в настройках включён, а эта сборка не доверена. Выключите его и включите заново.")
+            }
         }
     }
 }

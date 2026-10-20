@@ -106,10 +106,11 @@ struct HeroButtons: View {
         }
     }
 
-    /// «Запомнить» главное, пока для набора ничего не сохранено.
+    /// «Запомнить» главное, пока для набора ничего не сохранено. При неполном наборе — нет: запомнится отдельный профиль для
+    /// неполного набора, а обычно владелец ждёт, пока подключится недостающий экран.
     private func rememberIsMain(_ status: RestoreStatus) -> Bool {
         switch status {
-        case .noProfile, .incompleteSet: true
+        case .noProfile: true
         default: false
         }
     }
@@ -175,7 +176,7 @@ struct DeskFooter: View {
             HStack(alignment: .center, spacing: 12) {
                 AutoRestoreSwitch(model: model)
                 Spacer(minLength: 8)
-                if !model.canvas.monitors.isEmpty {
+                if !model.canvas.monitors.isEmpty, model.canvas.connectedCount < model.canvas.monitors.count {
                     Text(RussianText.screensOutOf(model.canvas.connectedCount, model.canvas.monitors.count))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
@@ -204,8 +205,8 @@ struct DeskFooter: View {
                 : "Оранжевый пунктир — куда встанут окна. Место можно поправить: перетащите пунктир."
         }
         return one
-            ? "Окно в оранжевой рамке стоит не на своём месте: «Вернуть» поставит его обратно. Куда — покажет «Что изменится»."
-            : "Окна в оранжевой рамке стоят не на своих местах: «Вернуть» поставит их обратно. Куда — покажет «Что изменится»."
+            ? "Оранжевая рамка — окно не на своём месте. Куда оно встанет, покажет «Что изменится»."
+            : "Оранжевая рамка — окно не на своём месте. Куда встанут окна, покажет «Что изменится»."
     }
 
     /// Почему главная кнопка не нажимается (если не нажимается).

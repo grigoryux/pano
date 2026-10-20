@@ -39,7 +39,7 @@ struct MonitorApp: App {
         .windowToolbarStyle(.unified(showsTitle: false))
         // Страница — стол с кнопками, карточки экранов, «Окна» и «События» — почти помещается без прокрутки; с правой панелью
         // страница ужимается до своего минимума (`MainWindow.pageMinWidth`).
-        .defaultSize(width: 1100, height: 880)
+        .defaultSize(width: 1120, height: 980)
         .windowResizability(.contentMinSize)
     }
 }

@@ -32,7 +32,7 @@ public struct LastAction: Sendable, Equatable {
     /// Значок по смыслу цвета (тот же, что у сообщения в окне).
     public var symbol: String { tone.noticeSymbol }
 
-    /// «Последнее действие: Раскладка сохранена · 4 экрана · 15:42». Слишком длинный текст обрезается многоточием, время остаётся.
+    /// «Последнее действие: Раскладка запомнена · 4 экрана · 15:42». Слишком длинный текст обрезается многоточием, время остаётся.
     public func menuTitle(timeZone: TimeZone) -> String {
         "Последнее действие: \(clippedText) · \(RussianText.clock(at, timeZone: timeZone))"
     }

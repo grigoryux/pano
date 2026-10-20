@@ -16,13 +16,11 @@ struct ScreenCards: View {
     var body: some View {
         let monitors = Self.ordered(model.canvas.monitors)
         if !monitors.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 214, maximum: 380), spacing: 14, alignment: .top)], spacing: 14) {
-                    ForEach(monitors) { monitor in
-                        ScreenCard(model: model, monitor: monitor, desktops: model.canvas.desktops(for: monitor.slot))
-                    }
+            // Карточки одного ряда — одной высоты (по самой высокой): нижний край ряда ровный, а не «рваный».
+            CardGrid(minWidth: 214, maxWidth: 380, spacing: 14) {
+                ForEach(monitors) { monitor in
+                    ScreenCard(model: model, monitor: monitor, desktops: model.canvas.desktops(for: monitor.slot), fillsHeight: true)
                 }
-                HintLine(text: "Яркость здесь — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может.")
             }
         }
     }
@@ -34,11 +32,61 @@ struct ScreenCards: View {
     }
 }
 
+/// Сетка карточек: колонок столько, сколько влезает по ширине (карточка не уже `minWidth` и не шире `maxWidth`), и все карточки
+/// одного ряда — одной высоты.
+struct CardGrid: Layout {
+    var minWidth: CGFloat
+    var maxWidth: CGFloat
+    var spacing: CGFloat
+
+    private func columns(for width: CGFloat, count: Int) -> Int {
+        guard count > 0, width.isFinite else { return 1 }
+        return max(1, min(count, Int((width + spacing) / (minWidth + spacing))))
+    }
+
+    private func cellWidth(for width: CGFloat, columns: Int) -> CGFloat {
+        min(maxWidth, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
+
+    private func rowHeights(_ subviews: Subviews, columns: Int, cell: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: columns).map { start in
+            subviews[start..<min(start + columns, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }
+                .max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? (minWidth * 2 + spacing)
+        let columns = columns(for: width, count: subviews.count)
+        let heights = rowHeights(subviews, columns: columns, cell: cellWidth(for: width, columns: columns))
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let columns = columns(for: bounds.width, count: subviews.count)
+        let cell = cellWidth(for: bounds.width, columns: columns)
+        var y = bounds.minY
+        for (row, height) in rowHeights(subviews, columns: columns, cell: cell).enumerated() {
+            for column in 0..<columns {
+                let index = row * columns + column
+                guard index < subviews.count else { break }
+                subviews[index].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(column) * (cell + spacing), y: y),
+                    proposal: ProposedViewSize(width: cell, height: height))
+            }
+            y += height + spacing
+        }
+    }
+}
+
 /// Карточка одного экрана. Открыта наружу для листов состояний: они рисуют карточки с разными столами по отдельности.
 public struct ScreenCard: View {
     let model: AppModel
     let monitor: CanvasMonitor
     let desktops: ScreenDesktops?
+    /// Растянуться на высоту ряда сетки (карточки ряда — одной высоты).
+    var fillsHeight = false
 
     public init(model: AppModel, monitor: CanvasMonitor, desktops: ScreenDesktops?) {
         self.model = model
@@ -46,14 +94,21 @@ public struct ScreenCard: View {
         self.desktops = desktops
     }
 
+    init(model: AppModel, monitor: CanvasMonitor, desktops: ScreenDesktops?, fillsHeight: Bool) {
+        self.init(model: model, monitor: monitor, desktops: desktops)
+        self.fillsHeight = fillsHeight
+    }
+
     public var body: some View {
         // Выключенный и неподключённый экран — только шапка: «не подключён» уже сказано подписью под именем.
-        Card(padding: 14) {
+        Card(padding: 14, fillsHeight: fillsHeight) {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 if monitor.presence == .active {
                     brightness
                     DesktopList(model: model, slot: monitor.slot, desktops: desktops)
+                } else {
+                    remembered
                 }
             }
         }
@@ -80,6 +135,29 @@ public struct ScreenCard: View {
         }
     }
 
+    /// Экран не подключён или выключен: сколько его окон запомнено и чьи — они вернутся вместе с экраном.
+    @ViewBuilder
+    private var remembered: some View {
+        let ghosts = model.canvas.ghosts.filter { $0.slot == monitor.slot }
+        if !ghosts.isEmpty {
+            var seen = Set<String>()
+            let apps = ghosts.compactMap(\.bundleID).filter { seen.insert($0).inserted }.map { AppOnScreen(bundleID: $0) }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Запомнено \(RussianText.windows(ghosts.count))")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                AppIconRow(apps: apps, icons: model.icons, size: 18, limit: 6)
+                // Обещание — по режиму: с «Возвращать само» окна встанут сами, без него — по «Вернуть».
+                Text(model.settings.autoRestore
+                     ? "Вернутся на свои места, когда экран подключится."
+                     : "Когда экран подключится, «Вернуть» поставит их на свои места.")
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     /// «левая · 2048 × 1280», «правая · ждём».
     private var subtitle: String {
         let state: String = switch monitor.presence {
@@ -89,6 +167,8 @@ public struct ScreenCard: View {
         }
         return "\(monitor.slot.rawValue) · \(state)"
     }
+
+    static let dimmingNote = "Яркость здесь — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может"
 
     /// Только у подключённого экрана: затемнять нечего, а ползунок, который нельзя двинуть, — лишний шум.
     private var brightness: some View {
@@ -110,6 +190,7 @@ public struct ScreenCard: View {
                 }
             )
             .registerFrame("brightness.\(slot.rawValue)")
+            .help(Self.dimmingNote)
             Text("\(value) %")
                 .font(Typo.number(12, weight: .medium))
                 .foregroundStyle(.secondary)
@@ -153,9 +234,11 @@ struct DesktopList: View {
             } else if let desktops, !desktops.unknown.isEmpty || !desktops.everywhere.isEmpty {
                 extraRow("Где-то ещё", apps: desktops.unknown + desktops.everywhere)
             } else {
-                Text("Окон не видно")
+                // Нет сведений о столах этого экрана (набор экранов ещё собирается или не опознан) — это не «окон нет».
+                Text(desktops == nil ? "Столы и окна этого экрана пока неизвестны" : "Окон не видно")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,26 +253,31 @@ struct DesktopList: View {
     private func row(_ desktop: DesktopOnScreen) -> some View {
         if desktop.number != nil || desktop.kind == .fullScreen {
             let viewed = model.viewedDesktops[slot] == desktop.id
+            let onTile = viewed || (desktop.isCurrent && model.viewedDesktops[slot] == nil)
             Button {
                 model.viewDesktop(desktop.id, on: slot)
             } label: {
                 HStack(spacing: 8) {
-                    DesktopBadge(desktop: desktop, viewed: viewed)
-                    AppIconRow(apps: desktop.apps, icons: model.icons, size: 18, limit: 5, empty: "пусто")
+                    DesktopBadge(desktop: desktop, onTile: onTile, icons: model.icons)
+                    if desktop.kind == .fullScreen {
+                        // Приложение стола во весь экран уже стоит значком вместо номера.
+                        Text("во весь экран")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        AppIconRow(apps: desktop.apps, icons: model.icons, size: 18, limit: 5, empty: "пусто")
+                    }
                     Spacer(minLength: 4)
                     if desktop.isCurrent {
                         Text("открыт")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                    } else if viewed {
-                        Text("показан")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(Palette.orange)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
                     }
                 }
                 .padding(.horizontal, 6)
                 .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(viewed ? 0.07 : 0)))
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.accentColor.opacity(viewed ? 0.14 : 0)))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -235,27 +323,34 @@ struct DesktopList: View {
     }
 }
 
-/// Номер стола в скруглённом квадрате; у стола во весь экран — знак «во весь экран». Открытый стол залит цветом акцента.
+/// Номер стола в скруглённом квадрате, как точки-номера на плитке: стол, который показывает плитка, залит цветом акцента, открытый
+/// (когда плитка показывает другой) обведён. У стола во весь экран вместо номера — значок его приложения.
 private struct DesktopBadge: View {
     let desktop: DesktopOnScreen
-    let viewed: Bool
+    let onTile: Bool
+    let icons: any AppIconProviding
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         ZStack {
-            shape.fill(desktop.isCurrent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.08)))
-            if viewed, !desktop.isCurrent {
-                shape.strokeBorder(Palette.orange, lineWidth: 1.5)
-            }
-            switch desktop.kind {
-            case .regular(let number):
-                Text(number.map(String.init) ?? "•")
-                    .font(Typo.number(11, weight: .semibold))
-                    .foregroundStyle(desktop.isCurrent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
-            case .fullScreen:
-                Image(systemName: PanoIcon.fullScreen)
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(desktop.isCurrent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+            if case .fullScreen = desktop.kind, let app = desktop.apps.first {
+                AppIconView(bundleID: app.bundleID, size: 18, icons: icons)
+                if onTile { shape.strokeBorder(Color.accentColor, lineWidth: 1.5).frame(width: 22, height: 22) }
+            } else {
+                shape.fill(onTile ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.08)))
+                if desktop.isCurrent, !onTile {
+                    shape.strokeBorder(Color.primary.opacity(0.5), lineWidth: 1)
+                }
+                switch desktop.kind {
+                case .regular(let number):
+                    Text(number.map(String.init) ?? "•")
+                        .font(Typo.number(11, weight: .semibold))
+                        .foregroundStyle(onTile ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+                case .fullScreen:
+                    Image(systemName: PanoIcon.fullScreen)
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(onTile ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+                }
             }
         }
         .frame(width: 20, height: 20)
@@ -290,6 +385,8 @@ struct AppIconRow: View {
                         .padding(.leading, 2)
                 }
             }
+            // Ряд не сжимается: иначе соседняя подпись «открыт» отнимала ширину, и «+2» сжималось в ноль (замер на живом столе).
+            .fixedSize()
         }
     }
 }

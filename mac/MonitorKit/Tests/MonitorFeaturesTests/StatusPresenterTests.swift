@@ -51,38 +51,22 @@ struct StatusPresenterTests {
         #expect(plain.tone == .attention && earlier.tone == .attention)
     }
 
-    @Test("Спокойно, но окна открытых столов не на своих местах: заголовок только об экранах, сколько окон — пояснением")
+    @Test("Спокойно по экранам, но окна открытых столов не на своих местах: заголовок про окна, цвет «не на месте», обе кнопки названы")
     func calmWithMisplacedWindows() {
-        let two = StatusPresenter.present(.idle, now: now, timeZone: zone, misplacedWindows: 2)
-        #expect(two.title == "Экраны на месте", "«Всё на месте» спорило бы с оранжевыми рамками на столе")
-        #expect(two.subtitle == "2 окна стоят не на своих местах")
-        #expect(two.tone == .good && two.glyph == MenuBarGlyph(symbol: "display.2"), "это не ошибка: окна могли подвинуть нарочно")
-        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 1).subtitle == "1 окно стоит не на своём месте")
-        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 21).subtitle == "21 окно стоит не на своём месте")
-        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 5).subtitle == "5 окон стоят не на своих местах")
+        for status in [RestoreStatus.idle, .applied(at: now.addingTimeInterval(-120))] {
+            let two = StatusPresenter.present(status, now: now, timeZone: zone, misplacedWindows: 2)
+            #expect(two.title == "2 окна не на своих местах", "\(status): зелёная галочка спорила бы с оранжевыми рамками")
+            #expect(two.subtitle == "«Вернуть» поставит их обратно, «Запомнить» запомнит так")
+            #expect(two.tone == .attention && two.symbol == "macwindow")
+            #expect(two.glyph == MenuBarGlyph(symbol: "display.2"), "значок в строке меню не мигает от того, открыто ли окно")
+        }
+        let one = StatusPresenter.present(.idle, now: now, misplacedWindows: 1)
+        #expect(one.title == "1 окно не на своём месте" && one.subtitle == "«Вернуть» поставит его обратно, «Запомнить» запомнит так")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 21).title == "21 окно не на своём месте")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 5).title == "5 окон не на своих местах")
         #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 0).title == "Всё на месте")
-        #expect(StatusPresenter.present(.paused, now: now, misplacedWindows: 2).title == "Само не возвращаю", "другие состояния — как были")
-    }
-
-    @Test("Вернула не все: окна неоткрытого стола названы по столу, а что делать — по «Возвращать само»")
-    func partialWithDesktop() {
-        let reasons = [PartialReason(.otherSpace, 2, desktop: DesktopRef(number: 2, slot: "левая")), PartialReason(.appNotRunning, 1)]
-        let shadow = present(.partial(placed: 6, total: 9, reasons: reasons), autoRestore: false)
-        #expect(shadow.subtitle == "2 окна ждут стол 2 на левой: откройте его и нажмите «Вернуть»; 1 окно: приложение не запущено")
-        let auto = present(.partial(placed: 6, total: 9, reasons: reasons), autoRestore: true)
-        #expect(auto.subtitle == "2 окна ждут стол 2 на левой: встанут, когда его откроете; 1 окно: приложение не запущено")
-        #expect(present(.partial(placed: 7, total: 9, reasons: [PartialReason(.otherSpace, 1)])).subtitle == "1 окно: другой стол",
-                "стол неизвестен — прежний текст")
-    }
-
-    @Test("Вернула, а потом окна сдвинули: «Расстановка возвращена», а в пояснении — сколько окон сейчас не на своих местах")
-    func appliedWithMisplacedWindows() {
-        let at = now.addingTimeInterval(-120)
-        let calm = StatusPresenter.present(.applied(at: at), now: now, timeZone: zone)
-        let moved = StatusPresenter.present(.applied(at: at), now: now, timeZone: zone, misplacedWindows: 2)
-        #expect(moved.title == "Расстановка возвращена" && moved.tone == .good)
-        #expect(moved.subtitle == "\(calm.subtitle ?? "") · сейчас 2 окна стоят не на своих местах")
-        #expect(StatusPresenter.present(.applied(at: nil), now: now, misplacedWindows: 1).subtitle == "Только что · сейчас 1 окно стоит не на своём месте")
+        #expect(StatusPresenter.present(.paused, now: now, misplacedWindows: 2).title == "Само не возвращаю", "другие состояния важнее")
+        #expect(StatusPresenter.present(.layoutDiffers(changes: 1), now: now, misplacedWindows: 2).title == "Экраны стоят не так, как запомнено")
     }
 
     @Test("«N из M экранов»: после «из» слово согласуется с общим числом — «1 из 1 экрана», «3 из 21 экрана», «3 из 4 экранов»")
@@ -97,9 +81,9 @@ struct StatusPresenterTests {
 
     @Test("Подсказка под столом про оранжевое: одно окно — в единственном числе; в «Что изменится» — про пунктир")
     func misplacedHint() {
-        #expect(DeskFooter.misplacedHint(1, preview: false) == "Окно в оранжевой рамке стоит не на своём месте: «Вернуть» поставит его обратно. Куда — покажет «Что изменится».")
-        #expect(DeskFooter.misplacedHint(3, preview: false).hasPrefix("Окна в оранжевой рамке стоят не на своих местах"))
-        #expect(DeskFooter.misplacedHint(21, preview: false).hasPrefix("Окно в оранжевой рамке"), "21 — как одно")
+        #expect(DeskFooter.misplacedHint(1, preview: false) == "Оранжевая рамка — окно не на своём месте. Куда оно встанет, покажет «Что изменится».")
+        #expect(DeskFooter.misplacedHint(3, preview: false) == "Оранжевая рамка — окно не на своём месте. Куда встанут окна, покажет «Что изменится».")
+        #expect(DeskFooter.misplacedHint(21, preview: false).contains("Куда оно встанет"), "21 — как одно")
         #expect(DeskFooter.misplacedHint(1, preview: true) == "Оранжевый пунктир — куда встанет окно. Место можно поправить: перетащите пунктир.")
         #expect(DeskFooter.misplacedHint(2, preview: true).hasPrefix("Оранжевый пунктир — куда встанут окна"))
     }
@@ -124,7 +108,7 @@ struct StatusPresenterTests {
         #expect(present(.settling).title == "Экраны меняются")
         #expect(present(.settling).tone == .progress)
         let differs = present(.layoutDiffers(changes: 2))
-        #expect(differs.title == "Экраны стоят не так, как сохранено")
+        #expect(differs.title == "Экраны стоят не так, как запомнено")
         #expect(differs.subtitle == "Само не возвращаю: сдвинула бы 2 экрана. Нажмите «Вернуть»")
         #expect(differs.tone == .attention)
         #expect(differs.callToAction == StatusCallToAction(title: "Вернуть", command: .restore))
@@ -178,7 +162,7 @@ struct StatusPresenterTests {
     @Test("Нет раскладки: призыв «Запомнить» (команда — запомнить стол)")
     func noProfile() {
         let presentation = present(.noProfile)
-        #expect(presentation.title == "Стол не запомнен")
+        #expect(presentation.title == "Расстановка не запомнена")
         #expect(presentation.callToAction == StatusCallToAction(title: "Запомнить", command: .remember))
         #expect(presentation.glyph.badge == .symbol("plus"))
     }

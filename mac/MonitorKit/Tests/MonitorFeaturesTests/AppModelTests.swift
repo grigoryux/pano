@@ -175,14 +175,14 @@ struct AppModelTests {
 
     // MARK: Действия
 
-    @Test("«Сохранить текущую раскладку» доходит до слоя экранов и говорит «Раскладка сохранена · 4 экрана»")
+    @Test("«Сохранить текущую раскладку» доходит до слоя экранов и говорит «Раскладка запомнена · 4 экрана»")
     func saveLayoutRoutes() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.saveLayout)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.displays.calls.filter { $0 == .saveCurrentLayout }.count == 1)
-        #expect(rig.model.banner?.text == "Раскладка сохранена · 4 экрана")
+        #expect(rig.model.banner?.text == "Раскладка запомнена · 4 экрана")
         #expect(rig.model.banner?.tone == .good)
         #expect(rig.model.activity == nil)
         rig.model.stop()
@@ -637,8 +637,7 @@ struct AppModelTests {
         #expect(await eventually { rig.model.canvas.desks.misplacedOnOpenDesktops == 2 })
         #expect(rig.model.presentation.title == "Всё на месте", "окно закрыто — слой окон столы не держит, число не свежее")
         rig.model.windowAppeared()
-        #expect(rig.model.presentation.title == "Экраны на месте")
-        #expect(rig.model.presentation.subtitle == "2 окна стоят не на своих местах")
+        #expect(rig.model.presentation.title == "2 окна не на своих местах")
         rig.model.windowDisappeared()
         #expect(rig.model.presentation.title == "Всё на месте")
         rig.model.stop()

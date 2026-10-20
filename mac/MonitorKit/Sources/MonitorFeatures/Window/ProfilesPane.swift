@@ -25,7 +25,9 @@ struct ProfilesPane: View {
                     }
                 }
             }
-            HintLine(text: "Профиль появляется, когда вы нажимаете «Запомнить» на главной странице.")
+            if !model.profiles.isEmpty {
+                HintLine(text: "Новый профиль появляется, когда вы нажимаете «Запомнить» при другом наборе экранов.")
+            }
         }
     }
 
@@ -37,13 +39,14 @@ struct ProfilesPane: View {
                     .foregroundStyle(Palette.neutral)
                 Text("Профилей пока нет")
                     .font(Typo.title)
-                Text("Расставьте окна как нужно и нажмите «Запомнить» на главной странице.")
+                Text("Расставьте окна как нужно и запомните: профиль — это расстановка для этого набора экранов.")
                     .font(Typo.row.weight(.regular))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("К столу") { model.closeInspector() }
+                Button("Запомнить сейчас") { model.perform(.remember) }
                     .buttonStyle(.borderedProminent)
-                    .registerFrame("profiles.goNow")
+                    .disabled(!model.availability.isEnabled(.remember))
+                    .registerFrame("profiles.rememberNow")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
@@ -108,7 +111,7 @@ private struct ProfileRowView: View {
                 // не удалит профиль, а «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса).
                 Text("Удалить профиль?")
                     .font(Typo.caption.weight(.semibold))
-                    .foregroundStyle(Palette.red)
+                    .foregroundStyle(Palette.redText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 Spacer(minLength: 8)

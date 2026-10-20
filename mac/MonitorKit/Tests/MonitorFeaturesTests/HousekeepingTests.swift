@@ -82,7 +82,7 @@ struct HousekeepingTests {
         await runWriteCheck(rig)
         #expect(rig.model.banner?.sticky == true)
         await rig.model.run(.saveLayout)
-        #expect(rig.model.banner?.sticky == false && rig.model.banner?.text == "Раскладка сохранена · 4 экрана", "новое сообщение заменило залипшее")
+        #expect(rig.model.banner?.sticky == false && rig.model.banner?.text == "Раскладка запомнена · 4 экрана", "новое сообщение заменило залипшее")
         await rig.waitForSleepers(2)
         await rig.time.advance(9)
         #expect(await eventually { rig.model.banner == nil })

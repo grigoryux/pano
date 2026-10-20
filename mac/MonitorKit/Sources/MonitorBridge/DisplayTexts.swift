@@ -33,7 +33,7 @@ enum DisplayTexts {
         case .alreadyCorrect:
             return .nothingToDo
         case .noProfile:
-            return .refused("Для этого набора экранов раскладка не сохранена")
+            return .refused("Для этого набора экранов раскладка не запомнена")
         case .partial(let have, let want):
             return .refused("Набор неполный: подключено \(RussianText.screensOutOf(have, want))")
         case .failed(let failure):

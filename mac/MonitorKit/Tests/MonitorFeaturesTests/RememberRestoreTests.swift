@@ -11,16 +11,16 @@ import Testing
 struct RememberRestoreTests {
     // MARK: Запомнить
 
-    @Test("«Запомнить»: сначала раскладка экранов, затем окна (закрепляются), одно сообщение «Стол запомнен · 4 экрана · 9 окон»")
+    @Test("«Запомнить»: сначала раскладка экранов, затем окна (закрепляются), одно сообщение «Расстановка запомнена · 4 экрана · 9 окон»")
     func rememberSavesLayoutThenWindows() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.windows.calls == [.saveWindows(pinned: true)])
-        #expect(rig.model.banner?.text == "Стол запомнен · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
-        #expect(rig.model.lastAction?.text == "Стол запомнен · 4 экрана · 9 окон", "в меню — то же сообщение")
+        #expect(rig.model.lastAction?.text == "Расстановка запомнена · 4 экрана · 9 окон", "в меню — то же сообщение")
         #expect(rig.model.activity == nil)
         rig.model.stop()
     }
@@ -80,7 +80,7 @@ struct RememberRestoreTests {
 
     // MARK: Вернуть
 
-    @Test("«Вернуть»: сначала раскладка экранов, затем окна; одно сообщение «Стол возвращён: …»")
+    @Test("«Вернуть»: сначала раскладка экранов, затем окна; одно сообщение «Расстановка возвращена: …»")
     func restoreAppliesLayoutThenWindows() async {
         let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
         await rig.start()
@@ -88,7 +88,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(rig.displays.calls.contains(.applyNow))
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Стол возвращён: экраны сдвинуты (2); окна возвращены (9)", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка возвращена: экраны сдвинуты (2); окна возвращены (9)", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
         rig.model.stop()
     }
@@ -101,7 +101,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(!rig.displays.calls.contains(.applyNow), "раскладка верна — полный цикл с паузой на тишину не нужен")
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Стол возвращён: окна возвращены (3)", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка возвращена: окна возвращены (3)", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -148,7 +148,7 @@ struct RememberRestoreTests {
             dryRun: false, planned: 9, moved: 7, reasons: [PartialReason(.appNotRunning, 2)])
         await rig.model.run(.restore)
         let text = rig.model.banner?.text ?? ""
-        #expect(text.hasPrefix("Стол возвращён не полностью: "), "\(text)")
+        #expect(text.hasPrefix("Расстановка возвращена не полностью: "), "\(text)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }

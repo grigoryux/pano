@@ -106,7 +106,7 @@ struct PopoverTests {
         defer { window.close(); rig.model.stop() }
         await window.settle()
         #expect(window.frames.frame("popover.lastAction") == nil)
-        rig.model.show(("Раскладка сохранена · 4 экрана", .good))
+        rig.model.show(("Раскладка запомнена · 4 экрана", .good))
         await window.settle(300)
         #expect(await window.frame("popover.lastAction") != nil)
     }

@@ -86,10 +86,12 @@ public enum StatusPresenter {
     ///   - autoRestore: включено ли «Возвращать само». От него зависит, что обещают тексты: при выключенном программа раскладку
     ///     не применяет, а только показывает, что изменится, — обещать «применю» нельзя. Умолчание — выключено (так и в настройках).
     ///   - misplacedWindows: окна открытых столов не на своих местах (`DesksSnapshot.misplacedOnOpenDesktops`). В спокойном
-    ///     состоянии заголовок тогда говорит только об экранах: «Всё на месте» спорило бы с оранжевыми рамками на столе.
+    ///     состоянии («всё на месте», «расстановка возвращена») заголовок тогда говорит про эти окна: зелёная галочка спорила бы
+    ///     с оранжевыми рамками на столе. Остальные состояния важнее и остаются как есть.
     public static func present(
         _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0
     ) -> StatusPresentation {
+        if misplacedWindows > 0, status.isCalm { return misplaced(misplacedWindows) }
         switch status {
         case .needsPermission(.notGranted):
             return StatusPresentation(
@@ -110,15 +112,6 @@ public enum StatusPresenter {
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: "lock.display"),
                 callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
-            )
-        case .idle where misplacedWindows > 0:
-            return StatusPresentation(
-                title: "Экраны на месте",
-                subtitle: misplacedText(misplacedWindows),
-                compact: "Экраны на месте",
-                symbol: "checkmark.circle.fill",
-                tone: .good,
-                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol)
             )
         case .idle:
             return StatusPresentation(
@@ -162,8 +155,7 @@ public enum StatusPresenter {
             let when = at.map { capitalized(RussianText.dayAndClock($0, now: now, timeZone: timeZone)) } ?? "Только что"
             return StatusPresentation(
                 title: "Расстановка возвращена",
-                // Вернула, а потом окна сдвинули (или открыли новые не на своих местах): иначе заголовок спорил бы с рамками на столе.
-                subtitle: misplacedWindows > 0 ? "\(when) · сейчас \(misplacedText(misplacedWindows))" : when,
+                subtitle: when,
                 compact: "Вернула",
                 symbol: "checkmark.circle.fill",
                 tone: .good,
@@ -180,7 +172,7 @@ public enum StatusPresenter {
             )
         case .layoutDiffers(let changes):
             return StatusPresentation(
-                title: "Экраны стоят не так, как сохранено",
+                title: "Экраны стоят не так, как запомнено",
                 subtitle: autoRestore
                     ? "Сдвинула бы \(RussianText.screens(changes))"
                     : "Само не возвращаю: сдвинула бы \(RussianText.screens(changes)). Нажмите «Вернуть»",
@@ -223,7 +215,7 @@ public enum StatusPresenter {
             )
         case .noProfile:
             return StatusPresentation(
-                title: "Стол не запомнен",
+                title: "Расстановка не запомнена",
                 // «Запомнить» сохраняет и экраны, и окна одним нажатием.
                 subtitle: "Расставьте окна как нужно и нажмите «Запомнить»",
                 compact: "Не сохранено",
@@ -287,10 +279,20 @@ public enum StatusPresenter {
 
     private static let failureGlyph = MenuBarGlyph(symbol: "display.trianglebadge.exclamationmark")
 
-    /// «2 окна стоят не на своих местах», «1 окно стоит не на своём месте», «21 окно стоит не на своём месте».
-    static func misplacedText(_ count: Int) -> String {
-        RussianText.plural(count, one: "\(RussianText.windows(count)) стоит не на своём месте", few: "\(RussianText.windows(count)) стоят не на своих местах",
-                           many: "\(RussianText.windows(count)) стоят не на своих местах")
+    /// Спокойно по экранам, но окна открытых столов стоят не там, где запомнены (сдвинули руками, открыли новые): что делать —
+    /// выбор владельца, поэтому обе кнопки названы, а ни одна не навязана. Цвет — «не на месте», как рамки на столе.
+    static func misplaced(_ count: Int) -> StatusPresentation {
+        let one = RussianText.plural(count, one: true, few: false, many: false)
+        return StatusPresentation(
+            title: one ? "\(RussianText.windows(count)) не на своём месте" : "\(RussianText.windows(count)) не на своих местах",
+            subtitle: one
+                ? "«Вернуть» поставит его обратно, «Запомнить» запомнит так"
+                : "«Вернуть» поставит их обратно, «Запомнить» запомнит так",
+            compact: "Окна не на местах",
+            symbol: "macwindow",
+            tone: .attention,
+            glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol)
+        )
     }
 
     /// Причины одной строкой: первые две, остальные — «и ещё N». Окна неоткрытого стола — с тем, что делать (по режиму).

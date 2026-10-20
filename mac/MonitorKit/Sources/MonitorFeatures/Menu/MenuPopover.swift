@@ -36,7 +36,7 @@ public struct MenuPopover: View {
             hairline
             AutoRestoreSwitch(model: model, switchOnRight: true)
             brightnessSection
-            if let last = spec.lastAction { lastActionLine(last) }
+            if let last = spec.lastAction, let action = model.lastAction { lastActionLine(last, action: action) }
             if let relaunch = spec.command(.relaunch) { relaunchRow(relaunch) }
         }
         .padding(16)
@@ -138,10 +138,11 @@ public struct MenuPopover: View {
     private func brightnessRow(_ monitor: CanvasMonitor) -> some View {
         let slot = monitor.slot
         return HStack(spacing: 8) {
-            Text(monitor.isBuiltIn ? "Встроенный" : monitor.name)
+            // Подпись — место экрана, как на плитках схемы выше («левая», «ноутбук»): одно имя у одного экрана.
+            Text(monitor.slot.rawValue.capitalizedFirst)
                 .font(.system(size: 11))
                 .lineLimit(1)
-                .frame(width: 78, alignment: .leading)
+                .frame(width: 66, alignment: .leading)
             PanoSlider(
                 value: Binding(
                     get: { Double(model.brightness(for: slot)) },
@@ -149,6 +150,8 @@ public struct MenuPopover: View {
                 ),
                 in: Double(AppModel.minimumBrightness)...100,
                 step: Double(DimmingRules.step),
+                // Спокойным цветом: четыре полосы цвета акцента были самым заметным в панели, хотя это не выбор, а уровень.
+                tint: Color.secondary,
                 accessibilityLabel: "Яркость экрана \(monitor.name)",
                 valueText: { "\(Int($0.rounded())) процентов" },
                 onEditingChanged: { editing in
@@ -168,18 +171,25 @@ public struct MenuPopover: View {
         Rectangle().fill(Palette.hairline).frame(height: 1)
     }
 
-    private func lastActionLine(_ last: (title: String, symbol: String, tone: StatusTone)) -> some View {
+    /// Что программа сделала последним: значок по смыслу, текст до двух строк целиком (числа не отрываются от слов), время справа.
+    /// Без приставки «Последнее действие:» — это видно по месту и значку (приставка нужна строке системного меню).
+    private func lastActionLine(_ last: (title: String, symbol: String, tone: StatusTone), action: LastAction) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: last.symbol)
                 .font(.system(size: 11))
                 .foregroundStyle(last.tone.palette)
-            Text(last.title)
+            Text(RussianText.keepingNumbersWithWords(action.clippedText))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
-                .lineLimit(3)
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 6)
+            Text(RussianText.clock(action.at, timeZone: model.timeZone))
+                .font(Typo.number(11))
+                .foregroundStyle(.tertiary)
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(last.title)
         .registerFrame("popover.lastAction")
     }
 

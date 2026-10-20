@@ -56,6 +56,25 @@ public enum Palette {
     public static let red = Tone(0xE5303D, dark: 0xFF5C66)
     public static let blue = Tone(0x335CFF, dark: 0x6E8BFF)
 
+    // MARK: Текст цветом состояния
+    /// Яркие цвета состояний хороши для значков и точек, а для СЛОВ на светлой подложке слишком бледны (2–2,8:1): у текста в
+    /// светлой теме — тёмные оттенки (≈ 5:1), в тёмной — те же, что у значков.
+    public static let greenText = Tone(0x1A7F37, dark: 0x3DD68C)
+    public static let orangeText = Tone(0xB54708, dark: 0xFF9F45)
+    public static let redText = Tone(0xC4232F, dark: 0xFF5C66)
+    public static let blueText = Tone(0x2348D9, dark: 0x6E8BFF)
+
+    /// Оттенок для текста по цвету состояния; прочие цвета — как есть.
+    public static func text(_ tone: Tone) -> Tone {
+        switch tone {
+        case green: greenText
+        case orange: orangeText
+        case red: redText
+        case blue: blueText
+        default: tone
+        }
+    }
+
     // MARK: Нейтральные
     /// Спокойное состояние: «выключено», подсказки и пометки без тревоги.
     public static let neutral = Tone(light: Color.black.opacity(0.5), dark: Color.white.opacity(0.58))

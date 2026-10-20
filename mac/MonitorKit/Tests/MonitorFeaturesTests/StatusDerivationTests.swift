@@ -21,7 +21,7 @@ struct StatusDerivationTests {
         #expect(derive(autoRestore: false) == .paused)
     }
 
-    @Test("Режим тени: экраны стоят не так, как сохранено — «стоят не так» выше «нужен доступ» и «выключено»; работа и отказы выше него")
+    @Test("Режим тени: экраны стоят не так, как запомнено — «стоят не так» выше «нужен доступ» и «выключено»; работа и отказы выше него")
     func layoutDiffers() {
         #expect(derive(display: .differs(changes: 2), autoRestore: false) == .layoutDiffers(changes: 2))
         #expect(derive(permission: .notGranted, display: .differs(changes: 1), autoRestore: false) == .layoutDiffers(changes: 1),

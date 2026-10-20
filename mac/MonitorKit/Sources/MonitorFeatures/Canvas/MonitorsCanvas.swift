@@ -136,7 +136,9 @@ struct MonitorsCanvas: View {
                     monitor: monitor, rect: transform.canvasRect(monitor.bounds), now: now,
                     dimming: dimming[monitor.slot.rawValue] ?? 0,
                     desktops: canvas.desktops(for: monitor.slot), shownDesktop: shownDesktop(monitor.slot),
-                    viewingOther: viewedDesktops[monitor.slot] != nil, compact: compact
+                    viewingOther: viewedDesktops[monitor.slot] != nil,
+                    remembered: monitor.isGhost ? canvas.ghosts.filter { $0.slot == monitor.slot } : [],
+                    icons: icons, compact: compact
                 )
                 .allowsHitTesting(false)
             }
@@ -152,7 +154,7 @@ struct MonitorsCanvas: View {
                     if monitor.presence == .active, let desktops = canvas.desktops(for: monitor.slot), desktops.desktops.count > 1 {
                         DesktopDots(
                             slot: monitor.slot, desktops: desktops.desktops, shown: shownDesktop(monitor.slot),
-                            rect: transform.canvasRect(monitor.bounds), compact: compact, onSelect: onSelectDesktop
+                            rect: transform.canvasRect(monitor.bounds), compact: compact, icons: icons, onSelect: onSelectDesktop
                         )
                         .allowsHitTesting(!compact)
                         // В панели из строки меню точки не нажимаются — и для озвучки они не кнопки (стол назван в подписи плитки).
@@ -165,16 +167,24 @@ struct MonitorsCanvas: View {
         .coordinateSpace(name: Self.space)
     }
 
-    /// Окна показанного стола экрана, сзади наперёд, обрезанные по плитке.
+    /// Окна показанного стола экрана, сзади наперёд, обрезанные по плитке. Значок каждого — в видимой части окна (`IconPlacement`).
     private func windowsLayer(_ monitor: CanvasMonitor, transform: CanvasTransform) -> some View {
         let tile = transform.canvasRect(monitor.bounds)
-        let windows = canvas.desks.windows(on: monitor.slot, desktopID: shownDesktop(monitor.slot))
+        let shown = canvas.desks.windows(on: monitor.slot, desktopID: shownDesktop(monitor.slot)).compactMap { window -> (DeskWindow, CGRect)? in
+            let rect = transform.canvasRect(window.frame).intersection(tile)
+            guard !rect.isNull, rect.width >= 3, rect.height >= 3 else { return nil }
+            return (window, rect)
+        }
+        // Поверх окон лежат подпись экрана (слева сверху) и номера столов (снизу по центру): значки под ними не прячутся.
+        var overlays = [CGRect(x: tile.minX, y: tile.minY, width: min(tile.width * 0.62, 170), height: 26)]
+        if let count = canvas.desktops(for: monitor.slot)?.desktops.count, count > 1 {
+            let width = CGFloat(count) * 21 + 10
+            overlays.append(CGRect(x: tile.midX - width / 2, y: tile.maxY - 28, width: width, height: 26))
+        }
+        let spots = IconPlacement.spots(for: shown.map(\.1), maxSize: { min(min($0.width, $0.height) * 0.42, 28) }, overlays: overlays)
         return ZStack(alignment: .topLeading) {
-            ForEach(windows) { window in
-                let rect = transform.canvasRect(window.frame).intersection(tile)
-                if !rect.isNull, rect.width >= 3, rect.height >= 3 {
-                    MiniWindow(window: window, rect: rect, icons: icons)
-                }
+            ForEach(Array(shown.enumerated()), id: \.element.0.id) { index, item in
+                MiniWindow(window: item.0, rect: item.1, icon: spots[index], icons: icons)
             }
         }
     }
@@ -222,9 +232,10 @@ enum DeskTones {
     static let screen = Tone(0xCBD3DE, dark: 0x2A2F38)
     static let bezel = Tone(light: Color.black.opacity(0.16), dark: Color.white.opacity(0.15))
     static let menuBar = Tone(light: Color.white.opacity(0.62), dark: Color.white.opacity(0.09))
-    static let window = Tone(light: Color.white.opacity(0.94), dark: Color(hex: 0x454A54))
-    static let windowTitle = Tone(light: Color.black.opacity(0.055), dark: Color.white.opacity(0.07))
-    static let windowEdge = Tone(light: Color.black.opacity(0.13), dark: Color.white.opacity(0.11))
+    // Окно — непрозрачное: сквозь полупрозрачное просвечивали значки окон сзади (замер на живом столе владельца).
+    static let window = Tone(0xF7F7F9, dark: 0x454A54)
+    static let windowTitle = Tone(light: Color.black.opacity(0.06), dark: Color.white.opacity(0.07))
+    static let windowEdge = Tone(light: Color.black.opacity(0.17), dark: Color.white.opacity(0.11))
     static let label = Tone(light: Color.white.opacity(0.82), dark: Color.black.opacity(0.42))
 }
 
@@ -275,18 +286,19 @@ private struct ScreenTile: View {
     }
 }
 
-/// Окно на плитке: светлая плашка со строкой заголовка и значком приложения. Не на своём месте — оранжевая рамка.
+/// Окно на плитке: плашка со строкой заголовка и значком приложения в видимой части окна. Не на своём месте — оранжевая рамка.
 private struct MiniWindow: View {
     let window: DeskWindow
     let rect: CGRect
+    /// Где стоит значок (в точках холста) и какого он размера; `nil` — окно почти целиком закрыто, значка нет.
+    let icon: IconPlacement.Spot?
     let icons: any AppIconProviding
 
     var body: some View {
         let radius = min(max(min(rect.width, rect.height) * 0.06, 2), 5)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let titleHeight = min(max(rect.height * 0.09, 2), 6)
-        let iconSize = min(min(rect.width, rect.height) * 0.42, 28)
-        ZStack(alignment: .top) {
+        ZStack(alignment: .topLeading) {
             shape.fill(DeskTones.window)
             Rectangle()
                 .fill(DeskTones.windowTitle)
@@ -298,12 +310,12 @@ private struct MiniWindow: View {
             } else {
                 shape.strokeBorder(DeskTones.windowEdge, lineWidth: 1)
             }
-            if iconSize >= 11 {
-                AppIconView(bundleID: window.bundleID, size: iconSize, icons: icons)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let icon {
+                AppIconView(bundleID: window.bundleID, size: icon.size, icons: icons)
+                    .position(x: icon.center.x - rect.minX, y: icon.center.y - rect.minY)
             }
         }
-        .frame(width: rect.width, height: rect.height)
+        .frame(width: rect.width, height: rect.height, alignment: .topLeading)
         .position(x: rect.midX, y: rect.midY)
         .accessibilityHidden(true)
     }
@@ -318,10 +330,17 @@ private struct ScreenOverlay: View {
     let desktops: ScreenDesktops?
     let shownDesktop: String?
     let viewingOther: Bool
+    /// Запомненные места окон этого экрана — у отсутствующего экрана: видно, что его окна не потеряны.
+    var remembered: [WindowGhost] = []
+    var icons: any AppIconProviding = NoAppIcons.shared
     var compact = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            if !compact, monitor.isGhost, !remembered.isEmpty, rect.height >= 54, rect.width >= 100 {
+                RememberedWindows(ghosts: remembered, icons: icons)
+                    .frame(width: rect.width, height: rect.height)
+            }
             if dimming > 0, monitor.presence == .active {
                 // Тёмный слой, как в настоящем затемнении: экран на столе показывает, какой он при выбранной яркости.
                 RoundedRectangle(cornerRadius: monitor.isBuiltIn ? 9 : 7, style: .continuous)
@@ -368,9 +387,9 @@ private struct ScreenOverlay: View {
         case .active:
             guard !compact, let desktops, desktops.desktops.count > 1,
                   let shown = desktops.desktops.first(where: { $0.id == shownDesktop }) else { return nil }
-            // Показан неоткрытый стол — номер оранжевым (это просмотр, а не то, что на экране сейчас); полностью — в озвучке.
+            // Показан неоткрытый стол — номер цветом акцента, как выбранное (оранжевый на столе — только «не на своём месте»).
             let name = DesktopNames.short(shown)
-            return viewingOther ? ("· \(name)", AnyShapeStyle(Palette.orange)) : ("· \(name)", AnyShapeStyle(.secondary))
+            return viewingOther ? ("· \(name)", AnyShapeStyle(Color.accentColor)) : ("· \(name)", AnyShapeStyle(.secondary))
         case .inactive:
             return (compact ? "выкл." : "выключен", AnyShapeStyle(Palette.neutral))
         case .ghost(let waiting):
@@ -398,28 +417,39 @@ private struct ScreenOverlay: View {
     }
 }
 
-/// Точки столов у нижнего края плитки: какой стол показан и сколько их. Нажатие показывает на плитке окна того стола.
+/// Столы экрана у нижнего края плитки — номерами, как в Mission Control и на карточке экрана: показанный залит цветом акцента,
+/// открытый (когда показан другой) обведён, стол во весь экран — значком своего приложения. Нажатие показывает на плитке окна того
+/// стола. Узкая плитка и панель из строки меню — точками (в панели они не нажимаются).
 private struct DesktopDots: View {
     let slot: SlotID
     let desktops: [DesktopOnScreen]
     let shown: String?
     let rect: CGRect
     let compact: Bool
+    var icons: any AppIconProviding = NoAppIcons.shared
     let onSelect: (SlotID, String) -> Void
 
+    private static let segment: CGFloat = 20
+
     var body: some View {
+        let numbersFit = !compact && rect.height >= 60 && CGFloat(desktops.count) * (Self.segment + 1) + 14 <= rect.width - 16
         let dot: CGFloat = compact ? 4 : 6
         let hit: CGFloat = compact ? 7 : 14
-        let fits = rect.height >= (compact ? 26 : 44) && CGFloat(desktops.count) * hit + 12 <= rect.width
-        if fits {
-            HStack(spacing: compact ? 2 : 1) {
+        let dotsFit = rect.height >= (compact ? 26 : 44) && CGFloat(desktops.count) * hit + 12 <= rect.width
+        if numbersFit || dotsFit {
+            HStack(spacing: numbersFit ? 1 : (compact ? 2 : 1)) {
                 ForEach(desktops) { desktop in
                     Button {
                         onSelect(slot, desktop.id)
                     } label: {
-                        mark(desktop, size: dot)
-                            .frame(width: hit, height: hit)
-                            .contentShape(Rectangle())
+                        Group {
+                            if numbersFit {
+                                number(desktop)
+                            } else {
+                                mark(desktop, size: dot).frame(width: hit, height: hit)
+                            }
+                        }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .help(DesktopNames.long(desktop).capitalizedFirst)
@@ -428,18 +458,49 @@ private struct DesktopDots: View {
                     .registerFrame("desk.\(slot.rawValue).\(desktop.id)")
                 }
             }
-            .padding(.horizontal, compact ? 3 : 4)
+            .padding(.horizontal, numbersFit ? 3 : (compact ? 3 : 4))
+            .padding(.vertical, numbersFit ? 2 : 0)
             .background(Capsule().fill(DeskTones.label))
-            .position(x: rect.midX, y: rect.maxY - (compact ? 6 : 11))
+            .position(x: rect.midX, y: rect.maxY - (numbersFit ? 15 : (compact ? 6 : 11)))
         }
+    }
+
+    /// Номер стола в кружке: показанный — залит акцентом, открытый (если показан другой) — обведён, остальные — тише.
+    @ViewBuilder
+    private func number(_ desktop: DesktopOnScreen) -> some View {
+        let isShown = desktop.id == shown
+        let size = Self.segment
+        ZStack {
+            if isShown {
+                Circle().fill(Color.accentColor)
+            } else if desktop.isCurrent {
+                Circle().strokeBorder(Color.primary.opacity(0.55), lineWidth: 1)
+            }
+            switch desktop.kind {
+            case .regular(let number):
+                Text(number.map(String.init) ?? "•")
+                    .font(Typo.number(10.5, weight: .semibold))
+                    .foregroundStyle(isShown ? AnyShapeStyle(Color.white) : (desktop.isCurrent ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary)))
+            case .fullScreen:
+                if let app = desktop.apps.first {
+                    AppIconView(bundleID: app.bundleID, size: 13, icons: icons)
+                        .opacity(isShown || desktop.isCurrent ? 1 : 0.75)
+                } else {
+                    Image(systemName: PanoIcon.fullScreen)
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(isShown ? AnyShapeStyle(Color.white) : AnyShapeStyle(.secondary))
+                }
+            }
+        }
+        .frame(width: size, height: size)
     }
 
     @ViewBuilder
     private func mark(_ desktop: DesktopOnScreen, size: CGFloat) -> some View {
         let isShown = desktop.id == shown
-        // Показан неоткрытый стол — его точка оранжевая, как подпись «· стол N»; открытый остаётся залитым серым.
+        // Показан неоткрытый стол — его точка цветом акцента, как выбранное; открытый остаётся залитым серым.
         let style: AnyShapeStyle = if isShown {
-            desktop.isCurrent ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.orange)
+            desktop.isCurrent ? AnyShapeStyle(.primary) : AnyShapeStyle(Color.accentColor)
         } else {
             desktop.isCurrent ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tertiary)
         }
@@ -455,6 +516,36 @@ private struct DesktopDots: View {
                 .overlay(Circle().strokeBorder(style, lineWidth: 1))
                 .frame(width: size, height: size)
         }
+    }
+}
+
+/// Отсутствующий экран: что для него запомнено — значки приложений и сколько окон. Окна вернутся вместе с экраном.
+private struct RememberedWindows: View {
+    let ghosts: [WindowGhost]
+    let icons: any AppIconProviding
+
+    var body: some View {
+        var seen = Set<String>()
+        let apps = ghosts.compactMap(\.bundleID).filter { seen.insert($0).inserted }
+        VStack(spacing: 5) {
+            if !apps.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(apps.prefix(4), id: \.self) { bundleID in
+                        AppIconView(bundleID: bundleID, size: 16, icons: icons)
+                    }
+                    if apps.count > 4 {
+                        Text("+\(apps.count - 4)")
+                            .font(Typo.number(10, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .opacity(0.8)
+            }
+            Text("\(RussianText.windows(ghosts.count)) запомнено")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.top, 8)
     }
 }
 

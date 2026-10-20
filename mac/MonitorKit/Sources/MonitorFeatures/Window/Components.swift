@@ -75,12 +75,14 @@ struct PaneContainer<Content: View>: View {
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     var radius: CGFloat = Metrics.plateRadius
+    /// Растянуться на предложенную высоту (карточки одного ряда сетки — одной высоты).
+    var fillsHeight = false
     @ViewBuilder let content: Content
 
     var body: some View {
         content
             .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
             .plate(cornerRadius: radius)
     }
 }
@@ -126,26 +128,19 @@ struct HintLine: View {
     }
 }
 
-/// Ссылка-призыв под состоянием: «Открыть журнал ›». Для того, что не решается кнопками «Запомнить» и «Вернуть».
+/// Призыв под состоянием — небольшая системная кнопка («Открыть журнал», «Открыть «Права»»), как в macOS, а не ссылка со
+/// стрелкой. Для того, что не решается кнопками «Запомнить» и «Вернуть».
 struct CallToActionLink: View {
     let title: String
     let tone: Tone
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                Text(title)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(tone)
-            .padding(.top, 2)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .registerFrame("status.callToAction")
+        Button(title, action: action)
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .padding(.top, 4)
+            .registerFrame("status.callToAction")
     }
 }
 

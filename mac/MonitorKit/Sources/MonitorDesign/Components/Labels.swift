@@ -26,6 +26,7 @@ public struct StatusPill: View {
             Text(text)
                 .font(Typo.caption.weight(.semibold))
                 .lineLimit(1)
+                .foregroundStyle(Palette.text(tone))
         }
         .foregroundStyle(tone)
         .padding(.horizontal, 8)

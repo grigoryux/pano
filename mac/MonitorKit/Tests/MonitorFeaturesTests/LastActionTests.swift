@@ -29,10 +29,10 @@ struct LastActionTests {
 
     @Test("Строка стоит сразу под состоянием, неактивная, со временем действия; остальные пункты и их порядок не меняются")
     func menuRow() throws {
-        let action = LastAction(id: 1, text: "Раскладка сохранена · 4 экрана", tone: .good, at: now.addingTimeInterval(-10 * 60))
+        let action = LastAction(id: 1, text: "Раскладка запомнена · 4 экрана", tone: .good, at: now.addingTimeInterval(-10 * 60))
         let menu = spec(ActionContext(lastAction: action))
         let row = try #require(lastRow(menu))
-        #expect(row.title == "Последнее действие: Раскладка сохранена · 4 экрана · 15:22")
+        #expect(row.title == "Последнее действие: Раскладка запомнена · 4 экрана · 15:22")
         #expect(row.symbol == "checkmark.circle.fill" && row.tone == .good)
         guard case .status = menu.items[0], case .lastAction = menu.items[1], case .command(let first) = menu.items[2], first.command == .remember else {
             Issue.record("порядок: состояние, последнее действие, «Запомнить»"); return
@@ -75,9 +75,9 @@ struct LastActionTests {
 
     @Test("Время — в часовом поясе владельца")
     func timeZoneIsUsed() {
-        let action = LastAction(id: 1, text: "Окна сохранены · 9 окон", tone: .good, at: now)
-        #expect(action.menuTitle(timeZone: MonitorFixtures.timeZone) == "Последнее действие: Окна сохранены · 9 окон · 15:32")
-        #expect(action.menuTitle(timeZone: .gmt) == "Последнее действие: Окна сохранены · 9 окон · 08:32")
+        let action = LastAction(id: 1, text: "Окна запомнены · 9 окон", tone: .good, at: now)
+        #expect(action.menuTitle(timeZone: MonitorFixtures.timeZone) == "Последнее действие: Окна запомнены · 9 окон · 15:32")
+        #expect(action.menuTitle(timeZone: .gmt) == "Последнее действие: Окна запомнены · 9 окон · 08:32")
     }
 
     // MARK: Модель
@@ -102,7 +102,7 @@ struct LastActionTests {
         rig.model.stop()
     }
 
-    @Test("Ошибка и успех тоже запоминаются: «Не получилось с раскладкой: диск полон», потом «Окна сохранены · 9 окон»")
+    @Test("Ошибка и успех тоже запоминаются: «Не получилось с раскладкой: диск полон», потом «Окна запомнены · 9 окон»")
     func errorsAndSuccessesAreRemembered() async throws {
         let rig = ModelRig()
         await rig.start()
@@ -110,7 +110,7 @@ struct LastActionTests {
         await rig.model.run(.saveLayout)
         #expect(rig.model.lastAction?.text == "Не получилось с раскладкой: диск полон" && rig.model.lastAction?.tone == .bad)
         await rig.model.run(.saveWindows)
-        #expect(rig.model.lastAction?.text == "Окна сохранены · 9 окон" && rig.model.lastAction?.tone == .good, "новое действие заменяет прежнее")
+        #expect(rig.model.lastAction?.text == "Окна запомнены · 9 окон" && rig.model.lastAction?.tone == .good, "новое действие заменяет прежнее")
         rig.model.stop()
     }
 

@@ -105,7 +105,7 @@ public enum JournalPresenter {
         "apply.failed": ("Раскладку применить не удалось", "rectangle.3.group", .bad),
         // Сохранённые раскладки и настройки
         "layout.load": ("Раскладки загружены", "tray.full", .neutral),
-        "layout.saved": ("Раскладка сохранена", "square.and.arrow.down", .good),
+        "layout.saved": ("Раскладка запомнена", "square.and.arrow.down", .good),
         "layout.deleted": ("Раскладка удалена", "trash", .neutral),
         "layout.auto_apply": ("«Возвращать само» переключено", "switch.2", .neutral),
         "settings.auto_apply_failed": ("Переключатель не удалось сохранить", "exclamationmark.octagon", .bad),

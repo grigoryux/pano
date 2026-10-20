@@ -21,10 +21,10 @@ public struct ProfileRow: Sendable, Equatable, Identifiable {
     /// «4 экрана».
     public var title: String { RussianText.screens(screens.count) }
 
-    /// «Раскладка сохранена сегодня в 15:30».
+    /// «Раскладка запомнена сегодня в 15:30».
     public func layoutLine(now: Date, timeZone: TimeZone = .current) -> String {
-        guard let savedAt else { return "Раскладка сохранена" }
-        return "Раскладка сохранена \(RussianText.dayAndClock(savedAt, now: now, timeZone: timeZone))"
+        guard let savedAt else { return "Раскладка запомнена" }
+        return "Раскладка запомнена \(RussianText.dayAndClock(savedAt, now: now, timeZone: timeZone))"
     }
 
     /// «Окна: 9, закреплены сегодня в 15:31» / «Окна: 4 (последний удачный снимок), вчера в 12:00» / «Окон нет».

@@ -768,7 +768,7 @@ struct MainWindowTests {
         let plainWindow = stage(plain)
         defer { plainWindow.close(); plain.model.stop() }
         await plainWindow.settle()
-        plain.model.show(("Раскладка сохранена · 4 экрана", .good))
+        plain.model.show(("Раскладка запомнена · 4 экрана", .good))
         await plainWindow.settle(800)
         #expect(plain.model.banner != nil && plainWindow.frames.frame("banner.close") == nil, "у обычного итога крестика нет — он исчезает сам")
     }

@@ -19,8 +19,8 @@ public enum PanoIcon {
     public static let previewHide = "eye.slash"
     /// «Профили»: раскладки экранов и окон по наборам.
     public static let profiles = "rectangle.3.group"
-    /// «Журнал»: что происходило.
-    public static let journal = "clock.arrow.circlepath"
+    /// «Журнал»: что происходило — список (не круговая стрелка: их и так две, у «Вернуть» и «Перезапустить»).
+    public static let journal = "list.bullet.rectangle"
     /// «Настройки».
     public static let settings = "gearshape"
     /// «Права»: Универсальный доступ (знак Системных настроек).

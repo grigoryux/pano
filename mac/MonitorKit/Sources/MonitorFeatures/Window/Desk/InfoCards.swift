@@ -27,7 +27,7 @@ struct WindowsCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if model.permissionNeedsAttention {
-                    HintLine(text: "Без доступа окна не видны и не возвращаются.", symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
+                    HintLine(text: "Без доступа PANO видит окна, но не может их двигать.", symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
                 } else if counts.saved == 0 {
                     HintLine(text: "Расставьте окна как нужно и нажмите «Запомнить».")
                 }

@@ -82,13 +82,13 @@ enum ActionMessages {
         }
         switch (subject, result.kind) {
         case (.layout, .done):
-            return ("Раскладка сохранена" + (result.count.map { " · \(RussianText.screens($0))" } ?? ""), tone)
+            return ("Раскладка запомнена" + (result.count.map { " · \(RussianText.screens($0))" } ?? ""), tone)
         case (.layout, .nothingToDo):
             return ("Раскладка не изменилась", tone)
         case (.layout, .refused):
             return ("Раскладку сейчас не сохранить", tone)
         case (.windows, .done):
-            return ("Окна сохранены" + (result.count.map { " · \(RussianText.windows($0))" } ?? ""), tone)
+            return ("Окна запомнены" + (result.count.map { " · \(RussianText.windows($0))" } ?? ""), tone)
         case (.windows, .nothingToDo):
             return ("Окна не изменились", tone)
         case (.windows, .refused):
@@ -128,9 +128,9 @@ enum ActionMessages {
         switch windows.kind {
         case .done:
             let parts = [screens, windows.count.map { RussianText.windows($0) }].compactMap { $0 }
-            return ("Стол запомнен" + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")), .good)
+            return ("Расстановка запомнена" + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")), .good)
         case .nothingToDo:
-            return ("Стол запомнен" + (screens.map { " · \($0)" } ?? ""), .good)
+            return ("Расстановка запомнена" + (screens.map { " · \($0)" } ?? ""), .good)
         case .refused, .failed:
             let reason = windows.message.map { StatusPresenter.capitalized($0) } ?? "окна не записались"
             return ("Экраны запомнены" + (screens.map { " · \($0)" } ?? "") + ", а окна нет: " + reason.lowercasedFirst, .attention)
@@ -153,7 +153,7 @@ enum ActionMessages {
                 let tail = "окна не тронуты: " + skipped.lowercasedFirst
                 return (parts.isEmpty ? "Экраны на месте, " + tail : "Экраны возвращены, " + tail, .attention)
             }
-            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Стол возвращён: " + parts.joined(separator: "; "), .good)
+            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Расстановка возвращена: " + parts.joined(separator: "; "), .good)
         }
         if let refusal = windows.refusal {
             let head = parts.isEmpty ? "" : "Экраны возвращены, а окна нет: "
@@ -163,10 +163,10 @@ enum ActionMessages {
         if windows.planned == 0, parts.isEmpty { return windowsMessage }
         if windows.moved >= windows.planned, windows.reasons.isEmpty {
             if windows.planned > 0 { parts.append("окна возвращены (\(windows.moved))") }
-            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Стол возвращён: " + parts.joined(separator: "; "), .good)
+            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Расстановка возвращена: " + parts.joined(separator: "; "), .good)
         }
         parts.append(windowsMessage.text.lowercasedFirst)
-        return ("Стол возвращён не полностью: " + parts.joined(separator: "; "), .attention)
+        return ("Расстановка возвращена не полностью: " + parts.joined(separator: "; "), .attention)
     }
 
     /// Итог проверки записи раскладки. Работает — зелёное; отказ или «не держится» — красное: владельцу это нужно прочитать.

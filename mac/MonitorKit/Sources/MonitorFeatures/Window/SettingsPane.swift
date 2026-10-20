@@ -122,15 +122,17 @@ struct SettingsPane: View {
     private struct Advanced {
         let command: AppCommand
         let title: String
+        /// Значок — ЧТО (экраны или окна), глагол на кнопке — что сделать с ним.
         let symbol: String
+        let verb: String
         let activity: Activity
     }
 
     private static let advanced: [Advanced] = [
-        Advanced(command: .saveLayout, title: SaveButtonTitles.layout, symbol: "square.and.arrow.down", activity: .savingLayout),
-        Advanced(command: .saveWindows, title: SaveButtonTitles.windows, symbol: "macwindow.badge.plus", activity: .savingWindows),
-        Advanced(command: .applyLayout, title: "Применить раскладку экранов", symbol: "checkmark.circle", activity: .applyingLayout),
-        Advanced(command: .applyWindows, title: "Применить окна", symbol: "macwindow", activity: .applyingWindows),
+        Advanced(command: .saveLayout, title: SaveButtonTitles.layout, symbol: PanoIcon.externalDisplay, verb: "Запомнить", activity: .savingLayout),
+        Advanced(command: .saveWindows, title: SaveButtonTitles.windows, symbol: PanoIcon.window, verb: "Запомнить", activity: .savingWindows),
+        Advanced(command: .applyLayout, title: "Вернуть только экраны", symbol: PanoIcon.externalDisplay, verb: "Вернуть", activity: .applyingLayout),
+        Advanced(command: .applyWindows, title: "Вернуть только окна", symbol: PanoIcon.window, verb: "Вернуть", activity: .applyingWindows),
     ]
 
     private func advancedRow(_ item: Advanced) -> some View {
@@ -144,7 +146,7 @@ struct SettingsPane: View {
             Text(busy ? item.activity.title : item.title)
                 .font(Typo.row)
             Spacer(minLength: 8)
-            Button("Выполнить") { model.perform(item.command) }
+            Button(item.verb) { model.perform(item.command) }
                 .buttonStyle(.bordered)
                 .disabled(!enabled)
                 .registerFrame("settings.advanced.\(item.command.testName)")
@@ -201,6 +203,8 @@ struct SettingsPane: View {
 
     private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>, testID: String, enabled: Bool = true) -> some View {
         Toggle(isOn: isOn) {
+            // Подпись — на всю ширину строки, переключатель — у правого края: строки группы выровнены по одному краю, как в
+            // «Системных настройках» (раньше короткая подпись вставала посередине и строка казалась вложенной).
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(Typo.row)
@@ -209,6 +213,7 @@ struct SettingsPane: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toggleStyle(PanoSwitchStyle())
         .disabled(!enabled)
@@ -236,7 +241,7 @@ struct SettingsPane: View {
                     // Кнопки не сжимаются (иначе «Отмена» стала бы уже «Проверить…»): тесниться — тексту вопроса.
                     Text("Экраны сдвинутся. Начать?")
                         .font(Typo.caption.weight(.semibold))
-                        .foregroundStyle(Palette.orange)
+                        .foregroundStyle(Palette.orangeText)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     Spacer(minLength: 8)
