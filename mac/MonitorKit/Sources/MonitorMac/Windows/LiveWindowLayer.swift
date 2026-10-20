@@ -10,6 +10,8 @@ public struct LiveWindowPorts: Sendable {
     public let permission: AXPermissionProbe
     public let drag: CGDragProbe
     public let areas: ScreenAreaProvider
+    /// Рабочие столы: точный источник (три вызова чтения), а если он пропал или ответил не то — открытый файл настроек.
+    public let desktops: any DesktopSource
 
     public init() {
         let registry = AXRegistry()
@@ -18,6 +20,12 @@ public struct LiveWindowPorts: Sendable {
         permission = AXPermissionProbe()
         drag = CGDragProbe()
         areas = ScreenAreaProvider()
+        desktops = Self.liveDesktops()
+    }
+
+    /// Настоящий источник столов.
+    public static func liveDesktops() -> any DesktopSource {
+        FallbackDesktops(primary: ExactSpaces(), fallback: SpacesFileReader())
     }
 }
 
@@ -43,6 +51,7 @@ public struct LiveWindowLayer: Sendable {
             permission: ports.permission,
             drag: ports.drag,
             areas: ports.areas,
+            desktops: ports.desktops,
             store: WindowsStore(url: paths.windowsFile),
             events: events,
             clock: ContinuousClock(),

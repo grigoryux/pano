@@ -146,23 +146,64 @@ struct WindowControlAdapterTests {
         #expect(await WindowControlAdapter(backend: FakeWindowBackend()).ghosts().isEmpty, "записей нет — призраков нет")
     }
 
-    @Test("Рабочие столы: адаптер отдаёт окну то, что слой окон сказал в этот раз, переведённым; слой молчит — пусто")
+    @Test("Рабочие столы: адаптер отдаёт окну то, что слой окон знает сейчас, переведённым; слой ничего не знает — пусто, у себя адаптер не помнит")
     func desksFromTheBackend() async throws {
         let backend = FakeWindowBackend()
         let adapter = WindowControlAdapter(backend: backend)
-        #expect(await adapter.desks().screens.isEmpty, "слой ничего не сказал — столов нет")
-        backend.set(screenApps: [
-            ScreenAppsSummary(
-                slot: "правая", here: [AppCount(bundleID: "com.example.mail", windows: 2)],
-                otherDesktops: [AppCount(bundleID: "com.example.chat", windows: 1)]),
-            ScreenAppsSummary(slot: "левая"),
-        ])
+        #expect(await adapter.desks() == .empty, "слой ничего не сказал — столов нет")
+        backend.set(desks: DesksReport(source: .exact, screens: [
+            ScreenDesks(slot: "правая", desktops: [
+                DeskEntry(id: "r1", number: 1, isCurrent: true, apps: [AppCount(bundleID: "com.example.mail", windows: 2)]),
+                DeskEntry(id: "r2", number: 2, apps: [AppCount(bundleID: "com.example.chat", windows: 1)]),
+            ]),
+        ], windows: [DeskWindowEntry(number: 41, slot: "правая", frame: CGRect(x: 2100, y: -1400, width: 900, height: 700), desktopID: "r1", bundleID: "com.example.mail", order: 0)]))
         let desks = await adapter.desks()
-        #expect(desks.screens.map(\.slot) == ["правая"])
+        #expect(desks.source == .exact)
         #expect(desks.screens.first?.currentApps == [AppOnScreen(bundleID: "com.example.mail", windows: 2)])
         #expect(desks.screens.first?.elsewhereApps == [AppOnScreen(bundleID: "com.example.chat", windows: 1)])
-        backend.set(screenApps: [])
-        #expect(await adapter.desks().screens.isEmpty, "слой сказал «никого» — адаптер ничего не помнит у себя")
+        #expect(desks.windows.map(\.id) == ["41"])
+        backend.set(desks: .empty)
+        #expect(await adapter.desks() == .empty, "слой забыл столы — адаптер ничего не помнит у себя")
+    }
+
+    @Test("Окно программы открыто или закрыто — это доходит до слоя окон как есть, по порядку")
+    func desksWatchedReachesTheLayer() async {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        await adapter.setDesksWatched(true)
+        await adapter.setDesksWatched(false)
+        await adapter.setDesksWatched(true)
+        #expect(backend.watched == [true, false, true])
+        #expect(backend.calls.isEmpty, "это не действие владельца")
+    }
+
+    @Test("Одинаковые состояния подряд окну не рассылаются: слой отдаёт состояние каждый такт, а окно перечитывало бы холст и файл окон впустую")
+    func sameStateIsNotRebroadcast() async throws {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        adapter.start()
+        let received = Locked<[WindowLayerState]>([])
+        let updates = adapter.stateUpdates()
+        let collector = Task { for await state in updates { received.withLock { $0.append(state) } } }
+        defer { collector.cancel() }
+        func waitFor(_ condition: (WindowLayerState) -> Bool) async {
+            for _ in 0..<200 where !received.withLock({ $0.contains(where: condition) }) { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+
+        backend.emit(MonitorWindows.WindowStatus(profileRecords: 5, desksRevision: 1))
+        await waitFor { $0.counts.saved == 5 }
+        for _ in 0..<3 {
+            backend.emit(MonitorWindows.WindowStatus(profileRecords: 5, desksRevision: 1))  // такт: ничего не изменилось
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        _ = await adapter.saveWindows(pinned: true)  // действие тоже переспрашивает состояние — оно то же
+        try await Task.sleep(for: .milliseconds(20))
+        backend.emit(MonitorWindows.WindowStatus(profileRecords: 5, desksRevision: 2))  // сменился стол — это новость
+        await waitFor { $0.desksRevision == 2 }
+        let states = received.withLock { $0 }
+        #expect(states.filter { $0.counts.saved == 5 && $0.desksRevision == 1 }.count == 1, "одинаковое — один раз: \(states.map(\.desksRevision))")
+        #expect(states.contains { $0.desksRevision == 2 })
+        adapter.stop()
     }
 
     @Test("Перенос призрака: слой получает запись, экран и доли; отказ слоя — понятное «не удалось»; кривой номер до слоя не доходит")

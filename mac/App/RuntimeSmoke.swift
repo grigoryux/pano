@@ -15,7 +15,8 @@ import Synchronization
 //     может (CoreGraphics-записи и Accessibility-записи в этом файле нет вовсе);
 //   • данные и журнал лежат во ВРЕМЕННОЙ папке, настоящие раскладки владельца не читаются и не пишутся.
 // Шаги: набор собрался и «раскладки нет» → «Сохранить» (во временную папку) → «всё на месте», холст, список, разница пуста,
-// «Применить сейчас» говорит «менять нечего» → право → «Сохранить окна» и сухой прогон «сдвинула бы N».
+// «Применить сейчас» говорит «менять нечего» → право → «Сохранить окна» и сухой прогон «сдвинула бы N» → рабочие столы (точный
+// источник, столы каждого экрана, окна по столам, запасной файл, время вызовов; сквозь окно программы) → проверка записи.
 // Код 0 — всё сошлось; 1 — нет; 75 — проверять нечего: нет сессии пользователя, либо окна проверить нельзя (экран заблокирован — тогда
 // Accessibility не отдаёт окон, или у процесса нет права «Универсальный доступ») — экраны проверены, окна пропущены. Пропуск не
 // скрывает провал: если экран не заблокирован и право есть, пустой рабочий стол — красный.
@@ -80,7 +81,7 @@ enum RuntimeSmoke {
         let ports = LiveWindowPorts()
         let windowCoordinator = WindowCoordinator(
             source: ports.source, mover: RefusingMover(), permission: ports.permission, drag: ports.drag, areas: ports.areas,
-            store: WindowsStore(url: paths.windowsFile), events: log, clock: ContinuousClock(), mode: .shadow)
+            desktops: ports.desktops, store: WindowsStore(url: paths.windowsFile), events: log, clock: ContinuousClock(), mode: .shadow)
         let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
             coordinator: displayCoordinator, store: store, probe: probe, sink: log,
@@ -178,12 +179,6 @@ enum RuntimeSmoke {
             check("слой окон: записи есть", after?.hasProfile == true, "записей \(after?.counts.saved ?? 0)")
             let counts = after?.counts ?? .zero
             check("слой окон: «видно N из M»", counts.seen > 0 && counts.known >= counts.seen, "видно \(counts.seen) из \(counts.known)")
-            // Приложения по экранам (значки на карточках экранов): на виду не больше окон, чем видит Accessibility. Печатаются только числа.
-            let desks = await windowAdapter.desks()
-            let hereTotal = desks.screens.reduce(0) { $0 + $1.currentWindows }
-            let elsewhereTotal = desks.screens.reduce(0) { $0 + $1.elsewhereWindows }
-            check("слой окон: приложения по экранам согласованы с «видно N»", hereTotal <= counts.seen,
-                  "на виду \(hereTotal) (Accessibility видит \(counts.seen)), на других столах \(elsewhereTotal), экранов со сводкой \(desks.screens.count)")
             // Раскладка и окна одного набора склеиваются в одну строку списка по общему отпечатку набора.
             let infos = await windowAdapter.profileInfo()
             let layoutKey = (await displayAdapter.profiles()).first?.id
@@ -195,7 +190,56 @@ enum RuntimeSmoke {
             windowsSkipped = true
         }
 
-        // 6. Проверка записи: какие панели выбраны на настоящем наборе — видно по отказу применителя («запрещена»); пока панелей
+        // 6. Рабочие столы — только чтение, Accessibility не нужен (поэтому и при заблокированном экране, и без права). Красное — только
+        // если трёх функций чтения нет или ответ не того вида (в том числе не описывает подключённые экраны); окна, отнесённые не к
+        // открытому столу, — предупреждение числом. Печатаются только числа.
+        let desksProbe = await SelfChecks.desktopsProbe()
+        func ms(_ value: Double) -> String { String(format: "%.2f мс", value) }
+        check("столы: три функции чтения найдены", desksProbe.functionsFound,
+              desksProbe.functionsFound ? "" : "их нет — программа работает по файлу настроек")
+        let layoutDetail = desksProbe.exactFailure.map { "отказ: \($0)" } ?? "раскладка за \(ms(desksProbe.layoutMilliseconds))"
+        check("столы: ответ системы нужного вида", desksProbe.exactFailure == nil, layoutDetail)
+        if desksProbe.exactFailure == nil {
+            let everyScreen = desksProbe.screensWithDesktops == desksProbe.activeScreens && desksProbe.screensWithOpenDesktop == desksProbe.activeScreens
+            let shared = desksProbe.sharedAcrossScreens ? ", столы общие на все экраны" : ""
+            let screensDetail = "экранов \(desksProbe.activeScreens), со столами \(desksProbe.screensWithDesktops), с открытым \(desksProbe.screensWithOpenDesktop), столов \(desksProbe.desktops)\(shared)"
+            check("столы: у каждого активного экрана есть столы и открытый", everyScreen, screensDetail)
+            let inventory = "опись оконного сервера: \(ms(desksProbe.inventoryMilliseconds)), окон \(desksProbe.inventoryWindows), на экране \(desksProbe.onScreenWindows)"
+            print("        \(inventory)")
+            let queries = "запросов по одному окну \(desksProbe.windowQueries) за \(ms(desksProbe.windowQueriesMilliseconds))"
+            let answers = "на одном столе \(desksProbe.onOneDesktop), на всех \(desksProbe.onAllDesktops), ни на одном (закрыто, но живо) \(desksProbe.onNoDesktop), без ответа \(desksProbe.unanswered)"
+            print("        столы окон: \(queries); \(answers)")
+            if desksProbe.visibilityMisses > 0 {
+                print("ВНИМАНИЕ окна на экране отнесены не к открытому столу своего экрана: \(desksProbe.visibilityMisses) (не красный: окна могли сдвинуться во время проверки)")
+            } else {
+                print("ok      окна на экране отнесены к открытым столам своих экранов")
+            }
+        }
+        let fileOK = desksProbe.fileFailure == nil && desksProbe.fileDesktops > 0
+        let fileDetail = desksProbe.fileFailure.map { "отказ: \($0)" }
+            ?? "за \(ms(desksProbe.fileMilliseconds)): экранов со столами \(desksProbe.fileScreensWithDesktops), столов \(desksProbe.fileDesktops)"
+        check("столы: запасной файл настроек разбирается и находит столы", fileOK, fileDetail)
+        // Сквозь мост, как увидит окно программы: окно открыто — слой окон держит столы каждого экрана набора (места владельца).
+        await windowAdapter.setDesksWatched(true)
+        let connected = canvas.monitors.filter { $0.presence == .active }.map(\.slot)
+        func desksReady(_ desks: DesksSnapshot) -> Bool {
+            connected.allSatisfy { slot in desks.screen(for: slot).map { !$0.desktops.isEmpty && $0.current != nil } ?? false }
+        }
+        var desks = await windowAdapter.desks()
+        let desksDeadline = Date().addingTimeInterval(10)
+        while Date() < desksDeadline, !(desks.source == .exact && desksReady(desks)) {
+            try? await Task.sleep(for: .milliseconds(200))
+            desks = await windowAdapter.desks()
+        }
+        let canvasWindows = desks.windows.count
+        let openApps = desks.screens.reduce(0) { $0 + $1.currentWindows }
+        let throughWindow = desksProbe.exactFailure != nil || (desks.source == .exact && desksReady(desks))
+        let withDesktops = desks.screens.filter { !$0.desktops.isEmpty }.count
+        check("столы в окне программы: точный источник, у каждого подключённого экрана столы и открытый", throughWindow,
+              "экранов \(connected.count), со столами \(withDesktops); окон для холста \(canvasWindows), на открытых столах \(openApps)")
+        await windowAdapter.setDesksWatched(false)
+
+        // 7. Проверка записи: какие панели выбраны на настоящем наборе — видно по отказу применителя («запрещена»); пока панелей
         // нужного вида нет, проверка отказывает ещё до записи. Экраны не двигаются в обоих случаях.
         for kind in WriteCheck.allCases {
             let result = await displayAdapter.checkWrite(kind)

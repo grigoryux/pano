@@ -45,8 +45,8 @@ final class Pipeline: @unchecked Sendable {
         displayCoordinator = DisplayCoordinator(
             probe: world, modes: world, applier: world, store: store, sink: log, clock: clock, wallTime: { Pipeline.fixed })
         windowCoordinator = WindowCoordinator(
-            source: desktop, mover: desktop, permission: desktop, drag: desktop, store: WindowsStore(url: dir.file("windows.json")),
-            events: log, clock: clock, mode: .shadow, startDate: Pipeline.fixed)
+            source: desktop, mover: desktop, permission: desktop, drag: desktop, desktops: desktop,
+            store: WindowsStore(url: dir.file("windows.json")), events: log, clock: clock, mode: .shadow, startDate: Pipeline.fixed)
         let windowFile = dir.file("windows.json")
         let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: windowFile)
         self.windowAdapter = windowAdapter
@@ -325,43 +325,70 @@ struct PipelineTests {
         #expect(p.desktop.moves.isEmpty)
     }
 
-    @Test("Приложения по экранам: после «Сохранить окна» — заметки на своих экранах «на виду»; окно, которого Accessibility не видит (другой стол), — в «других столах» своего экрана; свёрнутое не считается")
-    func screenAppsPerScreen() async throws {
+    @Test("Рабочие столы сквозь мост: окно программы закрыто — столы каждого экрана с номерами и открытым, без приложений; открыто — приложения по столам и окна для холста; окно другого стола — на своём столе; свёрнутое не считается")
+    func desksThroughTheBridge() async throws {
         let p = Pipeline()
-        // Оконный сервер знает ещё два окна почты, которых нет в описи Accessibility: одно на другом столе средней панели,
-        // другое свёрнуто на левой.
+        // Оконный сервер знает ещё два окна почты, которых нет в описи Accessibility: одно на втором столе средней панели,
+        // другое свёрнуто на левой (в описи оно не на экране, а его стол открыт).
         p.desktop.setCGOnly([
             CGOnlyWindow(number: 900, pid: 600, bundleID: "com.example.mail", bounds: CGRect(x: 100, y: -1100, width: 800, height: 600), classification: .otherSpace),
             CGOnlyWindow(number: 901, pid: 600, bundleID: "com.example.mail", bounds: CGRect(x: -1900, y: -1100, width: 800, height: 600), classification: .minimized),
         ])
+        p.desktop.setDesktops(901, [PipelineDesktop.Desk.left1])
         try await p.prepareSavedDay()
-        await p.drive(6)
+        await p.drive(3)
+
+        let closed = await p.windowAdapter.desks()
+        #expect(closed.source == .exact, "\(closed.source)")
+        #expect(closed.screens.map(\.slot) == ["левая", "ноутбук", "правая", "средняя"], "\(closed.screens.map(\.slot))")
+        #expect(closed.screen(for: "средняя")?.desktops.map(\.number) == [1, 2])
+        #expect(closed.screen(for: "средняя")?.current?.id == PipelineDesktop.Desk.middle1)
+        #expect(closed.screens.allSatisfy { $0.isEmpty } && closed.windows.isEmpty, "окно программы закрыто — приложений и окон нет")
+
+        await p.windowAdapter.setDesksWatched(true)
+        let open = await p.windowAdapter.desks()
         let notes = AppOnScreen(bundleID: PipelineDesktop.app, windows: 1)
-        let screens = await p.windowAdapter.desks().screens
-        #expect(screens.map(\.slot) == ["левая", "правая", "средняя"], "\(screens)")
-        #expect(screens.map(\.currentApps) == [[notes], [notes], [notes]], "\(screens)")
-        #expect(screens.map(\.elsewhereApps) == [[], [], [AppOnScreen(bundleID: "com.example.mail", windows: 1)]], "\(screens)")
+        let mail = AppOnScreen(bundleID: "com.example.mail", windows: 1)
+        #expect(["левая", "правая", "средняя"].map { open.screen(for: SlotID($0))?.currentApps } == [[notes], [notes], [notes]])
+        #expect(open.screen(for: "средняя")?.desktops[1].apps == [mail], "окно другого стола — на своём столе")
+        #expect(open.screen(for: "левая")?.elsewhereApps == [], "свёрнутое на открытом столе не считается нигде")
+        #expect(open.windows.map(\.id).sorted() == ["1", "2", "3", "900"])
+        #expect(open.windows.first { $0.id == "900" }?.desktopID == PipelineDesktop.Desk.middle2)
+        #expect(open.windows.allSatisfy { $0.misplacedGhostID == nil })
+        #expect((p.windows?.desksRevision ?? 0) > 0, "окно перечитывает столы по ревизии")
+
+        await p.windowAdapter.setDesksWatched(false)
+        #expect(await p.windowAdapter.desks().windows.isEmpty, "окно закрыто — окна для холста не держатся")
     }
 
-    @Test("Владелец переключил стол на средней панели: заметки ушли из «на виду» в «другие столы» этой панели, новое окно почты — «на виду»; остальные экраны не тронуты")
-    func switchingTheDesktopMovesAppsBetweenTheLists() async throws {
+    @Test("Владелец переключил стол на средней панели: столы пересчитаны сразу и ревизия выросла; заметки — на прежнем столе, почта — на открытом; остальные экраны не тронуты")
+    func switchingTheDesktopMovesAppsBetweenDesktops() async throws {
         let p = Pipeline()
         try await p.prepareSavedDay()
-        // Стол средней панели сменился: окно заметок пропало из Accessibility, но оконный сервер его знает (теперь оно на другом
-        // столе), а на новом столе стоит окно почты.
+        await p.drive(3)
+        await p.windowAdapter.setDesksWatched(true)
+        await p.drive(1)
+        let before = p.windows?.desksRevision ?? 0
+
+        // Открылся второй стол средней панели: окно заметок ушло с экрана (оконный сервер его знает), на новом столе — окно почты.
         let gone = Pipeline.arranged[1]
+        p.desktop.openDesktop(PipelineDesktop.Desk.middle2, onDisplay: 4)
         p.desktop.remove(gone.handle.token)
         p.desktop.setCGOnly([
-            CGOnlyWindow(number: 902, pid: PipelineDesktop.pid, bundleID: PipelineDesktop.app, bounds: gone.frame, classification: .otherSpace),
+            CGOnlyWindow(number: Int(gone.handle.token), pid: PipelineDesktop.pid, bundleID: PipelineDesktop.app, bounds: gone.frame, classification: .otherSpace),
         ])
         p.desktop.add(PipelineDesktop.window(7, CGRect(x: 300, y: -1000, width: 700, height: 500), bundleID: "com.example.mail", pid: 600))
-        let report = await p.call { await p.windowAdapter.restoreNow(dryRun: true) }  // опрос окон
-        #expect(report.refusal == nil, "\(report)")
+        p.send(.activeSpaceChanged)
+        await p.settle()
+
+        let desks = await p.windowAdapter.desks()
         let notes = AppOnScreen(bundleID: PipelineDesktop.app, windows: 1)
-        let screens = await p.windowAdapter.desks().screens
-        #expect(screens.map(\.slot) == ["левая", "правая", "средняя"], "\(screens)")
-        #expect(screens.map(\.currentApps) == [[notes], [notes], [AppOnScreen(bundleID: "com.example.mail", windows: 1)]], "\(screens)")
-        #expect(screens.map(\.elsewhereApps) == [[], [], [notes]], "\(screens)")
+        let middle = try #require(desks.screen(for: "средняя"))
+        #expect(middle.current?.id == PipelineDesktop.Desk.middle2)
+        #expect(middle.currentApps == [AppOnScreen(bundleID: "com.example.mail", windows: 1)])
+        #expect(middle.desktops[0].apps == [notes], "заметки остались на первом столе")
+        #expect(desks.screen(for: "левая")?.currentApps == [notes] && desks.screen(for: "правая")?.currentApps == [notes])
+        #expect((p.windows?.desksRevision ?? 0) > before, "смена стола видна окну без такта")
     }
 
     @Test("Призраки окон на холсте: после «Сохранить окна» — три призрака по местам; перенос призрака меняет запись, «Удалить окна набора» убирает профиль")

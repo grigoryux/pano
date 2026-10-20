@@ -79,6 +79,10 @@ public final class AXWindowSource: WindowSource {
         CGInventory.snapshot()
     }
 
+    public func inventory() async -> [CGWindowEntry] {
+        CGInventory.inventory()
+    }
+
     /// Приложения с окнами: обычные (с Dock), у которых есть bundle id; сама программа не опрашивается.
     static func targets() -> [AppTarget] {
         let ownPID = ProcessInfo.processInfo.processIdentifier

@@ -8,7 +8,7 @@ import Testing
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Приватность. Идентификатор пакета приложения нужен только значкам в окне программы и живёт в памяти; в журнал, в файлы раскладок и
-// в тексты для окна он не попадает, как и заголовки окон. Здесь день владельца целиком — настоящие слои на подставной системе, —
+// в тексты для окна он не попадает, как и заголовки окон и ключи рабочих столов (ключ стола нужен окну только для выбора стола). Здесь день владельца целиком — настоящие слои на подставной системе, —
 // и всё, что слои за него записали или показали: строки журнала (в том виде, в каком они лягут в `events.jsonl`) и фразы, которыми
 // их читает окно, файлы данных, состояния и итоги действий для окна. Ни идентификаторов подставных приложений, ни заголовков их окон
 // там быть не должно.
@@ -22,8 +22,9 @@ enum PrivacySecrets {
     static let mailer = "com.secret.mailer"
     static let chatter = "com.secret.chatter"
     static let player = "com.secret.player"
-    /// Заметки — приложение стенда по умолчанию, окна которого «Заметка 1» … «Заметка N».
-    static let all = [PipelineDesktop.app, mailer, chatter, player, "com.secret"] + (1...9).map { "Заметка \($0)" }
+    /// Заметки — приложение стенда по умолчанию, окна которого «Заметка 1» … «Заметка N»; ключи столов стенда — «desk-uuid-…».
+    static let all = [PipelineDesktop.app, mailer, chatter, player, "com.secret", "desk-uuid"] + PipelineDesktop.Desk.all
+        + (1...9).map { "Заметка \($0)" }
 
     /// Какие из тайн встретились в тексте.
     static func found(in text: String) -> [String] {
@@ -94,6 +95,7 @@ struct PrivacyPipelineTests {
         func shown(_ value: some Any) { texts.append(String(describing: value)) }
 
         try await p.prepareSavedDay()  // раскладка сохранена, три окна заметок закреплены
+        await p.windowAdapter.setDesksWatched(true)  // окно программы открыто: столы, приложения по столам и окна для холста считаются весь день
         // В день вошли ещё два приложения (на левой и правой панелях), а у третьего окно на другом столе средней панели.
         p.desktop.add(PipelineDesktop.window(4, CGRect(x: -2048 + 700, y: -1280 + 700, width: 600, height: 500), bundleID: PrivacySecrets.mailer, pid: 601))
         p.desktop.add(PipelineDesktop.window(5, CGRect(x: 2056 + 1200, y: -1421 + 900, width: 600, height: 500), bundleID: PrivacySecrets.chatter, pid: 602))
@@ -130,6 +132,7 @@ struct PrivacyPipelineTests {
         p.send(.willSleep)
         await p.drive(1)
         p.send(.wake)
+        p.desktop.openDesktop(PipelineDesktop.Desk.middle2, onDisplay: 4)  // владелец открыл второй стол средней панели
         p.send(.activeSpaceChanged)
         await p.drive(5)
         // Автовосстановление включено, экраны сбиты снова: слой окон возвращает сам.
@@ -156,9 +159,11 @@ struct PrivacyPipelineTests {
 
         // День действительно прошёл по окнам: основные виды записей журнала на месте (иначе проверка бы ничего не проверяла).
         let kinds = Set(p.log.events.map(\.kind))
-        for expected in ["window.epoch", "window.freeze", "window.mode", "window.capture", "window.save", "window.shadow", "window.restore", "window.undo", "window.placement_moved", "window.profile_deleted", "window.store_error"] {
+        for expected in ["window.epoch", "window.freeze", "window.mode", "window.capture", "window.save", "window.shadow", "window.restore", "window.undo", "window.placement_moved", "window.profile_deleted", "window.store_error", "window.desktops"] {
             #expect(kinds.contains(expected), "день не породил \(expected): \(kinds.sorted())")
         }
+        let desks = await p.windowAdapter.desks()
+        #expect(desks.source == .exact && !desks.windows.isEmpty, "столы в этот день действительно считались: \(desks.source), окон \(desks.windows.count)")
         let files = try dataFiles(in: p.dir)
         #expect(files.contains { $0.name == "layouts.json" }, "файл раскладок проверен: \(files.map(\.name))")
 

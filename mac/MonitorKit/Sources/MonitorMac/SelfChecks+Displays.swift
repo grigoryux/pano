@@ -82,6 +82,10 @@ extension SelfChecks {
         case .newerSchema:
             print("окна: файл окон записан более новой версией программы")
         }
+        // Рабочие столы этого набора теми же разметкой и сборкой, что у живого слоя (только чтение, Accessibility не нужен).
+        let desks = await LiveWindowDryRun.desks(epoch: epoch)
+        let tally = desks.report.tally
+        print("столы: источник — \(desks.report.source.spokenName); экранов со столами \(tally.screensWithDesktops) из \(slots.count), столов \(tally.desktops); окна по столам: на открытых \(tally.onOpen), на других \(tally.elsewhere), на всех \(tally.everywhere), стол неизвестен \(tally.unknown)")
     }
 
     /// `--record-for <секунд>`: короткий прогон ВСЕГО пути записи на настоящих экранах без окна и значка: колбэки системы,

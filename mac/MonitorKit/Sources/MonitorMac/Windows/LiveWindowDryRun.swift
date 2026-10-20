@@ -34,6 +34,18 @@ public enum LiveWindowDryRun {
         ScreenAreaProvider()
     }
 
+    /// Рабочие столы набора экранов и окна по столам — ТОЛЬКО ЧТЕНИЕ: опись оконного сервера и источник столов живого слоя, те же
+    /// разметка и сборка (`DesksReader`: `DesktopAnnotator` + `DesksComposer`), что у координатора окон, иначе сухой прогон разошёлся
+    /// бы с живым слоем. Accessibility не нужен.
+    public static func desks(epoch: DisplayEpoch) async -> DesksReader.Pass {
+        await desks(epoch: epoch, source: AXWindowSource(registry: AXRegistry()), desktops: LiveWindowPorts.liveDesktops())
+    }
+
+    /// То же с любыми портами: для проверок без экрана.
+    static func desks(epoch: DisplayEpoch, source: any WindowSource, desktops: any DesktopSource) async -> DesksReader.Pass {
+        await DesksReader.read(source: source, desktops: desktops, slots: epoch.slots)
+    }
+
     /// То же с любыми портами: для проверок без Accessibility и без экрана.
     static func run(
         store: WindowsStore,

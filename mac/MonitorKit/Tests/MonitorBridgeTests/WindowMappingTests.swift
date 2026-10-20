@@ -95,49 +95,53 @@ struct WindowMappingTests {
 
     // MARK: Рабочие столы
 
-    @Test("Столы, пока слой их не знает: открытый стол без номера — то, что на экране; остальное — «стол неизвестен»; числа окон один в один")
+    @Test("Столы для окна: источник (точно → «точно», файл → «приблизительно», нет → «нет»); экраны по месту; номера обычных столов, стол во весь экран, открытый; приложения, «на всех», «неизвестно», общие столы — один в один")
     func desksTranslation() {
-        let summaries = [
-            ScreenAppsSummary(
-                slot: "средняя",
-                here: [AppCount(bundleID: "com.example.chat", windows: 3), AppCount(bundleID: "com.example.mail", windows: 1)],
-                otherDesktops: [AppCount(bundleID: "com.example.notes", windows: 2)]),
-        ]
-        let desks = WindowMapping.desks(summaries)
-        #expect(desks.source == .none, "номеров столов слой пока не даёт — источник «неизвестно»")
-        #expect(desks.screens == [
-            ScreenDesktops(
-                slot: "средняя",
-                desktops: [DesktopOnScreen(
-                    id: "now.средняя", kind: .regular(number: nil), isCurrent: true,
-                    apps: [AppOnScreen(bundleID: "com.example.chat", windows: 3), AppOnScreen(bundleID: "com.example.mail", windows: 1)])],
-                unknown: [AppOnScreen(bundleID: "com.example.notes", windows: 2)]),
+        let mail = AppCount(bundleID: "com.example.mail", windows: 2)
+        let chat = AppCount(bundleID: "com.example.chat", windows: 1)
+        let report = DesksReport(source: .exact, screens: [
+            ScreenDesks(slot: "средняя", desktops: [
+                DeskEntry(id: "m1", number: 1, isCurrent: true, apps: [mail]),
+                DeskEntry(id: "fs", number: nil, isFullScreen: true, apps: [chat]),
+                DeskEntry(id: "m2", number: 2),
+            ], everywhere: [chat], unknown: [mail]),
+            ScreenDesks(slot: "левая", desktops: [DeskEntry(id: "l1", number: 1, isCurrent: true)], sharedAcrossScreens: true),
         ])
-        #expect(desks.windows.isEmpty, "окон для холста слой пока не даёт")
+        let desks = WindowMapping.desks(report)
+        #expect(desks.source == .exact)
+        #expect(desks.screens.map(\.slot) == ["левая", "средняя"], "экраны по месту, а не по порядку слоя")
+        #expect(desks.screens[1] == ScreenDesktops(
+            slot: "средняя",
+            desktops: [
+                DesktopOnScreen(id: "m1", kind: .regular(number: 1), isCurrent: true, apps: [AppOnScreen(bundleID: "com.example.mail", windows: 2)]),
+                DesktopOnScreen(id: "fs", kind: .fullScreen, isCurrent: false, apps: [AppOnScreen(bundleID: "com.example.chat", windows: 1)]),
+                DesktopOnScreen(id: "m2", kind: .regular(number: 2), isCurrent: false),
+            ],
+            everywhere: [AppOnScreen(bundleID: "com.example.chat", windows: 1)],
+            unknown: [AppOnScreen(bundleID: "com.example.mail", windows: 2)]))
+        #expect(desks.screens[0].sharedAcrossScreens)
+        #expect(WindowMapping.desks(DesksReport(source: .file)).source == .approximate)
+        #expect(WindowMapping.desks(DesksReport(source: .none)).source == .none)
+        #expect(WindowMapping.desks(.empty) == .empty)
     }
 
-    @Test("Порядок приложений внутри экрана задал слой окон: переводчик его не меняет")
-    func desksKeepTheLayerOrder() {
-        let layerOrder = [
-            AppCount(bundleID: "com.example.z", windows: 1), AppCount(bundleID: "com.example.a", windows: 5), AppCount(bundleID: "com.example.m", windows: 3),
-        ]
-        let shown = WindowMapping.desks([ScreenAppsSummary(slot: "левая", here: layerOrder, otherDesktops: layerOrder.reversed())])
-        #expect(shown.screens.first?.currentApps.map(\.bundleID) == ["com.example.z", "com.example.a", "com.example.m"])
-        #expect(shown.screens.first?.unknown.map(\.bundleID) == ["com.example.m", "com.example.a", "com.example.z"])
+    @Test("Окна для холста: номер окна — непрозрачной строкой; экран, рамка, стол («на всех» — без стола), приложение и порядок — как у слоя; «не на месте» мост пока не ставит")
+    func deskWindowsTranslation() {
+        let frame = CGRect(x: -2000, y: -1200, width: 800, height: 600)
+        let report = DesksReport(source: .exact, screens: [], windows: [
+            DeskWindowEntry(number: 9007, slot: "левая", frame: frame, desktopID: "l1", bundleID: "com.example.mail", order: 0),
+            DeskWindowEntry(number: 9008, slot: "левая", frame: frame, desktopID: nil, bundleID: nil, order: 1),
+        ])
+        #expect(WindowMapping.desks(report).windows == [
+            DeskWindow(id: "9007", slot: "левая", frame: frame, desktopID: "l1", bundleID: "com.example.mail", order: 0),
+            DeskWindow(id: "9008", slot: "левая", frame: frame, desktopID: nil, bundleID: nil, order: 1),
+        ])
     }
 
-    @Test("Пустые экраны не отдаются; экран, где есть только другие столы, остаётся; экраны идут по месту, а не по порядку слоя")
-    func desksSkipEmptyScreensAndSortBySlot() {
-        let app = [AppCount(bundleID: "com.example.a", windows: 1)]
-        let summaries = [
-            ScreenAppsSummary(slot: "средняя", here: app),
-            ScreenAppsSummary(slot: "ноутбук"),
-            ScreenAppsSummary(slot: "правая", otherDesktops: app),
-            ScreenAppsSummary(slot: "левая", here: app),
-        ]
-        #expect(WindowMapping.desks(summaries).screens.map(\.slot) == ["левая", "правая", "средняя"])
-        #expect(WindowMapping.desks([]).screens.isEmpty)
-        #expect(WindowMapping.desks([ScreenAppsSummary(slot: "левая")]).screens.isEmpty, "один экран и тот пуст — отдавать нечего")
+    @Test("Ревизия столов в состоянии для окна — как у слоя: по ней окно перечитывает столы")
+    func desksRevisionReachesTheWindow() {
+        #expect(WindowMapping.layerState(MonitorWindows.WindowStatus(desksRevision: 7), lastReal: nil).desksRevision == 7)
+        #expect(WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: nil).desksRevision == 0)
     }
 
     // MARK: Профили окон
