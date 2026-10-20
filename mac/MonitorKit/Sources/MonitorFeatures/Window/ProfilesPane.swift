@@ -25,7 +25,7 @@ struct ProfilesPane: View {
                     }
                 }
             }
-            HintLine(text: "Профиль появляется, когда вы нажимаете «Сохранить текущую раскладку» и «Сохранить окна для этого набора» на панели «Сейчас».")
+            HintLine(text: "Профиль появляется, когда вы нажимаете «\(SaveButtonTitles.layout)» и «\(SaveButtonTitles.windows)» на панели «Сейчас».")
         }
     }
 
@@ -37,7 +37,7 @@ struct ProfilesPane: View {
                     .foregroundStyle(Palette.neutral)
                 Text("Профилей пока нет")
                     .font(Typo.title)
-                Text("Расставьте окна как нужно и сохраните раскладку на панели «Сейчас».")
+                Text("Расставьте окна как нужно и на панели «Сейчас» нажмите «\(SaveButtonTitles.layout)», а затем «\(SaveButtonTitles.windows)».")
                     .font(Typo.row.weight(.regular))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

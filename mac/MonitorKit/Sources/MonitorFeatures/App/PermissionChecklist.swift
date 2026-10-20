@@ -77,12 +77,14 @@ public enum PermissionChecklist {
     public static let accessibilityID = "accessibility"
     public static let screenRecordingID = "screenRecording"
 
-    /// - Parameter isChecking: проба идёт прямо сейчас — вместо «Не проверено» показываем «Проверяю…».
-    public static func rows(for state: PermissionState, isChecking: Bool = false) -> [PermissionRow] {
-        [accessibility(state, isChecking: isChecking), screenRecording]
+    /// - Parameters:
+    ///   - isChecking: проба идёт прямо сейчас — вместо «Не проверено» показываем «Проверяю…».
+    ///   - appName: как программа называется в списке системных настроек (у отладочной сборки имя другое); ставит оболочка.
+    public static func rows(for state: PermissionState, isChecking: Bool = false, appName: String = "Monitor") -> [PermissionRow] {
+        [accessibility(state, isChecking: isChecking, appName: appName), screenRecording]
     }
 
-    static func accessibility(_ state: PermissionState, isChecking: Bool) -> PermissionRow {
+    static func accessibility(_ state: PermissionState, isChecking: Bool, appName: String) -> PermissionRow {
         let title = "Универсальный доступ"
         let symbol = "accessibility"
         let basics = "Нужен, чтобы программа находила окна и возвращала их на места."
@@ -108,14 +110,14 @@ public enum PermissionChecklist {
         case .notGranted:
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Не выдано", mark: .missing,
-                detail: "\(basics) Нажмите «Выдать доступ…» — macOS покажет запрос; затем включите Monitor в списке «Универсальный доступ».",
+                detail: "\(basics) Нажмите «Выдать доступ…» — macOS покажет запрос; затем включите \(appName) в списке «Универсальный доступ».",
                 actions: [.request, .openSettings], primary: .request
             )
         case .grantedToEarlierBuild:
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Выдано прежней сборке", mark: .earlierBuild,
                 detail: "Раньше право было выдано, а сейчас не действует: переключатель в настройках выключен либо включён для прежней "
-                    + "сборки (сменилась подпись). Включите его; если он уже включён — выключите и включите снова или удалите строку Monitor "
+                    + "сборки (сменилась подпись). Включите его; если он уже включён — выключите и включите снова или удалите строку \(appName) "
                     + "кнопкой «−» и добавьте заново.",
                 actions: [.openSettings, .recheck], primary: .openSettings
             )

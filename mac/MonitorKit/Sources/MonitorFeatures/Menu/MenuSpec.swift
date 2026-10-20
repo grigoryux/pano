@@ -6,6 +6,13 @@ import Foundation
 // без экрана. Те же правила ведут кнопки окна (`ActionAvailability`): меню и окно не могут разойтись.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/// Подписи двух кнопок сохранения. На них ссылаются подсказки («нажмите «Сохранить текущую раскладку», а затем …»), поэтому они
+/// заданы один раз: кнопку переименуют — подсказки переименуются вместе с ней, а не разойдутся.
+enum SaveButtonTitles {
+    static let layout = "Сохранить текущую раскладку"
+    static let windows = "Сохранить окна для этого набора"
+}
+
 /// Из чего выводятся доступные действия, кроме самого состояния.
 public struct ActionContext: Sendable, Equatable {
     public var permission: PermissionState
@@ -25,6 +32,8 @@ public struct ActionContext: Sendable, Equatable {
     public var displayBusy: Bool
     /// Слой окон возвращает окна — тоже по состоянию самого слоя.
     public var windowsBusy: Bool
+    /// Сохранённая раскладка есть, но на большее число экранов, чем подключено: она ждёт недостающие экраны.
+    public var savedLayoutWaitsForScreens: Bool
 
     public init(
         permission: PermissionState = .granted,
@@ -36,7 +45,8 @@ public struct ActionContext: Sendable, Equatable {
         updateAvailable: Bool = false,
         updateVersion: String? = nil,
         displayBusy: Bool = false,
-        windowsBusy: Bool = false
+        windowsBusy: Bool = false,
+        savedLayoutWaitsForScreens: Bool = false
     ) {
         self.permission = permission
         self.autoRestore = autoRestore
@@ -48,6 +58,7 @@ public struct ActionContext: Sendable, Equatable {
         self.updateVersion = updateVersion
         self.displayBusy = displayBusy
         self.windowsBusy = windowsBusy
+        self.savedLayoutWaitsForScreens = savedLayoutWaitsForScreens
     }
 }
 
@@ -211,14 +222,16 @@ public struct MenuSpec: Equatable, Sendable {
 
         items.append(.status(title: presentation.title, symbol: presentation.symbol, tone: presentation.tone))
         divider()
-        command(.saveLayout, "Сохранить текущую раскладку", symbol: "square.and.arrow.down")
+        command(.saveLayout, SaveButtonTitles.layout, symbol: "square.and.arrow.down")
         command(.previewChanges, "Показать, что изменится", symbol: "eye")
         command(.applyLayout, "Применить сейчас", symbol: "checkmark.circle")
         divider()
         if case .needsPermission = status {
-            command(.openWindow(.permissions), "Выдать доступ к окнам…", symbol: "hand.raised")
+            // Пункт только открывает панель «Права»: многоточие («Выдать доступ…») обещало бы системный запрос, а он есть лишь
+            // у кнопки в самой панели.
+            command(.openWindow(.permissions), "Открыть «Права»", symbol: "hand.raised")
         }
-        command(.saveWindows, "Сохранить окна для этого набора", symbol: "macwindow.badge.plus")
+        command(.saveWindows, SaveButtonTitles.windows, symbol: "macwindow.badge.plus")
         command(.applyWindows, "Применить окна", symbol: "macwindow")
         command(.undo, "Отменить", symbol: "arrow.uturn.backward")
         divider()

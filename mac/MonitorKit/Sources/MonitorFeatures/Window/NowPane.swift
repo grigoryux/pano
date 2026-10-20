@@ -22,7 +22,7 @@ struct NowPane: View {
                     hint: model.layoutHint, model: model
                 )
                 ActionGroupCard(
-                    title: "Окна", caption: windowCaption, commands: [.saveWindows, .applyWindows, .undo],
+                    title: "Окна", caption: model.windowState.counts.caption, commands: [.saveWindows, .applyWindows, .undo],
                     hint: model.windowsHint, model: model
                 )
             }
@@ -35,12 +35,6 @@ struct NowPane: View {
         .motion(Motion.appear, value: model.preview)
     }
 
-    /// «Видно 9 из 29 — остальные на других столах, свёрнуты или служебные».
-    private var windowCaption: String? {
-        let counts = model.windowState.counts
-        guard counts.known > 0 else { return nil }
-        return "Видно \(counts.seen) из \(counts.known): остальные на других столах, свёрнуты или служебные"
-    }
 }
 
 // MARK: - Состояние

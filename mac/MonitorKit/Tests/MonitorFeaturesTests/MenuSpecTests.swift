@@ -80,8 +80,9 @@ struct MenuSpecTests {
         for permission in [PermissionState.notGranted, .grantedToEarlierBuild] {
             let status = RestoreStatus.needsPermission(permission == .notGranted ? .notGranted : .grantedToEarlierBuild)
             let menu = spec(status, ActionContext(permission: permission))
-            #expect(enabled(menu) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit, "Выдать доступ к окнам…"])
-            #expect(menu.command(.openWindow(.permissions))?.title == "Выдать доступ к окнам…")
+            #expect(enabled(menu) == [Self.save, Self.preview, Self.apply, Self.open, Self.quit, "Открыть «Права»"])
+            #expect(menu.command(.openWindow(.permissions))?.title == "Открыть «Права»",
+                    "пункт только открывает панель: многоточие обещало бы системный запрос")
         }
         #expect(spec(.idle).command(.openWindow(.permissions)) == nil, "без нужды пункта нет")
     }

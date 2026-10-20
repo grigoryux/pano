@@ -40,6 +40,9 @@ public final class AppModel {
     @ObservationIgnored public var timeZone: TimeZone = .current
     /// «0.1.0 (12)» — версия работающей программы; ставит оболочка. Нет — строка в настройках не показывается.
     @ObservationIgnored public var versionText: String?
+    /// Как программа называется в списке системных настроек («Monitor», у отладочной сборки другое имя); ставит оболочка.
+    /// Нужно тексту права: «включите Monitor в списке…».
+    @ObservationIgnored public var appName = "Monitor"
 
     // MARK: Состояние
     public internal(set) var displayState = DisplayLayerState(status: .idle, hasProfile: false, setIsComplete: false)
@@ -123,7 +126,7 @@ public final class AppModel {
     }
 
     public var presentation: StatusPresentation {
-        StatusPresenter.present(status, now: now, timeZone: timeZone)
+        StatusPresenter.present(status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore)
     }
 
     public var actionContext: ActionContext {
@@ -138,7 +141,8 @@ public final class AppModel {
             updateVersion: installedUpdate?.version,
             // Занятость — из состояний самих слоёв, а не из общего состояния: там отказы выше работы и прячут чужую занятость.
             displayBusy: displayState.status.isBusy,
-            windowsBusy: windowState.status.isBusy
+            windowsBusy: windowState.status.isBusy,
+            savedLayoutWaitsForScreens: canvas.monitors.contains { $0.isGhost }
         )
     }
 
@@ -163,7 +167,7 @@ public final class AppModel {
 
     /// Чек-лист прав для панели «Права».
     public var checklist: [PermissionRow] {
-        PermissionChecklist.rows(for: permission, isChecking: isProbingPermission)
+        PermissionChecklist.rows(for: permission, isChecking: isProbingPermission, appName: appName)
     }
 
     /// Нужно ли внимание на панели «Права» (точка у значка панели).

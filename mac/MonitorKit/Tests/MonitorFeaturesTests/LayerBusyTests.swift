@@ -136,4 +136,33 @@ struct LayerBusyTests {
         #expect(ActionHints.windows(status: .restoring(done: 1, total: 9), context: windowsBusy) == "Идёт возврат окон — подождите")
         #expect(ActionHints.windows(status: .settling, context: ActionContext(displayBusy: true)) == "Подождите: экраны ещё меняются")
     }
+
+    @Test("Неполный набор при сохранённой раскладке на большее число экранов: «ждёт недостающие экраны», а не «ничего не сохранено»")
+    func incompleteSetHintKnowsAboutWaitingProfile() {
+        let status = RestoreStatus.incompleteSet(have: 3, want: 4)
+        let waiting = ActionContext(hasLayoutProfile: false, setIsComplete: false, savedLayoutWaitsForScreens: true)
+        #expect(ActionHints.displays(status: status, context: waiting) == "Набор неполный; сохранённая раскладка ждёт недостающие экраны")
+        let nothing = ActionContext(hasLayoutProfile: false, setIsComplete: false)
+        #expect(ActionHints.displays(status: status, context: nothing) == "Для этого набора экранов ничего не сохранено", "и правда ничего нет")
+        let complete = ActionContext(hasLayoutProfile: false, setIsComplete: true, savedLayoutWaitsForScreens: true)
+        #expect(ActionHints.displays(status: .noProfile, context: complete) == "Для этого набора экранов ничего не сохранено", "набор полный: ждать нечего")
+        let have = ActionContext(hasLayoutProfile: true, setIsComplete: false)
+        #expect(ActionHints.displays(status: status, context: have) == "Набор неполный — применять раскладку рано")
+    }
+
+    @Test("Модель знает, что сохранённая раскладка ждёт экраны, по призракам на холсте")
+    func modelDetectsWaitingProfileFromCanvas() {
+        let waiting = AppModel.showcase {
+            $0.display = DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: false, setIsComplete: false)
+            $0.canvas = MonitorFixtures.missingRight
+        }
+        #expect(waiting.actionContext.savedLayoutWaitsForScreens)
+        #expect(waiting.layoutHint == "Набор неполный; сохранённая раскладка ждёт недостающие экраны")
+        let nothing = AppModel.showcase {
+            $0.display = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
+            $0.canvas = MonitorFixtures.completeSet
+        }
+        #expect(!nothing.actionContext.savedLayoutWaitsForScreens)
+        #expect(nothing.layoutHint == "Для этого набора экранов ничего не сохранено")
+    }
 }

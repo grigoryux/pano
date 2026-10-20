@@ -80,7 +80,7 @@ struct AppModelTests {
         )
         model.start()
         #expect(await eventually { model.status == .failed(.displayLayer(reason: "слой не подключён")) })
-        #expect(model.presentation.title == "Слой экранов не работает")
+        #expect(model.presentation.title == "Программа не следит за экранами")
         #expect(model.presentation.subtitle == "Слой не подключён")
         #expect(await eventually { model.permission == .unknown }, "проверять нечем — право «не проверено»")
         let enabled = Set(model.menuSpec.commands.filter(\.enabled).map(\.command))

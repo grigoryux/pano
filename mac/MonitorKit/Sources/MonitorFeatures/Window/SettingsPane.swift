@@ -36,7 +36,7 @@ struct SettingsPane: View {
                     )
                 }
                 if !model.availability.autoRestore {
-                    HintLine(text: "Сейчас переключить нельзя: слой экранов не работает или файл раскладок повреждён.", symbol: "info.circle")
+                    HintLine(text: ActionHints.autoRestoreUnavailable, symbol: "info.circle")
                 }
             }
             section("Затемнение экранов") {
@@ -72,7 +72,9 @@ struct SettingsPane: View {
                 } else if let last = model.lastWriteCheck {
                     writeCheckResult(last)
                 }
-                if let hint = writeCheckHint {
+                if let hint = ActionHints.writeCheck(
+                    availability: model.availability, context: model.actionContext, isChecking: model.activity == .checkingWrite
+                ) {
                     HintLine(text: hint)
                 }
                 HintLine(text: "Экраны на несколько секунд сдвинутся и вернутся сами, картинка может моргнуть. Запись только на сеанс: постоянная раскладка macOS не меняется. Запускайте проверку, когда окна не нужны: пока она идёт, всё на экранах движется.")
@@ -211,15 +213,6 @@ struct SettingsPane: View {
             text: "Последняя проверка (\(when)): \(message)",
             symbol: ok ? "checkmark.circle.fill" : "xmark.octagon.fill",
             tone: ok ? Palette.green : Palette.red)
-    }
-
-    /// Почему проверку сейчас не начать (нет — можно).
-    private var writeCheckHint: String? {
-        guard !model.availability.writeCheck, model.activity != .checkingWrite else { return nil }
-        if model.actionContext.displayBusy { return "Подождите: экраны ещё меняются." }
-        if !model.actionContext.hasLayoutProfile { return "Сначала сохраните раскладку на панели «Сейчас»: из неё берутся места экранов." }
-        if !model.actionContext.setIsComplete { return "Набор неполный — подождите, пока подключатся все экраны." }
-        return "Сейчас проверку не начать: слой экранов не работает."
     }
 
     private func tuningRow(_ field: RestoreTuning.Field) -> some View {
