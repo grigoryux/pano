@@ -137,18 +137,39 @@ enum ActionMessages {
     }
 
     /// Итог «Применить окна»: настоящий или сухой прогон.
+    ///
+    /// «Окна уже на местах» говорится только когда причин нет: сдвигать нечего, а часть окон не нашлась — это не «на местах»
+    /// (приложение закрыто, окно на другом столе), и владелец должен узнать, что до этих окон программа не дотянулась.
     static func applyWindows(_ report: WindowRestoreReport) -> (text: String, tone: StatusTone) {
         if let refusal = report.refusal { return (StatusPresenter.capitalized(refusal), .attention) }
+        let missed = report.reasons.filter { $0.count > 0 }
         if report.dryRun {
-            return report.planned == 0
-                ? ("Окна уже на местах — сдвигать нечего", .neutral)
-                : ("Сдвинула бы \(RussianText.windows(report.planned))", .progress)
+            if report.planned > 0 { return ("Сдвинула бы \(RussianText.windows(report.planned))", .progress) }
+            return missed.isEmpty ? ("Окна уже на местах — сдвигать нечего", .neutral) : (nothingToMove(missed), .attention)
         }
-        if report.planned == 0 { return ("Окна уже на местах", .neutral) }
+        if report.planned == 0 {
+            return missed.isEmpty ? ("Окна уже на местах", .neutral) : (nothingToMove(missed), .attention)
+        }
         if report.moved >= report.planned && report.reasons.isEmpty {
             return ("Окна возвращены · \(RussianText.windows(report.moved))", .good)
         }
         return ("Вернула \(RussianText.windows(report.moved)) из \(report.planned)", .attention)
+    }
+
+    /// «Сдвигать нечего, но 3 окна не нашла» — начало фразы, когда двигать нечего, а часть окон не нашлась.
+    static func nothingToMoveHeadline(_ reasons: [PartialReason]) -> String {
+        let total = reasons.filter { $0.count > 0 }.reduce(0) { $0 + $1.count }
+        return "Сдвигать нечего, но \(RussianText.windows(total)) не нашла"
+    }
+
+    /// То же одной строкой с причинами: «…не нашла: приложение не запущено (2), другой стол (1)». Причина одна — без числа,
+    /// оно уже стоит в начале фразы.
+    static func nothingToMove(_ reasons: [PartialReason]) -> String {
+        let reasons = reasons.filter { $0.count > 0 }
+        let list = reasons.count == 1
+            ? reasons[0].kind.phrase
+            : reasons.map { "\($0.kind.phrase) (\($0.count))" }.joined(separator: ", ")
+        return "\(nothingToMoveHeadline(reasons)): \(list)"
     }
 }
 
