@@ -176,6 +176,16 @@ enum RuntimeSmoke {
             print("        окна не проверены: у процесса нет права (для процесса из оболочки оно часто не наследуется)")
         }
 
+        // 6. Проверка записи: какие панели выбраны на настоящем наборе — видно по отказу применителя («запрещена»); пока панелей
+        // нужного вида нет, проверка отказывает ещё до записи. Экраны не двигаются в обоих случаях.
+        for kind in WriteCheck.allCases {
+            let result = await displayAdapter.checkWrite(kind)
+            let chosen = result.kind == .failed && result.message?.contains("запрещена") == true
+            let refused = result.kind == .refused
+            check("проверка записи «\(kind.title)»: панели выбраны или отказ до записи", chosen || refused,
+                  chosen ? "панели выбраны, запись отказана самопроверкой" : "\(result.message ?? "\(result.kind)")")
+        }
+
         await MainActor.run { events.stop() }
         await displayCoordinator.stop()
         displayAdapter.stop()
