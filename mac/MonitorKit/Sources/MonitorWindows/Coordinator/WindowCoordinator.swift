@@ -15,7 +15,9 @@ import MonitorCore
 //   • всё, что записано в окна, идёт в журнал отмены последнего восстановления (он живёт в пределах набора экранов);
 //   • «призраки» для холста (`ghosts()`): записи активного слоя профиля и их состояние (на месте / сдвинет / ждёт) по
 //     последнему плану или опросу, без нового живого опроса; владелец переносит призрака (`movePlacement`) и убирает
-//     профиль набора (`deleteProfile`) — координатор держит документ в памяти и сам перезаписывает файл целиком.
+//     профиль набора (`deleteProfile`) — координатор держит документ в памяти и сам перезаписывает файл целиком;
+//   • «приложения по экранам» (`screenApps()`): по последнему опросу, какие приложения держат окна на каждом экране набора — на виду
+//     и на других столах этого экрана; из памяти, без нового опроса; опрос, начатый при другой фазе экранов, в сводку не идёт.
 //
 // Порядок работы: один проход (восстановление или отмена) за раз; запрос, пришедший во время прохода, не теряется, а
 // откладывается и запускается сразу после него. Обращения к Accessibility (опрос, перемещение) не пересекаются.
@@ -120,6 +122,10 @@ public actor WindowCoordinator {
     /// Что о каждой записи активного слоя сказал последний план или опрос (для призраков на холсте). Ключ — номер записи;
     /// память не шире активного слоя и сбрасывается при смене набора экранов.
     private var ghostStates: [UUID: GhostState] = [:]
+    /// Какие приложения держат окна на каждом экране подтверждённого набора по последнему опросу (для карточек экранов и значков в
+    /// окне программы). Считается там же, где `lastScanCounts`; не шире набора экранов (по сводке на экран) и сбрасывается при смене
+    /// набора, как память призраков: границы прежнего набора новому не годятся.
+    private var screenAppsMemory: [ScreenAppsSummary] = []
     /// Ход идущего возврата окон.
     private var restoreProgress: RestoreProgress?
 
@@ -267,6 +273,7 @@ public actor WindowCoordinator {
             ledger.clear()
             forgetUndoJournal()
             ghostStates = [:]
+            screenAppsMemory = []
             gate.displaysUnstable()
             log("window.freeze", ["reason": "unstable"])
         case .degraded:
@@ -274,6 +281,7 @@ public actor WindowCoordinator {
             ledger.clear()
             forgetUndoJournal()
             ghostStates = [:]
+            screenAppsMemory = []
             gate.displaysDegraded()
             log("window.freeze", ["reason": "degraded"])
         case .verified(let verified):
@@ -282,6 +290,7 @@ public actor WindowCoordinator {
                 epochStateNumber = verified.number
                 ledger.clear()  // отложенные записи прежнего набора экранов новому не нужны
                 ghostStates = [:]  // и план прежнего набора новому не годится
+                screenAppsMemory = []  // и сводка по границам прежних экранов тоже
             }
             if undoEpoch != verified.number { forgetUndoJournal() }
             epoch = verified
@@ -371,7 +380,7 @@ public actor WindowCoordinator {
         scanRunning = true
         defer { scanRunning = false }
         let gen = generation
-        let scan = await exclusiveScan()
+        let scan = await exclusiveScan(epoch: epoch, generation: gen)
         guard gen == generation else {
             log("window.capture_discarded", ["why": "phase_changed"])
             return
@@ -421,7 +430,7 @@ public actor WindowCoordinator {
             let status = gate.status(at: time.now())
             if !status.isOpen { return SaveReport(outcome: .captureClosed(status.blocks)) }
         }
-        let scan = await exclusiveScan()
+        let scan = await exclusiveScan(epoch: epoch, generation: gen)
         guard gen == generation else { return SaveReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return SaveReport(outcome: .aborted) }
@@ -485,6 +494,14 @@ public actor WindowCoordinator {
                 isPinned: isPinned, state: ghostStates[record.id] ?? .waiting, bundleID: record.bundleID
             )
         }
+    }
+
+    /// Приложения по экранам для окна программы: кто держит окна на каждом экране подтверждённого набора — на виду и на других столах
+    /// этого экрана, по последнему опросу (снимок профиля, возврат, отмена, «Сохранить окна»). Живого опроса не делает, только читает
+    /// память, поэтому вызывать можно при каждой перерисовке. Набор экранов не подтверждён или опроса ещё не было — пусто.
+    /// ⛔ Идентификаторы пакетов — только для значков: в журнал, статус и файлы они не попадают.
+    public func screenApps() -> [ScreenAppsSummary] {
+        screenAppsMemory
     }
 
     /// Владелец перенёс призрака: запись активного слоя получает новый экран и положение в долях экрана (`frac` берётся как есть,
@@ -743,16 +760,21 @@ public actor WindowCoordinator {
         }
     }
 
-    private func exclusiveScan() async -> WindowScan {
+    private func exclusiveScan(epoch: DisplayEpoch, generation: Int) async -> WindowScan {
         await acquireAccess()
         defer { releaseAccess() }
         let scan = await source.scan()
-        noteScan(scan)
+        noteScan(scan, epoch: epoch, generation: generation)
         return scan
     }
 
-    private func noteScan(_ scan: WindowScan) {
+    /// Запоминает, что показал опрос: сколько окон видно и известно, и какие приложения на каком экране. `epoch` и `generation` —
+    /// набор экранов и поколение, при которых опрос начат. Если поколение с тех пор сменилось, окна в опросе стоят по прежним
+    /// границам (или посреди сгребания), и сводка по ним была бы неверной: она не запоминается.
+    private func noteScan(_ scan: WindowScan, epoch: DisplayEpoch, generation scanGeneration: Int) {
         lastScanCounts = (seen: scan.windows.count, known: scan.windowServerCount)
+        guard scanGeneration == generation else { return }
+        screenAppsMemory = ScreenAppsComposer.compose(scan: scan, slotBounds: epoch.slots.mapValues(\.bounds))
     }
 
     /// Перемещение с потолком по времени: зависший порт не должен держать проход (и условия снимка) вечно. Отмена
@@ -812,7 +834,7 @@ public actor WindowCoordinator {
         defer { releaseAccess() }
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let scan = await source.scan()
-        noteScan(scan)
+        noteScan(scan, epoch: epoch, generation: gen)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
@@ -1013,7 +1035,7 @@ public actor WindowCoordinator {
         verifyTimer?.task.cancel()
         verifyTimer = nil
         let scan = await source.scan()
-        noteScan(scan)
+        noteScan(scan, epoch: epoch, generation: gen)
         guard gen == generation else { return UndoReport(outcome: .aborted) }
 
         var report = UndoReport(outcome: .undone)

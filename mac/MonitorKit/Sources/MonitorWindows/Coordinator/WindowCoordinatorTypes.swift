@@ -3,7 +3,8 @@ import Foundation
 import MonitorCore
 
 // Значения, которыми координатор окон разговаривает с остальной программой: режим, настройки, статус, отчёты.
-// В статусе и отчётах только числа и перечисления — ни имён приложений, ни заголовков окон.
+// В статусе и отчётах только числа и перечисления — ни имён приложений, ни заголовков окон. Идентификатор пакета приложения есть
+// лишь у призрака окна и у сводки «приложения по экранам»: он нужен окну программы для значка и живёт в памяти.
 
 /// Что делает координатор, когда восстановление запускается само.
 public enum WindowMode: String, Sendable, Equatable, Codable {
@@ -178,6 +179,39 @@ public struct GhostRecord: Sendable, Equatable, Identifiable {
         self.state = state
         self.bundleID = bundleID
     }
+}
+
+/// Сколько окон приложения лежит на экране. Идентификатор пакета нужен только значку в окне программы: он живёт в памяти и ни в
+/// журнал, ни в статус, ни в файлы не попадает.
+public struct AppCount: Sendable, Equatable {
+    public var bundleID: String
+    public var windows: Int
+
+    public init(bundleID: String, windows: Int) {
+        self.bundleID = bundleID
+        self.windows = windows
+    }
+}
+
+/// Какие приложения держат окна на одном экране: на нынешнем столе и на других столах ЭТОГО ЖЕ экрана (у каждого экрана macOS
+/// свои рабочие столы). Номер стола без закрытых вызовов системы узнать нельзя, поэтому «другие столы» — одной кучей.
+/// Списки идут по убыванию числа окон, при равенстве — по идентификатору пакета.
+public struct ScreenAppsSummary: Sendable, Equatable {
+    public var slot: SlotID
+    /// На виду сейчас: окна, которые видит Accessibility, — обычные и не свёрнутые (по последнему опросу).
+    public var here: [AppCount]
+    /// На других столах этого экрана: окна, которые знает только оконный сервер и которые лежат на другом столе. Число окон
+    /// приблизительное: оконный сервер ролей не называет, и в нём могут быть вспомогательные окна приложения.
+    public var otherDesktops: [AppCount]
+
+    public init(slot: SlotID, here: [AppCount] = [], otherDesktops: [AppCount] = []) {
+        self.slot = slot
+        self.here = here
+        self.otherDesktops = otherDesktops
+    }
+
+    /// На экране нет ни окон на виду, ни окон на других столах.
+    public var isEmpty: Bool { here.isEmpty && otherDesktops.isEmpty }
 }
 
 public struct RestoreReport: Sendable, Equatable {
