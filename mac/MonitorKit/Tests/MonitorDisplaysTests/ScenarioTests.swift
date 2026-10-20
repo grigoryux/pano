@@ -125,18 +125,22 @@ final class Harness: @unchecked Sendable {
 
     convenience init(
         displays: [ObservedDisplay], profile: DisplayProfile? = Fixture.profile(), autoApply: Bool = true, mainID: UInt32? = 1,
-        config: StabilizerConfig = StabilizerConfig(), assignments: [SlotAssignment] = Fixture.slots
+        config: StabilizerConfig = StabilizerConfig(), assignments: [SlotAssignment] = Fixture.slots,
+        schemaVersion: Int = LayoutDocument.currentSchema
     ) throws {
-        try self.init(displays: displays, profiles: profile.map { [$0] } ?? [], autoApply: autoApply, mainID: mainID, config: config, assignments: assignments)
+        try self.init(
+            displays: displays, profiles: profile.map { [$0] } ?? [], autoApply: autoApply, mainID: mainID, config: config,
+            assignments: assignments, schemaVersion: schemaVersion)
     }
 
     init(
         displays: [ObservedDisplay], profiles: [DisplayProfile], autoApply: Bool = true, mainID: UInt32? = 1,
-        config: StabilizerConfig = StabilizerConfig(), assignments: [SlotAssignment] = Fixture.slots
+        config: StabilizerConfig = StabilizerConfig(), assignments: [SlotAssignment] = Fixture.slots,
+        schemaVersion: Int = LayoutDocument.currentSchema
     ) throws {
         world = FakeWorld(clock: clock, displays: displays, mainID: mainID)
         let url = dir.file("layouts.json")
-        let document = LayoutDocument(assignments: assignments, profiles: profiles, autoApply: autoApply)
+        let document = LayoutDocument(schemaVersion: schemaVersion, assignments: assignments, profiles: profiles, autoApply: autoApply)
         try JSONStore<LayoutDocument>(url: url).save(document)
         let store = LayoutStore(url: url, sink: log, now: { Date(timeIntervalSince1970: 1_760_000_000) })
         coordinator = DisplayCoordinator(

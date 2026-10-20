@@ -25,6 +25,8 @@ public struct WriteCheckReport: Sendable, Equatable {
         case notApplied(String)
         /// Положения изменились, но система вернула своё до проверки.
         case overriddenBySystem
+        /// Сдвиг принят и держался, но до конца выдержки система вернула своё (или за это время панель пересоздалась).
+        case lostDuringHold
         /// Система отказала на записи.
         case failed(ApplyFailure)
         /// Вернуть экраны назад не удалось: перетащите их вручную в «Системных настройках → Мониторы» или выйдите из системы
@@ -129,33 +131,40 @@ extension DisplayCoordinator {
     /// Проверка записи (см. выше). Пока она идёт, колбэки системы игнорируются, чтобы наши же сдвиги не запустили сбор и
     /// применение; после — набор перечитывается. Всегда пытается вернуть экраны назад, даже если сдвиг не удержался.
     public func runWriteCheck(_ kind: WriteCheckKind, hold: Duration = .seconds(20)) async -> WriteCheckReport {
-        guard !checking else {
+        guard !checking, !checkPlanning else {
             return WriteCheckReport(kind: kind, outcome: .failed(.precondition("проверка уже идёт")), runtimeIDsChanged: false, elapsedMs: 0)
         }
-        beginCheckPause()
         let started = clock.now
         func elapsedMs() -> Int {
             let d = started.duration(to: clock.now)
             return Int(d.components.seconds * 1_000 + d.components.attoseconds / 1_000_000_000_000_000)
         }
 
+        // План строится ДО замораживания: отказ на этом шаге ничего не меняет в работе остальных слоёв. Слой окон при «неустойчиво»
+        // стирает журнал «Отменить» и отложенные записи, и делать это из-за проверки, которая даже не началась, незачем.
+        checkPlanning = true
         let before = await probe.snapshot()
         let document = await store.current()
+        let planned = WriteCheckPlanner.plan(kind: kind, snapshot: before, assignments: document.assignments, overrides: document.overrides)
+        checkPlanning = false
         let forward: ApplyPlan
-        switch WriteCheckPlanner.plan(kind: kind, snapshot: before, assignments: document.assignments, overrides: document.overrides) {
+        switch planned {
         case .failure(let failure):
-            return finishWriteCheck(WriteCheckReport(kind: kind, outcome: .failed(failure), runtimeIDsChanged: false, elapsedMs: elapsedMs()))
+            let report = WriteCheckReport(kind: kind, outcome: .failed(failure), runtimeIDsChanged: false, elapsedMs: elapsedMs())
+            recordWriteCheckDone(report)
+            return report
         case .success(let plans):
             forward = plans.forward
         }
-        sink.record(LogEvent("write_check.start", ["kind": .string(String(describing: kind)), "hold_s": .int(Int(hold.components.seconds))], at: wallTime()))
+        beginCheckPause()
+        sink.record(LogEvent("write_check.start", WriteCheckLog.startFields(kind: kind, hold: hold), at: wallTime()))
 
         if case .failure(let failure) = await applier.commit(forward) {
             return finishWriteCheck(WriteCheckReport(kind: kind, outcome: .failed(failure), runtimeIDsChanged: false, elapsedMs: elapsedMs()))
         }
         try? await clock.sleep(for: config.verifyDelay)
         let during = await probe.snapshot()
-        let idsChanged = Set(during.active.map(\.runtimeID)) != Set(before.active.map(\.runtimeID))
+        var idsChanged = Set(during.active.map(\.runtimeID)) != Set(before.active.map(\.runtimeID))
         var outcome: WriteCheckReport.Outcome
         if WriteCheckPlanner.matches(during, target: forward) {
             outcome = .works
@@ -168,6 +177,15 @@ extension DisplayCoordinator {
 
         // Возврат: по свежему снимку и по ключам экранов, а не по номерам (пересозданная панель получает новый номер).
         let current = await probe.snapshot()
+        if case .works = outcome {
+            // Выдержка кончилась: «работает» только если положения всё ещё те, которых добивались. Система могла вернуть своё
+            // посреди выдержки, а DisplayLink — пересоздать панель; снимок через 1,5 с этого уже не видит.
+            let idsNow = Set(current.active.map(\.runtimeID)) != Set(before.active.map(\.runtimeID))
+            idsChanged = idsChanged || idsNow
+            if !WriteCheckPlanner.matches(current, target: forward) {
+                outcome = idsNow ? .notApplied("панель пересоздана во время выдержки: номера экранов сменились") : .lostDuringHold
+            }
+        }
         let restore = WriteCheckPlanner.restorePlan(from: current, to: before)
         if restore.changesAnything {
             if case .failure(let failure) = await applier.commit(restore) {
@@ -183,12 +201,50 @@ extension DisplayCoordinator {
         return finishWriteCheck(WriteCheckReport(kind: kind, outcome: outcome, runtimeIDsChanged: idsChanged, elapsedMs: elapsedMs()))
     }
 
+    private func recordWriteCheckDone(_ report: WriteCheckReport) {
+        sink.record(LogEvent("write_check.done", WriteCheckLog.doneFields(report), at: wallTime()))
+    }
+
     private func finishWriteCheck(_ report: WriteCheckReport) -> WriteCheckReport {
-        sink.record(LogEvent("write_check.done", [
-            "outcome": .string(String(describing: report.outcome)), "ids_changed": .bool(report.runtimeIDsChanged),
-            "elapsed_ms": .int(report.elapsedMs),
-        ], at: wallTime()))
+        recordWriteCheckDone(report)
         endCheckPause()  // набор мог измениться, пока колбэки игнорировались: оценить заново
         return report
+    }
+}
+
+/// Поля записей журнала о проверке записи: короткие метки, а не описания значений Swift (`swap(левая, средняя)`,
+/// `notApplied("…")`): по ним окно переводит журнал на русский, не разбирая чужие строки.
+enum WriteCheckLog {
+    static func startFields(kind: WriteCheckKind, hold: Duration) -> [String: LogValue] {
+        var fields: [String: LogValue] = ["hold_s": .int(Int(hold.components.seconds))]
+        switch kind {
+        case .swap(let first, let second):
+            fields["kind"] = .string("swap")
+            fields["slots"] = .string("\(first),\(second)")
+        case .nudge(let slot, let dy):
+            fields["kind"] = .string("nudge")
+            fields["slots"] = .string(slot.rawValue)
+            fields["dy"] = .int(dy)
+        }
+        return fields
+    }
+
+    static func doneFields(_ report: WriteCheckReport) -> [String: LogValue] {
+        var fields: [String: LogValue] = ["ids_changed": .bool(report.runtimeIDsChanged), "elapsed_ms": .int(report.elapsedMs)]
+        switch report.outcome {
+        case .works: fields["outcome"] = .string("works")
+        case .overriddenBySystem: fields["outcome"] = .string("overridden_by_system")
+        case .lostDuringHold: fields["outcome"] = .string("lost_during_hold")
+        case .notApplied(let why):
+            fields["outcome"] = .string("not_applied")
+            fields["reason"] = .string(why)
+        case .failed(let failure):
+            fields["outcome"] = .string("failed")
+            fields.merge(ApplyFailureLog.fields(failure)) { $1 }
+        case .revertFailed(let failure):
+            fields["outcome"] = .string("revert_failed")
+            fields.merge(ApplyFailureLog.fields(failure)) { $1 }
+        }
+        return fields
     }
 }

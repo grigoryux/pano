@@ -55,6 +55,8 @@ enum DisplayTexts {
             return .failed("система приняла запись, но экраны не сдвинулись: \(why)")
         case .overriddenBySystem:
             return .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
+        case .lostDuringHold:
+            return .failed("экраны сдвинулись и какое-то время держались, но до конца проверки macOS вернула своё положение — запись на этих панелях не держится")
         case .failed(let failure):
             return .failed(reason(failure))
         case .revertFailed(let failure):

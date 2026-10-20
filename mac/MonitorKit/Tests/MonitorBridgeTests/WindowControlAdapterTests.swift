@@ -137,4 +137,36 @@ struct WindowControlAdapterTests {
         let moved = await adapter.moveGhost("1", to: GhostPlacement(slot: "левая", fraction: .zero))
         #expect(moved.kind == .failed)
     }
+
+    @Test("Итог «вернула» принадлежит набору экранов: подтвердилась другая эпоха — прежний итог не показывается, новый возврат — показывается")
+    func restoreOutcomeBelongsToEpoch() async throws {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        adapter.start()
+        let result = summary(at: t0, moved: 3)
+        backend.emit(MonitorWindows.WindowStatus(epoch: 4, profileRecords: 9, lastRestore: result, canUndo: true))
+        let restored = await waitForState(adapter) { $0.canUndo }
+        #expect(restored?.status == .restored(placed: 3, total: 3, reasons: [], at: t0))
+
+        // Экраны меняются («неустойчиво», эпохи нет): итог пока остаётся.
+        backend.emit(MonitorWindows.WindowStatus(epoch: nil, profileRecords: 9, lastRestore: result, canUndo: true))
+        let unstable = await waitForState(adapter) { _ in true }
+        #expect(unstable?.status == .restored(placed: 3, total: 3, reasons: [], at: t0))
+
+        // Подтвердился другой набор (эпоха 5), окна в нём ещё не возвращали: итог про прежний набор не показываем.
+        backend.emit(MonitorWindows.WindowStatus(epoch: 5, profileRecords: 0, lastRestore: result, canUndo: false))
+        let other = await waitForState(adapter) { $0.status == .idle }
+        #expect(other?.status == .idle, "\(other as Any)")
+
+        // И даже если слой позже снова отдаст тот же старый итог, он не вернётся.
+        backend.emit(MonitorWindows.WindowStatus(epoch: 5, profileRecords: 0, lastRestore: result, canUndo: false))
+        let again = await waitForState(adapter) { _ in true }
+        #expect(again?.status == .idle)
+
+        // Новый возврат уже в эпохе 5 — показывается.
+        backend.emit(MonitorWindows.WindowStatus(epoch: 5, profileRecords: 2, lastRestore: summary(at: t0.addingTimeInterval(30), moved: 2), canUndo: true))
+        let fresh = await waitForState(adapter) { $0.canUndo }
+        #expect(fresh?.status == .restored(placed: 2, total: 2, reasons: [], at: t0.addingTimeInterval(30)))
+        adapter.stop()
+    }
 }

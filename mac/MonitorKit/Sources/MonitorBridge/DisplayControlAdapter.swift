@@ -23,6 +23,8 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         var pump: Task<Void, Never>?
         /// Владелец уже сохранил раскладку после повреждения файла: «файл повреждён» больше не показываем.
         var corruptAcknowledged = false
+        /// Хвост очереди публикаций: каждая следующая ждёт предыдущую.
+        var publishTail: Task<Void, Never>?
     }
 
     private let coordinator: DisplayCoordinator<C>
@@ -93,17 +95,34 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     }
 
     private func consume(_ status: DisplayLayerStatus) async {
-        let state = await coordinator.currentState
-        await publish(status: status, state: state)
+        await publish(status: status)
     }
 
     /// Перечитать состояние у слоя и отдать окну (после сохранения и удаления: сообщения слоя может не быть).
     private func refresh() async {
-        let state = await coordinator.currentState
-        await publish(status: state.status, state: state)
+        await publish(status: nil)
     }
 
-    private func publish(status: DisplayLayerStatus, state: StabilizerState) async {
+    /// Публикации идут строго по очереди, а состояние слоя читается уже внутри очереди: иначе две одновременные (сообщение слоя и
+    /// «перечитать» после действия) могли бы выпустить значения в обратном порядке, и окно держало бы устаревшее состояние до
+    /// следующего события. Последняя в очереди читает состояние позже всех, поэтому и остаётся в окне последней.
+    /// - Parameter status: что сказал слой; `nil` — взять его нынешнее состояние.
+    private func publish(status: DisplayLayerStatus?) async {
+        let task: Task<Void, Never> = book.withLock { book in
+            let previous = book.publishTail
+            let task = Task { [self] in
+                await previous?.value
+                await emitCurrent(status: status)
+            }
+            book.publishTail = task
+            return task
+        }
+        await task.value
+    }
+
+    private func emitCurrent(status given: DisplayLayerStatus?) async {
+        let state = await coordinator.currentState
+        let status = given ?? state.status
         let loadState = await store.loadState
         let now = wall()
         let value = book.withLock { book -> DisplayLayerState in
@@ -152,6 +171,14 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     // MARK: Действия владельца
 
     public func saveCurrentLayout() async -> ActionResult {
+        // Посреди сборки набора, записи или проверки сохранить нельзя: в раскладку попал бы наполовину собранный набор. Окно такие
+        // моменты не пропускает, но состояние «файл повреждён» подменяет статус слоя, и окно перестаёт видеть, что слой занят.
+        switch await coordinator.currentState.phase {
+        case .collecting, .planningModes, .applying, .verifying:
+            return .refused("экраны ещё меняются — подождите несколько секунд и повторите")
+        case .idle, .watching, .degraded, .suspended:
+            break
+        }
         let snapshot = await probe.snapshot()
         // Имя из паспорта — часть ключа экрана. Пока система его не прислала, ключ был бы пустым, и раскладка потом не нашла бы своих экранов.
         if snapshot.active.contains(where: { !$0.evidence.isBuiltin && $0.evidence.name.isEmpty }) {

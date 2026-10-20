@@ -54,9 +54,44 @@ struct DisplayControlAdapterTests {
     func saveRefusedWithoutName() async throws {
         let h = BridgeHarness(displays: Screens.good() + [Screens.unnamed()])
         await h.start()
+        await h.drive(12)  // набор разобран («раскладки нет»): причина отказа — именно пустое имя
         let result = await h.adapter.saveCurrentLayout()
         #expect(result.kind == .refused, "\(result)")
         #expect(await h.store.current().profiles.isEmpty)
+    }
+
+    @Test("Пока набор собирается, сохранить нельзя: в раскладку попал бы наполовину собранный набор")
+    func saveRefusedWhileAssembling() async throws {
+        let h = BridgeHarness()
+        await h.start()  // слой только что начал собирать набор
+        let early = await h.adapter.saveCurrentLayout()
+        #expect(early.kind == .refused, "\(early)")
+        #expect(await h.store.current().profiles.isEmpty)
+        await h.drive(12)
+        let later = await h.call { await h.adapter.saveCurrentLayout() }
+        #expect(later.kind == .done, "\(later)")
+    }
+
+    @Test("Время «расстановка возвращена» не ползёт вперёд, когда окно просит перечитать то же состояние (после «Сохранить», «Удалить»)")
+    func appliedTimeDoesNotCreep() async throws {
+        let h = try await savedHarness()
+        h.world.set(Screens.swapped())
+        await h.reconfigure()
+        await h.drive(10)
+        let result = await h.call { await h.adapter.applyNow() }
+        #expect(result.kind == .done, "\(result)")
+        guard case .applied(let at?)? = h.last?.status else {
+            Issue.record("после применения ждали «применено»: \(h.last as Any)")
+            return
+        }
+        h.advanceWall(by: 600)
+        let saved = await h.call { await h.adapter.saveCurrentLayout() }  // перечитывает состояние слоя
+        #expect(saved.kind == .done, "\(saved)")
+        guard case .applied(let later?)? = h.last?.status else {
+            Issue.record("после «Сохранить» состояние должно остаться «применено»: \(h.last as Any)")
+            return
+        }
+        #expect(later == at, "время подтверждения то же: было \(at), стало \(later)")
     }
 
     @Test("«Применить сейчас» после того, как macOS сбила расстановку: экраны возвращены, итог «2 экрана», окно видит «применено»")

@@ -32,6 +32,8 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     private var stopped = false
     /// Идёт проверка записи: колбэки от неё самой не должны запускать сбор и применение.
     var checking = false
+    /// Проверка записи строит план (до заморозки): вторую в это время не начинаем.
+    var checkPlanning = false
     /// Кто ждёт итога «Применить сейчас» (`applyNowAndWait`) и таймеры их сроков.
     private var applyWaiters: [UUID: CheckedContinuation<DisplayLayerStatus, Never>] = [:]
     private var applyWaiterTimers: [UUID: Task<Void, Never>] = [:]
@@ -73,7 +75,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
         // Файл мог быть прочитан раньше (настройка, пришедшая от окна до запуска): второе чтение потеряло бы след
         // повреждённого файла, который первое уже отложило в сторону.
         state.document = await store.current()
-        state.autoApply = state.document.autoApply
+        state.autoApply = state.document.autoApply && !state.document.isReadOnly
         handle(.started)
     }
 
@@ -84,6 +86,9 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     /// Проверка записи начинается: стабилизатор замирает (таймеры сняты, события игнорируются), чтобы он не вмешивался в наши сдвиги.
     func beginCheckPause() {
         checking = true
+        // Просьба «применить сейчас» (если она ещё жива) в проверку не переносится: ожидающий получает отказ, флаг снят.
+        state.forceApply = false
+        resolveApplyWaiters(with: .failed(.precondition("идёт проверка записи")))
         for task in timers.values { task.cancel() }
         timers.removeAll()
         // Слой окон замирает сразу: экраны вот-вот сдвинутся, окна поедут вместе с ними, и снимок в эти секунды записал бы окна
@@ -105,6 +110,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
         // Пока идёт проверка записи (или координатор остановлен), события не обрабатываются: документ запоминаем, оценка — потом.
         guard !stopped, !checking else {
             state.document = document
+            state.autoApply = document.autoApply && !document.isReadOnly
             return
         }
         // Прежний документ остаётся в состоянии до обработки события: по нему стабилизатор видит, изменился ли подбор профиля.
@@ -113,6 +119,14 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
 
     public func setAutoApply(_ enabled: Bool) async throws {
         try await store.setAutoApply(enabled)
+        guard !stopped else { return }
+        if checking {
+            // Идёт проверка записи: события не обрабатываются, но выбор владельца терять нельзя — иначе окно показывало бы «включено»,
+            // а слой остался бы прежним до следующего сохранения раскладки. Запоминаем; набор оценят заново, когда проверка кончится.
+            state.autoApply = enabled
+            state.document.autoApply = enabled
+            return
+        }
         handle(.autoApplyChanged(enabled))
     }
 
@@ -128,10 +142,18 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
             let clock = self.clock
             applyWaiterTimers[id] = Task { [weak self] in
                 do { try await clock.sleep(for: timeout) } catch { return }
-                await self?.resolveApplyWaiter(id, with: .failed(.mismatch("не дождалась ответа")))
+                await self?.expireApplyWaiter(id)
             }
             handle(.applyNowRequested)
         }
+    }
+
+    /// Срок ожидания вышел: ожидающий получает «не дождалась», а просьба снимается вместе с ним (если больше никто не ждёт). Цикл
+    /// дальше идёт как обычно: при выключенном автоприменении он ничего не запишет, а владелец, увидев «не дождалась», нажмёт снова.
+    private func expireApplyWaiter(_ id: UUID) {
+        guard applyWaiters[id] != nil else { return }
+        resolveApplyWaiter(id, with: .failed(.mismatch("не дождалась ответа")))
+        if applyWaiters.isEmpty { handle(.applyNowWithdrawn) }
     }
 
     private func resolveApplyWaiter(_ id: UUID, with status: DisplayLayerStatus) {

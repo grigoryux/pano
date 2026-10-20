@@ -121,3 +121,29 @@ public enum Arrangement {
         return sideBySide || stacked
     }
 }
+
+// MARK: - Для журнала
+
+/// Отказ применения в виде коротких меток для журнала: вид (`cg`, `mismatch`, …) и при нужде шаг, код, место, причина. Описание
+/// значения Swift (`cg(step: "origin:левая", code: 1001)`) в журнале не годится: окно переводит журнал на русский по меткам.
+/// В полях — только места экранов, числа и русские пояснения слоя; имён приложений и заголовков окон здесь нет.
+enum ApplyFailureLog {
+    static func fields(_ failure: ApplyFailure) -> [String: LogValue] {
+        switch failure {
+        case .precondition(let message):
+            ["failure": .string("precondition"), "reason": .string(message)]
+        case .planInvalid(let message):
+            ["failure": .string("plan_invalid"), "reason": .string(message)]
+        case .modeUnavailable(let slot, let wanted):
+            ["failure": .string("mode_unavailable"), "slots": .string(slot.rawValue), "mode": .string("\(wanted.width)×\(wanted.height)")]
+        case .cg(let step, let code):
+            ["failure": .string("cg"), "step": .string(step), "code": .int(Int(code))]
+        case .mismatch(let message):
+            ["failure": .string("mismatch"), "reason": .string(message)]
+        case .overriddenByMacOS:
+            ["failure": .string("overridden_by_macos")]
+        case .rateLimited:
+            ["failure": .string("rate_limited")]
+        }
+    }
+}

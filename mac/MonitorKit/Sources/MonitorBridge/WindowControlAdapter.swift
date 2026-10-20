@@ -32,6 +32,8 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         var pump: Task<Void, Never>?
         /// Последний проход, в котором что-то произошло (см. `WindowMapping.isEventful`).
         var lastReal: RestoreSummary?
+        /// В какой эпохе набора экранов этот проход случился (`nil` — эпоха ещё не была подтверждена).
+        var lastRealEpoch: Int?
         var current = WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false)
     }
 
@@ -96,8 +98,14 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         let state = book.withLock { book -> WindowLayerState in
             if let last = status.lastRestore, WindowMapping.isEventful(last), last.at != book.lastReal?.at {
                 book.lastReal = last
+                book.lastRealEpoch = status.epoch
             }
-            let state = WindowMapping.layerState(status, lastReal: book.lastReal)
+            // Итог принадлежит набору экранов, в котором окна возвращали. Подтвердилась другая эпоха (подключили другой набор, экраны
+            // переподключились), а нового возврата ещё нет — прежний итог не показываем: «вернула 7 из 9» про набор, которого уже
+            // нет, перекрывал бы призыв «сохранить» и вводил бы в заблуждение. Пока экраны меняются (эпохи нет), итог остаётся.
+            var shown = book.lastReal
+            if let epoch = status.epoch, let boundTo = book.lastRealEpoch, epoch != boundTo { shown = nil }
+            let state = WindowMapping.layerState(status, lastReal: shown)
             book.current = state
             return state
         }

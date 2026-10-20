@@ -36,6 +36,8 @@ enum DisplayMapping {
             // Запись одной транзакцией: «сколько из скольких» не бывает, показываем число экранов, которые сдвигаются.
             return .applying(done: 0, total: max(1, lastApplyChanged))
         case .applied:
+            // Момент подтверждения не ползёт вперёд, когда окно просит перечитать то же состояние (после «Сохранить», «Удалить»).
+            if case .applied(let at)? = previous { return .applied(at: at) }
             return .applied(at: now)
         case .noProfile:
             return .noProfile

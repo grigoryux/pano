@@ -88,6 +88,9 @@ public enum StabilizerEvent: Sendable {
     case started
     /// «Применить сейчас» по просьбе владельца (даже при выключенном автоприменении).
     case applyNowRequested
+    /// Владелец не дождался итога (вышел срок, остановка, проверка записи): просьба снимается, цикл дальше идёт как обычно, то есть
+    /// при выключенном автоприменении ничего не записывает. Окно уже сказало «не дождалась» — запись «потом сама» противоречила бы ему.
+    case applyNowWithdrawn
 }
 
 public enum StabilizerEffect: Sendable, Equatable {
@@ -181,7 +184,8 @@ public enum Stabilizer {
         case .documentChanged(let document):
             let before = context.state.document
             context.state.document = document
-            context.state.autoApply = document.autoApply
+            // Файл более новой версии не пишется, а значит выключить в нём автоприменение нельзя: по чужой схеме не применяем вовсе.
+            context.state.autoApply = document.autoApply && !document.isReadOnly
             switch context.state.phase {
             case .degraded, .watching, .idle:
                 // Раскладку для набора сохранили, обновили или удалили: если подбор профиля изменился, оцениваем нынешний набор
@@ -202,6 +206,8 @@ public enum Stabilizer {
                 context.state.phase = .idle
                 context.beginCollecting()
             }
+        case .applyNowWithdrawn:
+            context.state.forceApply = false
         }
         state = context.state
         return context.effects
@@ -265,6 +271,9 @@ public enum Stabilizer {
             switch hint {
             case .power(.sleep), .power(.screensSleep):
                 state.phase = .suspended
+                // Просьба «применить сейчас» относилась к набору ДО сна: ожидающий уже получил «экраны уснули, повторите». Забытый флаг
+                // после пробуждения записал бы раскладку без нового нажатия — в обход режима тени.
+                state.forceApply = false
                 effects += [.cancel(.poll), .cancel(.verify), .cancel(.watchEnd)]
                 setStatus(.suspended)
             case .power(.wake), .power(.screensWake):
@@ -322,6 +331,17 @@ public enum Stabilizer {
 
         // MARK: Сбор набора
 
+        /// Сколько экранов нужного профиля уже на месте и сколько нужно. Чужие экраны (телевизор, лишний выход док-станции) в счёт
+        /// не идут: иначе при недостающей правой панели и лишнем телевизоре вышло бы «4 из 4».
+        func presence(_ candidates: (complete: DisplayProfile?, partial: PartialMatch?), active: Int) -> (have: Int, want: Int) {
+            if let partial = candidates.partial {
+                let want = partial.profile.layouts.count
+                return (max(0, want - partial.missing.count), want)
+            }
+            if let complete = candidates.complete { return (complete.layouts.count, complete.layouts.count) }
+            return (active, active)
+        }
+
         mutating func collectingStep(_ snapshot: DisplaySnapshot) {
             let signature = snapshot.signature
             if signature != state.lastSignature {
@@ -329,7 +349,7 @@ public enum Stabilizer {
                 state.lastChangeAt = now
             }
             let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: state.document)
-            let have = snapshot.active.count
+            let (have, want) = presence(candidates, active: snapshot.active.count)
             let waited = now - state.collectingSince
 
             func keepWaiting(_ status: DisplayLayerStatus) {
@@ -339,23 +359,21 @@ public enum Stabilizer {
 
             let stableFor = now - state.lastChangeAt
             guard stableFor >= quietNeeded else {
-                let want = candidates.partial?.profile.layouts.count ?? candidates.complete?.layouts.count ?? have
-                keepWaiting(.assembling(have: have, want: max(want, have), since: state.collectingSinceWall))
+                keepWaiting(.assembling(have: have, want: want, since: state.collectingSinceWall))
                 return
             }
 
             if let complete = candidates.complete {
-                if let partial = candidates.partial, waited < config.partialTimeout {
-                    keepWaiting(.assembling(have: have, want: partial.profile.layouts.count, since: state.collectingSinceWall))
+                if candidates.partial != nil, waited < config.partialTimeout {
+                    keepWaiting(.assembling(have: have, want: want, since: state.collectingSinceWall))
                     return
                 }
                 evaluate(complete, snapshot: snapshot)
-            } else if let partial = candidates.partial {
+            } else if candidates.partial != nil {
                 if waited >= config.partialTimeout {
-                    degrade("partial", status: .partial(have: have, want: partial.profile.layouts.count),
-                            fields: ["have": .int(have), "want": .int(partial.profile.layouts.count)])
+                    degrade("partial", status: .partial(have: have, want: want), fields: ["have": .int(have), "want": .int(want)])
                 } else {
-                    keepWaiting(.assembling(have: have, want: partial.profile.layouts.count, since: state.collectingSinceWall))
+                    keepWaiting(.assembling(have: have, want: want, since: state.collectingSinceWall))
                 }
             } else {
                 if waited >= config.unknownSetTimeout {
@@ -370,12 +388,11 @@ public enum Stabilizer {
         /// сверяем и при нужде применяем; нет такого — «нет раскладки» или «набор неполный».
         mutating func reevaluate(_ snapshot: DisplaySnapshot) {
             let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: state.document)
-            let have = snapshot.active.count
+            let (have, want) = presence(candidates, active: snapshot.active.count)
             if let complete = candidates.complete {
                 evaluate(complete, snapshot: snapshot)
-            } else if let partial = candidates.partial {
-                degrade("partial", status: .partial(have: have, want: partial.profile.layouts.count),
-                        fields: ["have": .int(have), "want": .int(partial.profile.layouts.count)])
+            } else if candidates.partial != nil {
+                degrade("partial", status: .partial(have: have, want: want), fields: ["have": .int(have), "want": .int(want)])
             } else {
                 degrade("unknown_set", status: .noProfile, fields: ["active": .int(have)])
             }
@@ -384,6 +401,12 @@ public enum Stabilizer {
         mutating func degrade(_ reason: String, status: DisplayLayerStatus, fields: [String: LogValue] = [:]) {
             state.phase = .degraded
             state.forceApply = false
+            // Цикл кончился: следующий (по новому колбэку, сохранённой раскладке, включённому переключателю) начинает с первой попытки.
+            state.attempt = 0
+            // Сравнивать набор «с прошлого раза» теперь надо с тем, что видели при отказе, а не с тем, что было до нашей записи: иначе
+            // macOS, вернув раскладку чуть иначе (или пересоздав панель DisplayLink с новым номером), через 5 секунд начала бы новый
+            // цикл записи, и слой воевал бы с системой вместо «один повтор, дальше не воюем».
+            if let snapshot = state.snapshot { state.lastSignature = snapshot.signature }
             // Набор не сменился с последнего чтения; следим за ним (сам, без колбэков) медленнее.
             effects += [.cancel(.verify), .cancel(.watchEnd), .schedule(.poll, after: config.degradedPollInterval), .publish(.degraded(reason: reason))]
             state.unstablePublished = true
@@ -446,11 +469,17 @@ public enum Stabilizer {
                 overrides: state.document.overrides, availableModes: modes
             ) {
             case .failure(let failure):
-                degrade("plan_failed", status: .failed(failure), fields: ["failure": .string(String(describing: failure))])
+                degrade("plan_failed", status: .failed(failure), fields: ApplyFailureLog.fields(failure))
             case .success(let plan):
                 guard plan.changesAnything else {
                     finishVerified(snapshot: snapshot, status: .alreadyCorrect, changed: 0, kind: "already_correct")
                     return
+                }
+                if !state.unstablePublished {
+                    // Применение не из сбора набора (включили автовосстановление в тени, сохранили раскладку): слою окон тоже надо
+                    // сказать, что экраны сейчас сдвинутся. Иначе он держит снимки открытыми, и окна едут за экранами без заморозки.
+                    effects.append(.publish(.unstable(since: wall)))
+                    state.unstablePublished = true
                 }
                 state.phase = .applying
                 state.attempt += 1
@@ -478,7 +507,9 @@ public enum Stabilizer {
                 effects.append(log("apply.committed", ["attempt": .int(state.attempt)]))
                 effects.append(.schedule(.verify, after: config.verifyDelay))
             case .failure(let failure):
-                effects.append(log("apply.failed", ["failure": .string(String(describing: failure)), "attempt": .int(state.attempt)]))
+                var fields = ApplyFailureLog.fields(failure)
+                fields["attempt"] = .int(state.attempt)
+                effects.append(log("apply.failed", fields))
                 if case .cg = failure, state.attempt < 2 {
                     // Скорее всего, номер экрана успел смениться (DisplayLink пересоздал панель): перечитать и повторить.
                     state.phase = .idle

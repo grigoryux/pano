@@ -12,6 +12,7 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
         var displays: [ObservedDisplay]
         var main: UInt32?
         var commits: [ApplyPlan] = []
+        var failNext = 0
     }
 
     private let state: Mutex<Inner>
@@ -28,6 +29,10 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
 
     func commit(_ plan: ApplyPlan) async -> Result<Void, ApplyFailure> {
         state.withLock { inner in
+            if inner.failNext > 0 {
+                inner.failNext -= 1
+                return .failure(.cg(step: "origin:левая", code: 1001))
+            }
             for step in plan.originSteps {
                 if let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) {
                     inner.displays[index].bounds.origin = step.to
@@ -45,6 +50,9 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
             $0.main = main
         }
     }
+
+    /// Система откажет на следующих `count` записях.
+    func failNextCommits(_ count: Int) { state.withLock { $0.failNext = count } }
 
     var current: [ObservedDisplay] { state.withLock { $0.displays } }
     var commits: [ApplyPlan] { state.withLock { $0.commits } }
@@ -64,6 +72,8 @@ final class BridgeHarness: @unchecked Sendable {
     let coordinator: DisplayCoordinator<ManualClock>
     let adapter: DisplayControlAdapter<ManualClock>
     let autoApplyCalls = Locked<[Bool]>([])
+    /// «Стенные» часы переводчика (время в статусах); по умолчанию стоят на месте, тест может их подвинуть.
+    let wallClock = Locked(Date(timeIntervalSince1970: 1_760_000_000))
     private let stateLog = Locked<[DisplayLayerState]>([])
     private let collector = Locked<Task<Void, Never>?>(nil)
 
@@ -76,9 +86,10 @@ final class BridgeHarness: @unchecked Sendable {
             probe: world, modes: world, applier: world, store: store, sink: log, clock: clock,
             wallTime: { Date(timeIntervalSince1970: 1_760_000_000) })
         let calls = autoApplyCalls
+        let wallClock = self.wallClock
         adapter = DisplayControlAdapter(
             coordinator: coordinator, store: store, probe: world, sink: log,
-            wall: { Date(timeIntervalSince1970: 1_760_000_000) },
+            wall: { wallClock.withLock { $0 } },
             autoApplyChanged: { on in calls.withLock { $0.append(on) } })
         let stream = adapter.stateUpdates()
         let task = Task { [stateLog] in
@@ -91,6 +102,8 @@ final class BridgeHarness: @unchecked Sendable {
         collector.withLock { $0?.cancel() }
         adapter.stop()
     }
+
+    func advanceWall(by seconds: TimeInterval) { wallClock.withLock { $0 = $0.addingTimeInterval(seconds) } }
 
     var states: [DisplayLayerState] { stateLog.withLock { $0 } }
     var last: DisplayLayerState? { states.last }
