@@ -14,6 +14,23 @@ import Foundation
 // Чистая структура: время подаётся снаружи как `Duration` от произвольного начала (монотонное), часов внутри нет.
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/// Что мешает снимку сейчас (причин может быть несколько сразу). Попадает в статус для окна программы.
+public enum CaptureBlock: String, Sendable, Equatable, CaseIterable {
+    case noPermission
+    /// Слой экранов ещё ничего не подтвердил.
+    case displaysUnknown
+    case displaysUnstable
+    case displaysDegraded
+    case displaysIncomplete
+    /// Набор полон, но меньше 20 с.
+    case displaysSettling
+    case restoring
+    case restoreCooldown
+    case asleep
+    case awakeSettling
+    case collapseLocked
+}
+
 struct CaptureGate: Sendable, Equatable {
     struct Policy: Sendable, Equatable {
         var completeSetMinimum: Duration = .seconds(20)
@@ -22,22 +39,7 @@ struct CaptureGate: Sendable, Equatable {
         var collapseLock: Duration = .seconds(120)
     }
 
-    /// Что сейчас мешает снимку (можно несколько сразу).
-    enum Block: String, Sendable, Equatable, CaseIterable {
-        case noPermission
-        /// Слой экранов ещё ничего не подтвердил (или подтвердил и снова потерял).
-        case displaysUnknown
-        case displaysUnstable
-        case displaysDegraded
-        case displaysIncomplete
-        /// Набор полон, но меньше 20 с.
-        case displaysSettling
-        case restoring
-        case restoreCooldown
-        case asleep
-        case awakeSettling
-        case collapseLocked
-    }
+    typealias Block = CaptureBlock
 
     enum Status: Sendable, Equatable {
         case open

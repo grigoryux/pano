@@ -59,6 +59,18 @@ struct PendingLedger: Sendable, Equatable {
         if entries.isEmpty { cancelRetry() }
     }
 
+    /// Итог плана, охватывавшего только часть записей (повтор отложенных): для охваченных очередь обновляется,
+    /// остальные не трогаются. `nil` — план охватывал всё.
+    mutating func update(covering ids: Set<UUID>?, with pending: [PendingRecord]) {
+        guard let ids else {
+            replace(with: pending)
+            return
+        }
+        for id in ids { entries[id] = nil }
+        for record in pending { entries[record.recordID] = record }
+        if entries.isEmpty { cancelRetry() }
+    }
+
     /// Записи, которые перестали быть отложенными (вернули или отказались от них).
     mutating func resolve(_ ids: some Sequence<UUID>) {
         for id in ids { entries[id] = nil }

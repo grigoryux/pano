@@ -1,0 +1,175 @@
+import Foundation
+
+// Значения, которыми координатор окон разговаривает с остальной программой: режим, настройки, статус, отчёты.
+// В статусе и отчётах только числа и перечисления — ни имён приложений, ни заголовков окон.
+
+/// Что делает координатор, когда восстановление запускается само.
+public enum WindowMode: String, Sendable, Equatable, Codable {
+    /// По умолчанию: считает план и пишет в журнал `window.shadow {would_move, pending, skipped}`, ничего не двигает.
+    /// Первые дни программа работает только так: владелец сверяет журнал со своими действиями.
+    case shadow
+    /// Применяет план. Включает владелец.
+    case active
+}
+
+/// Настройки координатора. Значения по умолчанию взяты из плана; условия снимка (20/10/30/120 с, 2/5 с) лежат в
+/// `CaptureGate` и `CaptureCadence`.
+public struct WindowSettings: Sendable, Equatable {
+    /// Сколько ждать после подтверждения набора экранов, прежде чем читать окна и строить план.
+    public var restoreSettleDelay: Duration = .seconds(1)
+    /// Через сколько после применения проверить, что окна остались на местах.
+    public var verificationDelay: Duration = .seconds(3)
+    /// Предел применений на одну запись за одну эпоху экранов.
+    public var maximumAppliesPerEpoch = 3
+    /// Если окно ушло с места, куда мы его поставили, раньше этого срока и без перетаскивания мышью — это сделала
+    /// система или приложение, и мы ставим его снова; позже — это владелец, и мы оставляем всё как есть.
+    public var systemSettleWindow: Duration = .seconds(10)
+    public var permissionRecheckWhenTrusted: Duration = .seconds(60)
+    public var permissionRecheckWhenUntrusted: Duration = .seconds(10)
+    /// Период дешёвой сводки оконного сервера.
+    public var tickInterval: Duration = .seconds(2)
+    /// Через сколько правка «последнего хорошего» сдвигает прежнее поколение.
+    public var generationRollInterval: TimeInterval = 30 * 60
+
+    public init() {}
+}
+
+public enum CaptureState: Sendable, Equatable {
+    case open
+    case closed([CaptureBlock])
+}
+
+/// Итог последнего прохода восстановления (числа).
+public struct RestoreSummary: Sendable, Equatable {
+    public var at: Date
+    /// `verified` — после подтверждения набора, `pending` — повтор отложенных, `verification` — проверка после
+    /// применения, `manual` — по кнопке владельца.
+    public var origin: String
+    public var dryRun: Bool
+    public var wouldMove: Int
+    public var moved: Int
+    public var clamped: Int
+    public var refused: Int
+    public var unresponsive: Int
+    public var skipped: Int
+    public var pending: Int
+    public var aborted: Bool
+
+    public init(
+        at: Date, origin: String, dryRun: Bool, wouldMove: Int = 0, moved: Int = 0, clamped: Int = 0, refused: Int = 0,
+        unresponsive: Int = 0, skipped: Int = 0, pending: Int = 0, aborted: Bool = false
+    ) {
+        self.at = at
+        self.origin = origin
+        self.dryRun = dryRun
+        self.wouldMove = wouldMove
+        self.moved = moved
+        self.clamped = clamped
+        self.refused = refused
+        self.unresponsive = unresponsive
+        self.skipped = skipped
+        self.pending = pending
+        self.aborted = aborted
+    }
+}
+
+/// Состояние слоя окон для интерфейса: только числа и перечисления.
+public struct WindowStatus: Sendable, Equatable {
+    public var mode: WindowMode
+    public var permission: Bool
+    /// Номер подтверждённой эпохи экранов; `nil`, пока набор не подтверждён.
+    public var epoch: Int?
+    public var capture: CaptureState
+    /// Сколько записей в слое, который пойдёт в восстановление.
+    public var profileRecords: Int
+    public var hasPinned: Bool
+    public var pendingCount: Int
+    public var lastRestore: RestoreSummary?
+    /// Файл профилей записан более новой сборкой: записи не сохраняются.
+    public var storeReadOnly: Bool
+
+    public init(
+        mode: WindowMode = .shadow, permission: Bool = false, epoch: Int? = nil, capture: CaptureState = .closed([.displaysUnknown]),
+        profileRecords: Int = 0, hasPinned: Bool = false, pendingCount: Int = 0, lastRestore: RestoreSummary? = nil, storeReadOnly: Bool = false
+    ) {
+        self.mode = mode
+        self.permission = permission
+        self.epoch = epoch
+        self.capture = capture
+        self.profileRecords = profileRecords
+        self.hasPinned = hasPinned
+        self.pendingCount = pendingCount
+        self.lastRestore = lastRestore
+        self.storeReadOnly = storeReadOnly
+    }
+}
+
+public struct RestoreReport: Sendable, Equatable {
+    public enum Outcome: String, Sendable, Equatable {
+        case applied
+        case dryRun
+        case noProfile
+        case noPermission
+        case displaysNotVerified
+        /// Пришла новая фаза экранов, проход прерван.
+        case aborted
+        /// Другой проход ещё идёт.
+        case busy
+    }
+
+    public var outcome: Outcome
+    /// План (для сухого прогона — то, что «сдвинула бы»; для применения — то, что было запланировано).
+    public var plan: RestorePlan?
+    public var moved = 0
+    public var clamped = 0
+    public var refused = 0
+    public var unresponsive = 0
+
+    public init(outcome: Outcome, plan: RestorePlan? = nil) {
+        self.outcome = outcome
+        self.plan = plan
+    }
+
+    public var wouldMove: Int { plan?.wouldMove ?? 0 }
+}
+
+public struct SaveReport: Sendable, Equatable {
+    public enum Outcome: Sendable, Equatable {
+        case saved
+        case nothingToSave
+        case noPermission
+        case displaysNotVerified
+        /// Автоматический снимок сейчас запрещён условиями.
+        case captureClosed([CaptureBlock])
+        /// Файл профилей записан более новой сборкой: сохранить нельзя.
+        case readOnlyStore
+        case aborted
+    }
+
+    public var outcome: Outcome
+    public var records: Int
+
+    public init(outcome: Outcome, records: Int = 0) {
+        self.outcome = outcome
+        self.records = records
+    }
+}
+
+public struct UndoReport: Sendable, Equatable {
+    public enum Outcome: String, Sendable, Equatable {
+        case undone
+        case nothingToUndo
+        case noPermission
+        case busy
+    }
+
+    public var outcome: Outcome
+    public var restored = 0
+    /// Окно с тех пор двигали, или его уже нет: возвращать не стали.
+    public var skipped = 0
+    public var failed = 0
+
+    public init(outcome: Outcome) {
+        self.outcome = outcome
+    }
+}

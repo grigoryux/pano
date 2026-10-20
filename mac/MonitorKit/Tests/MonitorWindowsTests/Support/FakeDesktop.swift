@@ -1,0 +1,307 @@
+import CoreGraphics
+import Foundation
+import MonitorCore
+import Synchronization
+@testable import MonitorWindows
+
+/// Шлагбаум для тестов: пока закрыт, `pass()` стоит; можно дождаться, что кто-то у него встал.
+actor Latch {
+    private var isOpen = true
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var arrivalWaiters: [CheckedContinuation<Void, Never>] = []
+    private var arrivals = 0
+
+    func close() { isOpen = false }
+
+    func open() {
+        isOpen = true
+        let released = waiters
+        waiters = []
+        for waiter in released { waiter.resume() }
+    }
+
+    func pass() async {
+        arrivals += 1
+        let awaiting = arrivalWaiters
+        arrivalWaiters = []
+        for waiter in awaiting { waiter.resume() }
+        if isOpen { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    /// Возвращается, как только хоть один вызов дошёл до шлагбаума.
+    func waitForArrival() async {
+        if arrivals > 0 { return }
+        await withCheckedContinuation { arrivalWaiters.append($0) }
+    }
+}
+
+/// Поддельный рабочий стол: окна с рамками, опись, перемещение и право. Настоящих окон не трогает.
+/// Двигает окна так, как это сделало бы приложение: может не дать уменьшить окно ниже минимума или отказать.
+final class FakeDesktop: WindowSource, WindowMover, PermissionProbe, DragProbe, DisplayAreaProvider, @unchecked Sendable {
+    private struct State {
+        var windows: [UInt64: LiveWindow] = [:]
+        var running: Set<String> = []
+        var cgOnly: [CGOnlyWindow] = []
+        var unresponsive: Set<String> = []
+        var refusing: Set<UInt64> = []
+        var minimumSizes: [String: CGSize] = [:]
+        var moveCalls: [MoveRequest] = []
+        var scanCount = 0
+        var snapshotCount = 0
+        var trusted = true
+        var dragIdle = 1_000.0
+    }
+
+    private let state = Mutex(State())
+    let moveLatch = Latch()
+    let scanLatch = Latch()
+
+    init(windows: [LiveWindow] = []) {
+        state.withLock { state in
+            for window in windows {
+                state.windows[window.handle.token] = window
+                state.running.insert(window.bundleID)
+            }
+        }
+    }
+
+    // MARK: Что видят тесты
+
+    var moveCalls: [MoveRequest] { state.withLock { $0.moveCalls } }
+    var scanCount: Int { state.withLock { $0.scanCount } }
+    var snapshotCount: Int { state.withLock { $0.snapshotCount } }
+
+    func frame(_ token: UInt64) -> CGRect? {
+        state.withLock { $0.windows[token]?.frame }
+    }
+
+    func window(_ token: UInt64) -> LiveWindow? {
+        state.withLock { $0.windows[token] }
+    }
+
+    // MARK: Что делают тесты с «миром»
+
+    func setFrame(_ token: UInt64, _ frame: CGRect) {
+        state.withLock { $0.windows[token]?.frame = frame }
+    }
+
+    func add(_ window: LiveWindow) {
+        state.withLock { state in
+            state.windows[window.handle.token] = window
+            state.running.insert(window.bundleID)
+            state.cgOnly.removeAll { $0.number == Int(window.handle.token) }
+        }
+    }
+
+    func remove(_ token: UInt64) {
+        state.withLock { $0.windows[token] = nil }
+    }
+
+    func setRunning(_ bundleID: String, _ running: Bool) {
+        state.withLock { state in
+            if running { state.running.insert(bundleID) } else { state.running.remove(bundleID) }
+        }
+    }
+
+    func setCGOnly(_ windows: [CGOnlyWindow]) {
+        state.withLock { $0.cgOnly = windows }
+    }
+
+    func setTrusted(_ trusted: Bool) {
+        state.withLock { $0.trusted = trusted }
+    }
+
+    func setDragIdle(_ seconds: Double) {
+        state.withLock { $0.dragIdle = seconds }
+    }
+
+    func setRefusing(_ token: UInt64, _ refusing: Bool) {
+        state.withLock { state in
+            if refusing { state.refusing.insert(token) } else { state.refusing.remove(token) }
+        }
+    }
+
+    func setMinimumSize(_ bundleID: String, _ size: CGSize) {
+        state.withLock { $0.minimumSizes[bundleID] = size }
+    }
+
+    // MARK: WindowSource
+
+    func cgSnapshot() async -> CGWindowSnapshot {
+        state.withLock { state in
+            state.snapshotCount += 1
+            let entries = state.windows.values.sorted { $0.handle.token < $1.handle.token }.map {
+                CGWindowEntry(number: Int($0.handle.token), pid: $0.handle.pid, bounds: $0.frame)
+            }
+            return CGWindowSnapshot(entries: entries)
+        }
+    }
+
+    func scan() async -> WindowScan {
+        state.withLock { $0.scanCount += 1 }
+        await scanLatch.pass()
+        return state.withLock { state in
+            WindowScan(
+                windows: state.windows.values.sorted { $0.handle.token < $1.handle.token },
+                cgOnly: state.cgOnly,
+                runningBundleIDs: state.running,
+                unresponsiveBundleIDs: state.unresponsive,
+                appsScanned: state.running.count,
+                windowServerCount: state.windows.count + state.cgOnly.count
+            )
+        }
+    }
+
+    // MARK: WindowMover
+
+    func move(_ request: MoveRequest) async -> MoveResult {
+        state.withLock { $0.moveCalls.append(request) }
+        await moveLatch.pass()
+        return state.withLock { state in
+            guard var window = state.windows[request.handle.token] else { return MoveResult(outcome: .refused) }
+            if state.unresponsive.contains(window.bundleID) { return MoveResult(outcome: .appUnresponsive) }
+            if state.refusing.contains(request.handle.token) { return MoveResult(outcome: .refused, finalFrame: window.frame) }
+            var target = request.target
+            if let minimum = state.minimumSizes[window.bundleID] {
+                target.size = CGSize(width: max(target.width, minimum.width), height: max(target.height, minimum.height))
+            }
+            window.frame = target
+            state.windows[request.handle.token] = window
+            let exact = FrameTolerance.standard.isWithin(target, of: request.target)
+            return MoveResult(outcome: exact ? .moved : .clamped, finalFrame: target)
+        }
+    }
+
+    // MARK: Остальные порты
+
+    func isTrusted() async -> Bool {
+        state.withLock { $0.trusted }
+    }
+
+    func secondsSinceLastDrag() -> Double {
+        state.withLock { $0.dragIdle }
+    }
+
+    func areas(for epoch: DisplayEpoch) async -> [SlotID: DisplayArea] {
+        epoch.slots.mapValues { geometry in
+            let bounds = geometry.bounds
+            let visible = CGRect(x: bounds.minX, y: bounds.minY + Fixture.menuBar, width: bounds.width, height: bounds.height - Fixture.menuBar)
+            return DisplayArea(bounds: bounds, visibleFrame: visible)
+        }
+    }
+}
+
+/// Типовая расстановка владельца: три окна на трёх панелях и те же окна, сгребённые на ноутбук.
+enum Scenario {
+    static let app = "com.example.notes"
+
+    /// Где окна стоят «как надо» (по одному на левую, среднюю, правую панели).
+    static func arranged() -> [LiveWindow] {
+        [
+            Fixture.live(1, app, title: "Один", frame: Fixture.frame(on: Fixture.left, x: 100, y: 100, width: 800, height: 600), pid: 501, ordinal: 0),
+            Fixture.live(2, app, title: "Два", frame: Fixture.frame(on: Fixture.middle, x: 200, y: 150, width: 900, height: 700), pid: 501, ordinal: 1),
+            Fixture.live(3, app, title: "Три", frame: Fixture.frame(on: Fixture.right, x: 300, y: 200, width: 1000, height: 800), pid: 501, ordinal: 2),
+        ]
+    }
+
+    /// Те же окна после схлопывания на ноутбук.
+    static func dumped() -> [LiveWindow] {
+        arranged().enumerated().map { index, window in
+            var moved = window
+            moved.frame = CGRect(x: 40 + CGFloat(index) * 30, y: 60 + CGFloat(index) * 30, width: window.frame.width, height: window.frame.height)
+            return moved
+        }
+    }
+
+    /// Записи профиля, соответствующие `arranged()`.
+    static func records() -> [WindowRecord] {
+        arranged().map { window in
+            let slot = SlotLookup.slot(containingCenterOf: window.frame, in: Fixture.slotBounds())!
+            return WindowRecord(
+                bundleID: window.bundleID, title: window.title, ordinal: window.ordinal,
+                placement: Placement(frame: window.frame, slot: slot, displayBounds: Fixture.bounds[slot]!),
+                lastSeen: Harness.startDate
+            )
+        }
+    }
+
+    static func document(fingerprint: String = "set-A", lastGood: [WindowRecord] = records(), pinned: [WindowRecord]? = nil) -> WindowsDocument {
+        var document = WindowsDocument()
+        document.withProfile(for: fingerprint) { profile in
+            profile.updateLastGood(lastGood, at: Harness.startDate)
+            if let pinned { profile.pin(pinned, at: Harness.startDate) }
+        }
+        return document
+    }
+}
+
+/// Всё для сценариев координатора: поддельный стол, ручные часы, журнал в памяти, файл профилей во временной папке.
+struct Harness {
+    static let startDate = Date(timeIntervalSince1970: 1_760_000_000)
+
+    let desktop: FakeDesktop
+    let clock: ManualClock
+    let events: MemoryEventLog
+    let dir: TempDir
+    let storeURL: URL
+    let coordinator: WindowCoordinator
+
+    init(
+        mode: WindowMode = .shadow,
+        document: WindowsDocument? = Scenario.document(),
+        windows: [LiveWindow] = Scenario.dumped(),
+        settings: WindowSettings = Harness.settings(),
+        rawStoreContents: String? = nil
+    ) throws {
+        dir = TempDir()
+        storeURL = dir.file("windows.json")
+        if let rawStoreContents {
+            try Data(rawStoreContents.utf8).write(to: storeURL)
+        } else if let document {
+            try WindowsStore(url: storeURL).save(document)
+        }
+        desktop = FakeDesktop(windows: windows)
+        clock = ManualClock()
+        events = MemoryEventLog()
+        coordinator = WindowCoordinator(
+            source: desktop, mover: desktop, permission: desktop, drag: desktop, areas: desktop,
+            store: WindowsStore(url: storeURL), events: events, clock: clock,
+            mode: mode, settings: settings, startDate: Self.startDate
+        )
+    }
+
+    /// Настройки для тестов: восстановление стартует сразу после подтверждения набора.
+    static func settings() -> WindowSettings {
+        var settings = WindowSettings()
+        settings.restoreSettleDelay = .zero
+        return settings
+    }
+
+    /// Двигает часы и даёт выполниться всему, чей срок наступил.
+    func advance(_ duration: Duration) async {
+        await clock.advance(by: duration)
+        await coordinator.drain()
+    }
+
+    /// Подтверждает набор экранов (эпоха `number`) и дожидается автоматического прохода.
+    func verify(_ number: Int = 1, fingerprint: String = "set-A", complete: Bool = true) async {
+        await coordinator.handle(phase: .verified(Fixture.epoch(number, fingerprint: fingerprint, complete: complete)))
+        await coordinator.drain()
+    }
+
+    /// Двигает часы и берёт один такт координатора (дешёвая сводка, при открытых условиях — опрос).
+    func tickAfter(_ duration: Duration = .seconds(2)) async {
+        await clock.advance(by: duration)
+        await coordinator.tick()
+        await coordinator.drain()
+    }
+
+    func events(of kind: String) -> [LogEvent] {
+        events.events.filter { $0.kind == kind }
+    }
+
+    func savedDocument() -> WindowsDocument {
+        WindowsStore(url: storeURL).load().document
+    }
+}
