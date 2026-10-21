@@ -243,44 +243,58 @@ public struct PanoPopUp<ID: Hashable & Sendable>: View {
     private let items: [Item]
     private let selection: ID?
     private let accessibilityLabel: String
+    /// Ширина кнопки. `nil` — по содержимому: у системного списка это ширина САМОГО ДЛИННОГО пункта, а не выбранного (замер
+    /// 21.10.2026: список разрешений — 261 pt при любой ширине карточки, и карточки мониторов налезали друг на друга). В тесных местах
+    /// ширину задавать: кнопка показывает выбранное (длинное — с многоточием), а полный текст пунктов виден в открытом меню.
+    private let width: CGFloat?
     private let onSelect: (ID) -> Void
     @Environment(\.staticRender) private var staticRender
     @Environment(\.isEnabled) private var isEnabled
 
-    public init(items: [Item], selection: ID?, accessibilityLabel: String, onSelect: @escaping (ID) -> Void) {
+    public init(items: [Item], selection: ID?, accessibilityLabel: String, width: CGFloat? = nil, onSelect: @escaping (ID) -> Void) {
         self.items = items
         self.selection = selection
         self.accessibilityLabel = accessibilityLabel
+        self.width = width
         self.onSelect = onSelect
     }
 
     public var body: some View {
         if staticRender {
             drawn
+        } else if let width {
+            live.frame(width: width, alignment: .leading)
         } else {
-            Picker(accessibilityLabel, selection: Binding(
-                get: { selection },
-                set: { chosen in if let chosen, chosen != selection { onSelect(chosen) } }
-            )) {
-                ForEach(items) { item in
-                    Text(item.title).tag(Optional(item.id))
-                }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
+            live.fixedSize()
         }
     }
 
-    /// Двойник системной кнопки-списка: значение и стрелки «вверх-вниз», тонкий край.
+    private var live: some View {
+        Picker(accessibilityLabel, selection: Binding(
+            get: { selection },
+            set: { chosen in if let chosen, chosen != selection { onSelect(chosen) } }
+        )) {
+            ForEach(items) { item in
+                Text(item.title).tag(Optional(item.id))
+            }
+        }
+        .pickerStyle(.menu)
+        .labelsHidden()
+    }
+
+    /// Двойник системной кнопки-списка: значение и стрелки «вверх-вниз», тонкий край; заданной ширины — как живая (стрелки у края).
+    @ViewBuilder
     private var drawn: some View {
-        HStack(spacing: 6) {
-            Text(items.first(where: { $0.id == selection })?.title ?? "—")
-                .font(.system(size: 12.5))
-                .lineLimit(1)
-            Image(systemName: "chevron.up.chevron.down")
-                .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(.secondary)
+        let title = Text(items.first(where: { $0.id == selection })?.title ?? "—")
+            .font(.system(size: 12.5))
+            .lineLimit(1)
+        let chevrons = Image(systemName: "chevron.up.chevron.down")
+            .font(.system(size: 8.5, weight: .bold))
+            .foregroundStyle(.secondary)
+        let row = HStack(spacing: 6) {
+            title
+            if width != nil { Spacer(minLength: 4) }
+            chevrons
         }
         .padding(.leading, 9)
         .padding(.trailing, 7)
@@ -288,7 +302,11 @@ public struct PanoPopUp<ID: Hashable & Sendable>: View {
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.07)))
         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
         .opacity(isEnabled ? 1 : 0.5)
-        .fixedSize()
+        if let width {
+            row.frame(width: width)
+        } else {
+            row.fixedSize()
+        }
     }
 }
 

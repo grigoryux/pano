@@ -46,6 +46,7 @@ L0 — программа работает, журнал копит настоя
 bash mac/scripts/gate.sh                       # всё: lint, тесты, снимки, Debug+Release с подписью, самопроверки
 bash mac/scripts/test.sh [--filter <набор>]    # тесты пакета
 bash mac/scripts/snapshots.sh [часть имени]    # листы состояний → .context/design/*.png
+PANO_RENDER_DIR=<папка> bash mac/scripts/test.sh --filter LiveWindowRenders   # настоящее окно (системные элементы) → PNG
 bash mac/scripts/build.sh                      # Debug (CONFIGURATION=Release — выпускная)
 bash mac/scripts/install.sh [--now|--wait]     # Release → /Applications/PANO.app, не запускает; прежнюю Monitor.app убирает, если из неё вышли
 bash mac/scripts/lint.sh                       # правила: фокус, заголовки окон, закрытые вызовы (кроме чтения столов в SkyLightSpaces.swift), где можно писать в окна и экраны

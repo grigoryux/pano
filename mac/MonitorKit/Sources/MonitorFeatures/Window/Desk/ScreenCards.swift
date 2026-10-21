@@ -41,13 +41,20 @@ struct CardGrid: Layout {
     var maxWidth: CGFloat
     var spacing: CGFloat
 
-    private func columns(for width: CGFloat, count: Int) -> Int {
-        guard count > 0, width.isFinite else { return 1 }
-        return max(1, min(count, Int((width + spacing) / (minWidth + spacing))))
+    /// Самая узкая ячейка: не уже `minWidth` и не уже, чем позволяет содержимое карточек (системный ползунок не сжимается меньше
+    /// своего минимума). Иначе карточка распирала ячейку: зазоры между карточками сжимались, а крайняя заходила в поле страницы
+    /// (замер 21.10.2026 в настоящем окне).
+    private func narrowest(_ subviews: Subviews) -> CGFloat {
+        subviews.reduce(minWidth) { max($0, $1.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width) }
     }
 
-    private func cellWidth(for width: CGFloat, columns: Int) -> CGFloat {
-        min(maxWidth, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    private func columns(for width: CGFloat, count: Int, narrowest: CGFloat) -> Int {
+        guard count > 0, width.isFinite else { return 1 }
+        return max(1, min(count, Int((width + spacing) / (narrowest + spacing))))
+    }
+
+    private func cellWidth(for width: CGFloat, columns: Int, narrowest: CGFloat) -> CGFloat {
+        max(narrowest, min(maxWidth, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns)))
     }
 
     private func rowHeights(_ subviews: Subviews, columns: Int, cell: CGFloat) -> [CGFloat] {
@@ -59,15 +66,17 @@ struct CardGrid: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? (minWidth * 2 + spacing)
-        let columns = columns(for: width, count: subviews.count)
-        let heights = rowHeights(subviews, columns: columns, cell: cellWidth(for: width, columns: columns))
+        let narrowest = narrowest(subviews)
+        let width = proposal.width ?? (narrowest * 2 + spacing)
+        let columns = columns(for: width, count: subviews.count, narrowest: narrowest)
+        let heights = rowHeights(subviews, columns: columns, cell: cellWidth(for: width, columns: columns, narrowest: narrowest))
         return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let columns = columns(for: bounds.width, count: subviews.count)
-        let cell = cellWidth(for: bounds.width, columns: columns)
+        let narrowest = narrowest(subviews)
+        let columns = columns(for: bounds.width, count: subviews.count, narrowest: narrowest)
+        let cell = cellWidth(for: bounds.width, columns: columns, narrowest: narrowest)
         var y = bounds.minY
         for (row, height) in rowHeights(subviews, columns: columns, cell: cell).enumerated() {
             for column in 0..<columns {
@@ -121,6 +130,7 @@ public struct ScreenCard: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .registerFrame("screen.card.\(monitor.slot.rawValue)")
     }
 
     private var header: some View {
@@ -208,6 +218,7 @@ public struct ScreenCard: View {
                         items: options.map { .init(id: $0.id, title: Self.modeTitle($0)) },
                         selection: options.first(where: \.isCurrent)?.id,
                         accessibilityLabel: "Разрешение экрана \(monitor.name)",
+                        width: Self.resolutionWidth,
                         onSelect: { id in model.perform(.setMode(monitor.slot, id)) }
                     )
                     .disabled(model.activity != nil || !model.canSetMode)
@@ -216,15 +227,16 @@ public struct ScreenCard: View {
                         ? "Разрешения этого монитора даёт DisplayLink Manager — список у него свой. Выбранное сразу запомнится для этих мониторов"
                         : "Разрешение: выбранное сразу запомнится для этих мониторов"))
                     .registerFrame("resolution.\(monitor.slot.rawValue)")
-                    if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
-                        Text(Activity.settingMode.title)
-                            .font(Typo.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
                     Spacer(minLength: 0)
                 }
-                if let reason = model.modeUnavailableShortReason {
+                if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
+                    // Своей строкой под списком: рядом с ним в узкой карточке места нет.
+                    Text(Activity.settingMode.title)
+                        .font(Typo.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.leading, 22)
+                } else if let reason = model.modeUnavailableShortReason {
                     Text(reason)
                         .font(Typo.caption)
                         .foregroundStyle(.secondary)
@@ -236,6 +248,11 @@ public struct ScreenCard: View {
             }
         }
     }
+
+    /// Ширина списка разрешений: помещается в карточку шириной 214 (− поля 2×14 − значок 14 − зазор 8), то есть и в самую узкую
+    /// (её задаёт строка яркости). По содержимому нельзя: системный список берёт ширину самого длинного пункта
+    /// («1280×800 · Retina · по умолчанию», 261 pt) и распирал карточки.
+    static let resolutionWidth: CGFloat = 164
 
     /// «2048×1280», «1280×800 · Retina · по умолчанию» — размер тем же видом, что в подписи карточки.
     static func modeTitle(_ option: DisplayModeOption) -> String {
@@ -278,11 +295,13 @@ public struct ScreenCard: View {
     /// Что значит «работает через DisplayLink» — подсказка у строки о следствии на карточке монитора.
     static let displayLinkNote = "Работает через DisplayLink: картинку сжимает и передаёт по USB программа DisplayLink Manager. После сна такой монитор появляется на несколько секунд позже остальных — PANO его дожидается. Разрешения — из списка DisplayLink Manager, яркость — затемнением картинки."
 
-    /// Только у подключённого экрана: затемнять нечего, а ползунок, который нельзя двинуть, — лишний шум.
+    /// Только у подключённого экрана: затемнять нечего, а ползунок, который нельзя двинуть, — лишний шум. Эта строка задаёт самую
+    /// узкую карточку: системный ползунок с солнцами не сжимается уже ~150 pt (замер 21.10.2026), сетка это учитывает сама
+    /// (`CardGrid.narrowest`).
     private var brightness: some View {
         let slot = monitor.slot
         let value = model.brightness(for: slot)
-        return HStack(spacing: 10) {
+        return HStack(spacing: 8) {
             PanoSlider(
                 value: Binding(
                     get: { Double(model.brightness(for: slot)) },
@@ -301,11 +320,14 @@ public struct ScreenCard: View {
             )
             .registerFrame("brightness.\(slot.rawValue)")
             .help(Self.dimmingNote)
-            Text("\(value) %")
-                .font(Typo.number(12, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 42, alignment: .trailing)
-                .contentTransition(.numericText())
+            // Место — по самому широкому числу: ползунок не прыгает при смене «100 %» на «99 %», а число не сжимается в «10…».
+            ZStack(alignment: .trailing) {
+                Text("100 %").hidden()
+                Text("\(value) %").contentTransition(.numericText())
+            }
+            .font(Typo.number(12, weight: .medium))
+            .foregroundStyle(.secondary)
+            .fixedSize()
         }
     }
 }
@@ -336,13 +358,13 @@ struct DesktopList: View {
                         .padding(.leading, 30)
                 }
                 if !desktops.everywhere.isEmpty {
-                    extraRow("На всех столах", apps: desktops.everywhere)
+                    extraRow("На всех столах", apps: desktops.everywhere, frame: "everywhere")
                 }
                 if !desktops.unknown.isEmpty {
-                    extraRow(desktops.desktops.contains(where: { $0.number != nil }) ? "Стол неизвестен" : "Где-то ещё", apps: desktops.unknown)
+                    extraRow(desktops.desktops.contains(where: { $0.number != nil }) ? "Стол неизвестен" : "Где-то ещё", apps: desktops.unknown, frame: "unknown")
                 }
             } else if let desktops, !desktops.unknown.isEmpty || !desktops.everywhere.isEmpty {
-                extraRow("Где-то ещё", apps: desktops.unknown + desktops.everywhere)
+                extraRow("Где-то ещё", apps: desktops.unknown + desktops.everywhere, frame: "unknown")
             } else {
                 // Нет сведений о столах этого экрана (набор экранов ещё собирается или не опознан) — это не «окон нет».
                 Text(desktops == nil ? "Столы и окна этого монитора пока неизвестны" : "Окон не видно")
@@ -376,6 +398,7 @@ struct DesktopList: View {
                             .foregroundStyle(.secondary)
                     } else {
                         AppIconRow(apps: desktop.apps, icons: model.icons, size: 18, limit: 5, empty: "пусто")
+                            .layoutPriority(1)
                     }
                     Spacer(minLength: 4)
                     if desktop.isCurrent {
@@ -400,6 +423,7 @@ struct DesktopList: View {
             // а выключенная кнопка рисовала бы значки бледными, как будто окна недоступны.
             HStack(spacing: 8) {
                 AppIconRow(apps: desktop.apps, icons: model.icons, size: 18, limit: 5, empty: "окон не видно")
+                    .layoutPriority(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 6)
@@ -410,19 +434,21 @@ struct DesktopList: View {
         }
     }
 
-    private func extraRow(_ title: String, apps: [AppOnScreen]) -> some View {
+    private func extraRow(_ title: String, apps: [AppOnScreen], frame: String) -> some View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize()
             AppIconRow(apps: apps, icons: model.icons, size: 16, limit: 5, empty: "")
+                .layoutPriority(1)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
         .padding(.vertical, 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(RussianText.windows(apps.reduce(0) { $0 + $1.windows }))")
+        .registerFrame("desk.extra.\(slot.rawValue).\(frame)")
     }
 
     private func accessibility(_ desktop: DesktopOnScreen, viewed: Bool) -> String {
@@ -468,7 +494,9 @@ private struct DesktopBadge: View {
     }
 }
 
-/// Значки приложений в строку (не внахлёст: внахлёст они читались как один размытый значок), «+N», если не поместились.
+/// Значки приложений в строку (не внахлёст: внахлёст они читались как один размытый значок), «+N», если не поместились. Значков
+/// столько, сколько влезает в отведённую ширину (не больше `limit`): в узкой карточке стол с шестью приложениями и подписью
+/// «открыт» вылезал за край карточки. Соседям по строке ряд ставится с `layoutPriority(1)` — ему достаётся вся ширина до них.
 struct AppIconRow: View {
     let apps: [AppOnScreen]
     let icons: any AppIconProviding
@@ -485,19 +513,28 @@ struct AppIconRow: View {
                     .foregroundStyle(.secondary)
             }
         } else {
-            HStack(spacing: 3) {
-                ForEach(apps.prefix(limit)) { app in
-                    AppIconView(bundleID: app.bundleID, size: size, icons: icons)
-                }
-                if apps.count > limit {
-                    Text("+\(apps.count - limit)")
-                        .font(Typo.number(11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 2)
+            // Первый вариант, который влез: от `limit` значков вниз до одного.
+            ViewThatFits(in: .horizontal) {
+                ForEach(Array(stride(from: min(limit, apps.count), through: 1, by: -1)), id: \.self) { shown in
+                    strip(shown)
                 }
             }
-            // Ряд не сжимается: иначе соседняя подпись «открыт» отнимала ширину, и «+2» сжималось в ноль (замер на живом столе).
-            .fixedSize()
         }
+    }
+
+    private func strip(_ shown: Int) -> some View {
+        HStack(spacing: 3) {
+            ForEach(apps.prefix(shown)) { app in
+                AppIconView(bundleID: app.bundleID, size: size, icons: icons)
+            }
+            if apps.count > shown {
+                Text("+\(apps.count - shown)")
+                    .font(Typo.number(11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 2)
+            }
+        }
+        // Вариант не сжимается: иначе «+2» сжималось в ноль (замер на живом столе) — лишнее уходит в «+N» целыми значками.
+        .fixedSize()
     }
 }

@@ -185,4 +185,32 @@ final class HiddenWindow {
         window.orderOut(nil)
         window.contentView = nil
     }
+
+    /// Снимок настоящей отрисовки окна (как его рисует AppKit с системными списками и ползунками, а не `ImageRenderer` листов) — в PNG.
+    /// Окно за экранами и прозрачное: снимок берётся из слоёв самого вида, экран владельца не читается.
+    @discardableResult
+    func snapshot(to url: URL, scale: CGFloat = 2) -> Bool {
+        host.layoutSubtreeIfNeeded()
+        let size = host.bounds.size
+        guard size.width > 0, size.height > 0, let layer = host.layer,
+              let context = CGContext(
+                data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return false }
+        context.scaleBy(x: scale, y: scale)
+        // Под видом — цвет окна в его теме: у окна тестов фона нет, и прозрачное на снимке читалось бы белым (шапка — белым по белому).
+        var fill = CGColor(gray: 0.5, alpha: 1)
+        window.effectiveAppearance.performAsCurrentDrawingAppearance { fill = NSColor.windowBackgroundColor.cgColor }
+        context.setFillColor(fill)
+        context.fill(CGRect(origin: .zero, size: size))
+        // Слой вида сам лежит «сверху вниз», а растр CoreGraphics — «снизу вверх»: переворачиваем, чтобы снимок был не вверх ногами.
+        context.translateBy(x: 0, y: size.height)
+        context.scaleBy(x: 1, y: -1)
+        layer.render(in: context)
+        guard let image = context.makeImage() else { return false }
+        let rep = NSBitmapImageRep(cgImage: image)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return false }
+        return (try? data.write(to: url)) != nil
+    }
 }
