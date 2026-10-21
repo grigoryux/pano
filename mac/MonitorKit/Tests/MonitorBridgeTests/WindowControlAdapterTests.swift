@@ -125,7 +125,10 @@ struct WindowControlAdapterTests {
         profile.pin([record], at: t0)
         try WindowsStore(url: file).save(WindowsDocument(profiles: ["set-1": profile]))
         let infos = await adapter.profileInfo()
-        #expect(infos == [WindowProfileInfo(setID: "set-1", pinnedCount: 1, pinnedAt: t0)])
+        let first = try #require(profile.activeArrangement)
+        #expect(infos == [WindowProfileInfo(
+            setID: "set-1", pinnedCount: 1, pinnedAt: t0,
+            arrangements: [ArrangementInfo(id: first.id, name: "Расстановка 1", windows: 1, savedAt: t0, isActive: true)])])
     }
 
     @Test("Призраки: записи слоя окон становятся призраками холста — те же номера, экраны, доли, закрепление, состояние и приложение (для значка)")

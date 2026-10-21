@@ -33,9 +33,11 @@ enum DesktopPinning {
         var windowNumbers: [UUID: Int]
     }
 
+    /// - Parameter copyCarried: записи переносятся в НОВУЮ расстановку («Запомнить как новую»): перенесённые из выбранной — копии под
+    ///   новыми номерами, чтобы у расстановок не было общих записей (правка одной не задевала другую).
     static func merge(
         snapshot: [WindowRecord], pinned: [WindowRecord], lastGood: [WindowRecord], scan: WindowScan, layout: DesktopLayout,
-        slotBounds: [SlotID: CGRect], makeID: () -> UUID = { UUID() }
+        slotBounds: [SlotID: CGRect], copyCarried: Bool = false, makeID: () -> UUID = { UUID() }
     ) -> Result {
         // Неоткрытые существующие обычные столы — по порядку экранов и столов.
         var hidden: [String] = []
@@ -64,8 +66,8 @@ enum DesktopPinning {
                 let here = windows[desktopID]?[bundleID] ?? []
                 for (record, window) in assign(candidates, to: here, slotBounds: slotBounds) {
                     var kept = record
+                    if fromPinned.isEmpty || copyCarried { kept.id = makeID() }
                     if fromPinned.isEmpty {
-                        kept.id = makeID()
                         result.filled += 1
                     } else {
                         result.carried += 1

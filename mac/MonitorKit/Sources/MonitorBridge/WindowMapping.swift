@@ -105,15 +105,23 @@ enum WindowMapping {
 
     /// Что записано для каждого набора экранов: сколько окон закреплено и в «последнем удачном» снимке и когда. Ключ — отпечаток набора
     /// (тот же, что у раскладки), поэтому окно склеивает раскладку и окна одного набора в одну строку.
+    /// Расстановки набора — по порядку создания, выбранная отмечена; «закреплено» (`pinnedCount`, `pinnedAt`, `pinnedDesktops`) —
+    /// выбранной расстановки. Имя расстановки — текст владельца: оно идёт только окну (из `windows.json`), в журнал не попадает.
     static func profileInfos(_ document: WindowsDocument) -> [WindowProfileInfo] {
         document.profiles.values.map { profile in
             WindowProfileInfo(
                 setID: profile.fingerprint,
                 pinnedCount: profile.pinned.map(\.count),
-                pinnedAt: profile.pinned == nil ? nil : profile.pinnedAt,
+                pinnedAt: profile.pinnedAt,
                 lastGoodCount: profile.lastGood.isEmpty ? nil : profile.lastGood.count,
                 lastGoodAt: profile.lastGood.isEmpty ? nil : profile.lastGoodAt,
-                pinnedDesktops: desktopCount(profile.pinned ?? []))
+                pinnedDesktops: desktopCount(profile.pinned ?? []),
+                arrangements: profile.arrangements.map { arrangement in
+                    ArrangementInfo(
+                        id: arrangement.id, name: arrangement.name, windows: arrangement.records.count,
+                        desktops: desktopCount(arrangement.records), savedAt: arrangement.savedAt,
+                        isActive: arrangement.id == profile.activeArrangementID)
+                })
         }.sorted { $0.setID < $1.setID }
     }
 
@@ -210,6 +218,29 @@ enum WindowMapping {
         case .aborted where report.desktopChanged:
             .failed("рабочий стол сменился, пока окна запоминались — нажмите «Запомнить» ещё раз")
         case .aborted: .failed("экраны изменились во время записи — повторите")
+        case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
+        }
+    }
+
+    /// Итог «Запомнить как новую»: как у «Запомнить», плюс отказ по имени; стол сменился во время опроса — «повторите».
+    static func newArrangementResult(_ report: SaveReport) -> ActionResult {
+        switch report.outcome {
+        case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
+        case .aborted where report.desktopChanged: .failed("рабочий стол сменился, пока окна запоминались — повторите")
+        default: saveResult(report)
+        }
+    }
+
+    /// Итог выбора, переименования и удаления расстановки.
+    static func arrangementResult(_ outcome: ArrangementOutcome) -> ActionResult {
+        switch outcome {
+        case .done: .done()
+        case .unchanged: .nothingToDo
+        case .notFound: .failed("расстановка не найдена")
+        case .emptyName: .refused("имя пустое")
+        case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
+        case .readOnlyStore: .failed("файл окон записан более новой версией программы")
+        case .notWritten: .failed("не удалось записать файл окон — ничего не изменилось")
         }
     }
 
