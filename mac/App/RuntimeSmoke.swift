@@ -202,6 +202,22 @@ enum RuntimeSmoke {
             check("профили: окна записаны под тем же ключом, что раскладка набора",
                   infos.count == 1 && infos.first?.setID == layoutKey && infos.first?.pinnedCount == save.count,
                   "окон в списке \(infos.first?.pinnedCount ?? -1), ключи \(infos.first?.setID == layoutKey ? "совпали" : "РАЗОШЛИСЬ")")
+            // Расстановки (во временной папке, окна не двигаются): «Запомнить» создало первую; «как новую» — вторая и выбрана; выбор
+            // первой и удаление второй — снова одна, выбрана первая.
+            let first = infos.first?.arrangements ?? []
+            check("расстановки: «Запомнить» создало первую и выбрало её", first.count == 1 && first.first?.isActive == true,
+                  "расстановок \(first.count)")
+            let added = await windowAdapter.saveNewArrangement(named: "Проверка")
+            let two = await windowAdapter.profileInfo().first?.arrangements ?? []
+            check("расстановки: «Запомнить как новую» — вторая, выбрана она", added.kind == .done && two.count == 2 && two.last?.isActive == true,
+                  "\(added.kind), расстановок \(two.count), окон \(added.count ?? 0)")
+            if let firstID = first.first?.id, let secondID = two.last?.id, two.count == 2 {
+                let selected = await windowAdapter.selectArrangement(firstID)
+                let deleted = await windowAdapter.deleteArrangement(secondID)
+                let left = await windowAdapter.profileInfo().first?.arrangements ?? []
+                check("расстановки: выбор первой и удаление второй", selected.kind == .done && deleted.kind == .done && left.count == 1 && left.first?.id == firstID && left.first?.isActive == true,
+                      "расстановок \(left.count)")
+            }
         } else {
             print("        окна не проверены: у процесса нет права (для процесса из оболочки оно часто не наследуется)")
             windowsSkipped = true

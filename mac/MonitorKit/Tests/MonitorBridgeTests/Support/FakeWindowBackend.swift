@@ -18,6 +18,8 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         var watched: [Bool] = []
         var movePlacementResult = true
         var deleteResult = false
+        var newArrangement = SaveReport(outcome: .saved, records: 5)
+        var arrangementOutcome = ArrangementOutcome.done
     }
 
     let statuses: AsyncStream<MonitorWindows.WindowStatus>
@@ -83,7 +85,37 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         }
     }
 
+    func saveNewArrangement(named name: String) async -> SaveReport {
+        state.withLock {
+            $0.calls.append("saveNewArrangement")  // имя — текст владельца: в журнал вызовов стенда не пишется
+            return $0.newArrangement
+        }
+    }
+
+    func selectArrangement(_ id: String) async -> ArrangementOutcome {
+        state.withLock {
+            $0.calls.append("selectArrangement(\(id))")
+            return $0.arrangementOutcome
+        }
+    }
+
+    func renameArrangement(_ id: String, to name: String) async -> ArrangementOutcome {
+        state.withLock {
+            $0.calls.append("renameArrangement(\(id))")
+            return $0.arrangementOutcome
+        }
+    }
+
+    func deleteArrangement(_ id: String) async -> ArrangementOutcome {
+        state.withLock {
+            $0.calls.append("deleteArrangement(\(id))")
+            return $0.arrangementOutcome
+        }
+    }
+
     // Управление из тестов.
+    func set(newArrangement report: SaveReport) { state.withLock { $0.newArrangement = report } }
+    func set(arrangementOutcome outcome: ArrangementOutcome) { state.withLock { $0.arrangementOutcome = outcome } }
     func set(save report: SaveReport) { state.withLock { $0.save = report } }
     func set(restore report: RestoreReport) { state.withLock { $0.restore = report } }
     func set(undo report: UndoReport) { state.withLock { $0.undo = report } }

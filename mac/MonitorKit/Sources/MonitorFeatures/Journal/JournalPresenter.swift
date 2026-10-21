@@ -137,6 +137,10 @@ public enum JournalPresenter {
         "window.desktops": ("Рабочие столы: откуда программа их знает", "macwindow.on.rectangle", .neutral),
         "window.save_aborted": ("Окна не запомнены: рабочий стол сменился во время записи", "macwindow", .attention),
         "window.restore_postponed": ("Возврат окон отложен: рабочий стол сменился во время поиска окон", "macwindow", .neutral),
+        "window.arrangement_saved": ("Окна запомнены новой расстановкой", "macwindow", .good),
+        "window.arrangement_selected": ("Выбрана другая расстановка окон", "macwindow", .neutral),
+        "window.arrangement_renamed": ("Расстановка окон переименована", "macwindow", .neutral),
+        "window.arrangement_deleted": ("Расстановка окон удалена", "trash", .neutral),
         // Устаревшие виды (первые наброски; `screens.*` писались без `power.`)
         "screens.sleep": ("Экраны уснули", "display", .neutral),
         "screens.wake": ("Экраны проснулись", "display", .neutral),
@@ -180,7 +184,7 @@ public enum JournalPresenter {
         "step": "шаг", "code": "код", "screens": "экраны", "dy": "сдвиг", "win": "окон на экранах", "win_all": "окон всего",
         "found": "версия файла", "current": "набор подключён сейчас",
         "source": "источник", "carried": "перенесено с неоткрытых столов", "filled": "добавлено из последнего удачного",
-        "unanswered": "окон без ответа о столе", "retry": "повторю сам",
+        "unanswered": "окон без ответа о столе", "retry": "повторю сам", "arrangements": "расстановок", "selected": "была выбрана",
     ]
 
     /// Единицы у чисел: число и единица стоят вместе («заняло: 25031 мс»).

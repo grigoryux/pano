@@ -254,6 +254,8 @@ public struct SaveReport: Sendable, Equatable {
         /// Файл профилей записан более новой сборкой: сохранить нельзя.
         case readOnlyStore
         case aborted
+        /// «Запомнить как новую»: имя длиннее `WindowArrangement.maximumNameLength` знаков.
+        case nameTooLong
     }
 
     public var outcome: Outcome
@@ -289,4 +291,21 @@ public struct UndoReport: Sendable, Equatable {
     public init(outcome: Outcome) {
         self.outcome = outcome
     }
+}
+
+/// Итог выбора, переименования и удаления расстановки.
+public enum ArrangementOutcome: Sendable, Equatable {
+    case done
+    /// Менять нечего: эта расстановка уже выбрана или имя то же.
+    case unchanged
+    /// Такой расстановки нет ни у одного набора экранов.
+    case notFound
+    /// Имя пустое после обрезки пробелов.
+    case emptyName
+    /// Имя длиннее `WindowArrangement.maximumNameLength` знаков.
+    case nameTooLong
+    /// Файл окон записан более новой сборкой: менять нельзя.
+    case readOnlyStore
+    /// Файл окон не записался: ничего не изменилось.
+    case notWritten
 }

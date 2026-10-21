@@ -33,6 +33,12 @@ public protocol WindowLayerBackend: Sendable {
     func movePlacement(recordID: UUID, slot: SlotID, frac: CGRect) async -> Bool
     /// Удаляет окна набора экранов по отпечатку; `false` — для набора окон не записано или файл не записался.
     func deleteProfile(fingerprint: String) async -> Bool
+    /// «Запомнить как новую»: снимок окон всех рабочих столов новой расстановкой с этим именем; она становится выбранной.
+    func saveNewArrangement(named name: String) async -> SaveReport
+    /// Выбрать расстановку (окна не двигаются), переименовать, удалить.
+    func selectArrangement(_ id: String) async -> ArrangementOutcome
+    func renameArrangement(_ id: String, to name: String) async -> ArrangementOutcome
+    func deleteArrangement(_ id: String) async -> ArrangementOutcome
 }
 
 extension WindowCoordinator: WindowLayerBackend {}
@@ -184,12 +190,29 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         return removed ? .done() : .nothingToDo
     }
 
-    // MARK: Расстановки (договор; слой окон подключает исполнитель расстановок)
+    // MARK: Расстановки
 
-    public func saveNewArrangement(named name: String) async -> ActionResult { .failed(Self.arrangementsPending) }
-    public func selectArrangement(_ id: String) async -> ActionResult { .failed(Self.arrangementsPending) }
-    public func renameArrangement(_ id: String, to name: String) async -> ActionResult { .failed(Self.arrangementsPending) }
-    public func deleteArrangement(_ id: String) async -> ActionResult { .failed(Self.arrangementsPending) }
+    public func saveNewArrangement(named name: String) async -> ActionResult {
+        let report = await backend.saveNewArrangement(named: name)
+        publish(await backend.status())
+        return WindowMapping.newArrangementResult(report)
+    }
 
-    static let arrangementsPending = "несколько расстановок пока не подключены"
+    public func selectArrangement(_ id: String) async -> ActionResult {
+        let outcome = await backend.selectArrangement(id)
+        publish(await backend.status())
+        return WindowMapping.arrangementResult(outcome)
+    }
+
+    public func renameArrangement(_ id: String, to name: String) async -> ActionResult {
+        let outcome = await backend.renameArrangement(id, to: name)
+        publish(await backend.status())
+        return WindowMapping.arrangementResult(outcome)
+    }
+
+    public func deleteArrangement(_ id: String) async -> ActionResult {
+        let outcome = await backend.deleteArrangement(id)
+        publish(await backend.status())
+        return WindowMapping.arrangementResult(outcome)
+    }
 }

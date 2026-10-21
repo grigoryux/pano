@@ -191,6 +191,10 @@ public actor WindowCoordinator {
     /// Сколько раз подряд проход откладывался из-за смены стола (предел — `maximumDesktopPostponements`).
     private var postponedInARow = 0
 
+    /// Последний опрос окон, по которому строился план (и поколение фаз экранов): при смене выбранной расстановки призраки и рамки
+    /// новой пересчитываются по нему, без нового опроса Accessibility. Только память.
+    private var lastPlanInput: (scan: WindowScan, areas: [SlotID: DisplayArea], generation: Int)?
+
     /// Окна, которые последний план сдвинул бы (номер окна оконного сервера → запись и где окно стояло): оранжевые рамки на холсте.
     /// Только по надёжным столам опроса и только для видимых окон; окно с тех пор сдвинулось — рамки нет (план устарел).
     private struct Misplaced: Equatable {
@@ -330,6 +334,7 @@ public actor WindowCoordinator {
         generation += 1
         cancelBackgroundWork()
         postponedInARow = 0
+        lastPlanInput = nil
         restoreProgress = nil  // идущий проход прервётся сам: поколение сменилось
         cadence.invalidate()
         updater.invalidateBaseline()
@@ -506,17 +511,43 @@ public actor WindowCoordinator {
         ])
     }
 
-    /// «Сохранить окна для этого набора» (`pinned: true`) — закрепляет полный снимок; условия снимка не проверяются,
-    /// это явное действие владельца, но нужен подтверждённый набор экранов. По надёжным столам опроса (точный источник) закрепление
-    /// помнит и неоткрытые столы (`DesktopPinning`); открытый стол сменился за время опроса — отказ: окна опроса с разных столов.
+    /// Что записывает снимок окон по кнопке владельца.
+    private enum SaveTarget: Equatable {
+        /// «Последнее хорошее» сейчас (только при открытых условиях снимка).
+        case lastGood
+        /// «Запомнить»: выбранная расстановка; расстановок нет — первая, «Расстановка 1».
+        case activeArrangement
+        /// «Запомнить как новую»: новая расстановка с этим именем (пустое — «Расстановка N»).
+        case newArrangement(String)
+    }
+
+    /// «Запомнить» (`pinned: true`) — полный снимок окон набора в ВЫБРАННУЮ расстановку (её нет — создаётся первая); условия снимка
+    /// не проверяются, это явное действие владельца, но нужен подтверждённый набор экранов. По надёжным столам опроса (точный
+    /// источник) снимок помнит и неоткрытые столы (`DesktopPinning`); открытый стол сменился за время опроса — отказ: окна опроса
+    /// с разных столов.
     /// `pinned: false` — немедленно обновить «последнее хорошее», если условия открыты.
     public func saveNow(pinned: Bool) async -> SaveReport {
+        await save(pinned ? .activeArrangement : .lastGood)
+    }
+
+    /// «Запомнить как новую»: тот же снимок всех рабочих столов, что у «Запомнить» (неоткрытые столы — перенос из ВЫБРАННОЙ сейчас
+    /// расстановки, иначе из «последнего хорошего»), новой расстановкой с этим именем; она становится выбранной, прежняя цела.
+    /// Имя пустое — «Расстановка N»; длиннее 40 знаков — отказ до опроса окон.
+    public func saveNewArrangement(named name: String) async -> SaveReport {
+        switch WindowArrangement.check(name: name) {
+        case .tooLong: return SaveReport(outcome: .nameTooLong)
+        case .empty: return await save(.newArrangement(""))
+        case .valid(let valid): return await save(.newArrangement(valid))
+        }
+    }
+
+    private func save(_ target: SaveTarget) async -> SaveReport {
         guard let epoch else { return SaveReport(outcome: .displaysNotVerified) }
         guard storeWritable else { return SaveReport(outcome: .readOnlyStore) }
         let gen = generation  // до любого ожидания: набор экранов мог смениться, пока шла проба права
         guard await ensureTrusted() else { return SaveReport(outcome: .noPermission) }
         guard gen == generation else { return SaveReport(outcome: .aborted) }
-        if !pinned {
+        if target == .lastGood {
             let status = gate.status(at: time.now())
             if !status.isOpen { return SaveReport(outcome: .captureClosed(status.blocks)) }
         }
@@ -525,50 +556,173 @@ public actor WindowCoordinator {
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return SaveReport(outcome: .aborted) }
 
-        // Открытый стол сменился за время опроса: окна опроса — с разных столов. Ни закрепление, ни «последнее хорошее» по такому
+        // Открытый стол сменился за время опроса: окна опроса — с разных столов. Ни расстановка, ни «последнее хорошее» по такому
         // опросу не пишутся.
         if scan.desktopsChangedDuringScan {
-            if pinned {
-                log("window.save_aborted", ["why": "desktop_changed"])
-            } else {
+            if target == .lastGood {
                 log("window.capture_discarded", ["why": "desktop_changed"])
+            } else {
+                log("window.save_aborted", ["why": "desktop_changed"])
             }
             return SaveReport(outcome: .aborted, desktopChanged: true)
         }
-        if pinned {
-            let profile = document.profile(for: epoch.fingerprint)
-            let known = profile?.lastGood ?? []
-            var records = updater.snapshot(scan: scan.windows, areas: areas, knownRecords: known, at: wallDate())
-            var merged: DesktopPinning.Result?
-            if let layout = scan.reliableLayout {
-                merged = DesktopPinning.merge(
-                    snapshot: records, pinned: profile?.pinned ?? [], lastGood: known, scan: scan, layout: layout,
-                    slotBounds: areas.mapValues(\.bounds))
-                records = merged?.records ?? records
-            }
-            guard !records.isEmpty else { return SaveReport(outcome: .nothingToSave) }
-            let date = wallDate()
-            document.withProfile(for: epoch.fingerprint) { $0.pin(records, at: date) }
-            persist()
-            // Перенесённые записи неоткрытых столов — в паре с теми окнами оконного сервера, к которым их назначил перенос.
-            for (id, number) in merged?.windowNumbers ?? [:] {
-                if let pid = scan.cgOnly.first(where: { $0.number == number })?.pid { pairedWindows[id] = PairedWindow(number: number, pid: pid) }
-            }
-            noteGhosts(scan: scan, areas: areas, epoch: epoch)
-            log("window.save", [
-                "pinned": true, "records": .int(records.count), "carried": .int(merged?.carried ?? 0), "filled": .int(merged?.filled ?? 0),
-                "unanswered": .int(merged?.unanswered ?? 0),
-            ])
+        guard target != .lastGood else {
+            guard gate.isOpen(at: time.now()) else { return SaveReport(outcome: .captureClosed(gate.status(at: time.now()).blocks)) }
+            applyCapture(scan: scan, areas: areas, epoch: epoch)
             publishStatus()
-            return SaveReport(outcome: .saved, records: records.count)
+            return SaveReport(outcome: .saved, records: document.profile(for: epoch.fingerprint)?.lastGood.count ?? 0)
         }
-        guard gate.isOpen(at: time.now()) else { return SaveReport(outcome: .captureClosed(gate.status(at: time.now()).blocks)) }
-        applyCapture(scan: scan, areas: areas, epoch: epoch)
+
+        let profile = document.profile(for: epoch.fingerprint)
+        let known = profile?.lastGood ?? []
+        let isNew = target != .activeArrangement
+        var records = updater.snapshot(scan: scan.windows, areas: areas, knownRecords: known, at: wallDate())
+        var merged: DesktopPinning.Result?
+        if let layout = scan.reliableLayout {
+            // У новой расстановки свои номера записей: перенесённые из выбранной — копии, а не те же записи.
+            merged = DesktopPinning.merge(
+                snapshot: records, pinned: profile?.pinned ?? [], lastGood: known, scan: scan, layout: layout,
+                slotBounds: areas.mapValues(\.bounds), copyCarried: isNew)
+            records = merged?.records ?? records
+        }
+        guard !records.isEmpty else { return SaveReport(outcome: .nothingToSave) }
+        let date = wallDate()
+        let previous = Set(profile?.activeRecords.map(\.id) ?? [])
+        document.withProfile(for: epoch.fingerprint) { profile in
+            if case .newArrangement(let name) = target {
+                profile.addArrangement(named: name.isEmpty ? WindowArrangement.defaultName(among: profile.arrangements) : name, records: records, at: date)
+            } else {
+                profile.pin(records, at: date)
+            }
+        }
+        persist()
+        if isNew { forgetArrangementState(previous: previous) }  // выбрана новая: привязанное к записям прежней не годится
+        // Перенесённые записи неоткрытых столов — в паре с теми окнами оконного сервера, к которым их назначил перенос.
+        for (id, number) in merged?.windowNumbers ?? [:] {
+            if let pid = scan.cgOnly.first(where: { $0.number == number })?.pid { pairedWindows[id] = PairedWindow(number: number, pid: pid) }
+        }
+        noteGhosts(scan: scan, areas: areas, epoch: epoch)
+        var fields: [String: LogValue] = [
+            "records": .int(records.count), "carried": .int(merged?.carried ?? 0), "filled": .int(merged?.filled ?? 0),
+            "unanswered": .int(merged?.unanswered ?? 0), "arrangements": .int(document.profile(for: epoch.fingerprint)?.arrangements.count ?? 0),
+        ]
+        if isNew {
+            log("window.arrangement_saved", fields)
+        } else {
+            fields["pinned"] = true
+            log("window.save", fields)
+        }
         publishStatus()
-        return SaveReport(outcome: .saved, records: document.profile(for: epoch.fingerprint)?.lastGood.count ?? 0)
+        return SaveReport(outcome: .saved, records: records.count)
     }
 
-    /// Снять закрепление: дальше восстановление идёт по «последнему хорошему».
+    // MARK: Расстановки
+
+    /// Выбрать расстановку (её вернут «Вернуть» и «Возвращать само»). Окна НЕ двигает: это делает «Вернуть». Расстановка текущего
+    /// набора экранов — всё, что было привязано к записям прежней, сбрасывается, призраки и рамки новой — по последнему опросу.
+    @discardableResult
+    public func selectArrangement(_ id: String) -> ArrangementOutcome {
+        guard storeWritable else { return .readOnlyStore }
+        guard let fingerprint = fingerprint(ofArrangement: id) else { return .notFound }
+        guard let profile = document.profile(for: fingerprint), profile.activeArrangementID != id else { return .unchanged }
+        let before = document
+        let previous = Set(profile.activeRecords.map(\.id))
+        document.withProfile(for: fingerprint) { $0.selectArrangement(id) }
+        guard persist() else {
+            document = before
+            return .notWritten
+        }
+        if epoch?.fingerprint == fingerprint { arrangementSwitched(previous: previous) }
+        log("window.arrangement_selected", [
+            "records": .int(document.profile(for: fingerprint)?.activeRecords.count ?? 0), "current": .bool(epoch?.fingerprint == fingerprint),
+        ])
+        publishStatus()
+        return .done
+    }
+
+    /// Переименовать расстановку: пустое имя после обрезки пробелов или длиннее 40 знаков — отказ.
+    @discardableResult
+    public func renameArrangement(_ id: String, to name: String) -> ArrangementOutcome {
+        let clean: String
+        switch WindowArrangement.check(name: name) {
+        case .empty: return .emptyName
+        case .tooLong: return .nameTooLong
+        case .valid(let valid): clean = valid
+        }
+        guard storeWritable else { return .readOnlyStore }
+        guard let fingerprint = fingerprint(ofArrangement: id) else { return .notFound }
+        guard document.profile(for: fingerprint)?.arrangements.first(where: { $0.id == id })?.name != clean else { return .unchanged }
+        let before = document
+        document.withProfile(for: fingerprint) { $0.renameArrangement(id, to: clean) }
+        guard persist() else {
+            document = before
+            return .notWritten
+        }
+        log("window.arrangement_renamed")
+        publishStatus()
+        return .done
+    }
+
+    /// Удалить расстановку. Удалили выбранную — выбранной становится соседняя (предыдущая, иначе следующая); удалили последнюю —
+    /// расстановок нет, возврат идёт по «последнему хорошему».
+    @discardableResult
+    public func deleteArrangement(_ id: String) -> ArrangementOutcome {
+        guard storeWritable else { return .readOnlyStore }
+        guard let fingerprint = fingerprint(ofArrangement: id), let profile = document.profile(for: fingerprint) else { return .notFound }
+        let before = document
+        let previous = Set(profile.activeRecords.map(\.id))
+        let wasSelected = profile.activeArrangementID == id
+        document.withProfile(for: fingerprint) { $0.deleteArrangement(id) }
+        guard persist() else {
+            document = before
+            return .notWritten
+        }
+        if wasSelected, epoch?.fingerprint == fingerprint { arrangementSwitched(previous: previous) }
+        log("window.arrangement_deleted", [
+            "arrangements": .int(document.profile(for: fingerprint)?.arrangements.count ?? 0), "selected": .bool(wasSelected),
+        ])
+        publishStatus()
+        return .done
+    }
+
+    /// У какого набора экранов эта расстановка (номера расстановок уникальны): сначала текущий набор, затем остальные по порядку.
+    private func fingerprint(ofArrangement id: String) -> String? {
+        let current = epoch?.fingerprint
+        let order = (current.map { [$0] } ?? []) + document.profiles.keys.sorted().filter { $0 != current }
+        return order.first { document.profile(for: $0)?.arrangements.contains(where: { $0.id == id }) == true }
+    }
+
+    /// Выбранная расстановка текущего набора сменилась (выбор, «как новую», удаление выбранной): всё, что было привязано к записям
+    /// прежней, сбрасывается — отложенные и их повтор, «поставлено нами», «то же окно», рамки, призраки. Проверка прежнего возврата и
+    /// отложенные повторы отменяются: иначе они двинули бы окна уже по новой расстановке, а выбор окна не двигает. Автовозврат после
+    /// переподключения (если он ждёт своего срока) остаётся: он вернёт выбранную. Счётчики попыток и «владелец сдвинул сам» ведутся по
+    /// номерам записей: у записей новой расстановки они и так с нуля.
+    private func forgetArrangementState(previous: Set<UUID>) {
+        ledger.clear()
+        retryTimer?.task.cancel()
+        retryTimer = nil
+        verifyTimer?.task.cancel()
+        verifyTimer = nil
+        postponedTimer?.task.cancel()
+        postponedTimer = nil
+        postponedPass = nil
+        if let deferred = deferredPass, deferred.origin != .verified { deferredPass = nil }
+        placedHandles = placedHandles.filter { !previous.contains($0.key) }
+        pairedWindows = pairedWindows.filter { !previous.contains($0.key) }
+        ghostStates = [:]
+        forgetMisplaced(recordIDs: nil)
+        cadence.invalidate()
+    }
+
+    /// То же — и призраки, оранжевые рамки и «то же окно» новой расстановки по последнему опросу этого набора, без нового опроса.
+    private func arrangementSwitched(previous: Set<UUID>) {
+        forgetArrangementState(previous: previous)
+        if let epoch, let last = lastPlanInput, last.generation == generation {
+            noteGhosts(scan: last.scan, areas: last.areas, epoch: epoch)
+        }
+    }
+
+    /// Снять закрепление: расстановок набора больше нет, дальше восстановление идёт по «последнему хорошему».
     @discardableResult
     public func clearPinned() -> Bool {
         guard let fingerprint = epoch?.fingerprint, document.profile(for: fingerprint)?.pinned != nil else { return false }
@@ -849,7 +1003,7 @@ public actor WindowCoordinator {
         let roll = settings.generationRollInterval
         document.withProfile(for: epoch.fingerprint) { profile in
             if isPinned {
-                profile.pinned = records  // время закрепления прежнее: это правка закреплённого, а не новое закрепление
+                profile.replaceActiveRecords(records)  // запись ВЫБРАННОЙ расстановки; время прежнее: это правка, а не новое «Запомнить»
             } else {
                 profile.updateLastGood(records, at: date, rollInterval: roll)
             }
@@ -939,6 +1093,7 @@ public actor WindowCoordinator {
             return
         }
         let records = profile.activeRecords
+        lastPlanInput = (scan, areas, generation)
         let plan = RestorePlanner.plan(records: records, scan: scan, areas: areas, options: planOptions(only: nil, manual: false))
         rememberGhosts(of: plan, records: records, only: nil)
         rememberPairs(plan.pairs, records: records, scan: scan)
@@ -1207,6 +1362,7 @@ public actor WindowCoordinator {
             guard !scan.desktopsChangedDuringScan else { return postponeForDesktopChange(origin: origin, only: only) }
             postponedInARow = 0
         }
+        lastPlanInput = (scan, areas, generation)
 
         // Явное действие игнорирует счётчики и «владелец сдвинул»; применённое явное — ещё и стирает их.
         let isManual = origin == .manual

@@ -2,14 +2,61 @@ import CoreGraphics
 import Foundation
 import MonitorCore
 
-/// Окна одного набора экранов (по отпечатку набора) в двух слоях.
+/// Расстановка окон одного набора экранов («Работа», «Монтаж»): закреплённые записи окон всех рабочих столов, имя от владельца и
+/// время. Положение и разрешение самих экранов у расстановок общее (раскладка слоя экранов) и сюда не входит.
+/// ⛔ Имя — текст владельца: живёт только в `windows.json` и в памяти, в журнал не попадает.
+public struct WindowArrangement: Codable, Sendable, Equatable, Identifiable {
+    /// Больше стольких знаков (после обрезки пробелов по краям) имя не бывает.
+    public static let maximumNameLength = 40
+
+    /// Устойчивый номер: не меняется при переименовании.
+    public var id: String
+    public var name: String
+    public var records: [WindowRecord]
+    /// Когда запомнена («Запомнить») последний раз; перенос призрака время не меняет.
+    public var savedAt: Date?
+
+    public init(id: String = UUID().uuidString, name: String, records: [WindowRecord], savedAt: Date?) {
+        self.id = id
+        self.name = name
+        self.records = records
+        self.savedAt = savedAt
+    }
+
+    public enum NameCheck: Sendable, Equatable {
+        case valid(String)
+        case empty
+        case tooLong
+    }
+
+    /// Имя от владельца: пробелы и переводы строк по краям обрезаются; пустое — `.empty`, длиннее 40 знаков — `.tooLong`.
+    public static func check(name raw: String) -> NameCheck {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return .empty }
+        return name.count > maximumNameLength ? .tooLong : .valid(name)
+    }
+
+    /// «Расстановка N» с первым свободным N: так называется расстановка, которой владелец не дал имени.
+    public static func defaultName(among existing: [WindowArrangement]) -> String {
+        let taken = Set(existing.map(\.name))
+        var number = 1
+        while taken.contains("Расстановка \(number)") { number += 1 }
+        return "Расстановка \(number)"
+    }
+}
+
+/// Окна одного набора экранов (по отпечатку набора).
 ///
-/// - `pinned` — «закреплённое»: ставится ТОЛЬКО явным действием владельца и сам не меняется;
-/// - `lastGood` — «последнее хорошее»: обновляется само, но только по условиям `CaptureGate` и только дельтами
-///   (`ProfileUpdater`). Одно прежнее поколение хранится рядом: если в «последнее хорошее» всё же попало лишнее,
-///   на шаг назад вернуться можно.
+/// - `arrangements` — расстановки по порядку создания и выбранная (`activeArrangementID`): ставятся и меняются ТОЛЬКО явными
+///   действиями владельца («Запомнить» обновляет выбранную, «Запомнить как новую» добавляет, выбор, переименование, удаление);
+/// - `lastGood` — «последнее хорошее», одно на набор: обновляется само, но только по условиям `CaptureGate` и только дельтами
+///   (`ProfileUpdater`). Одно прежнее поколение хранится рядом: если в «последнее хорошее» всё же попало лишнее, на шаг назад
+///   вернуться можно.
 ///
-/// Для восстановления берётся закреплённое, а при его отсутствии — последнее хорошее.
+/// Для восстановления берётся выбранная расстановка («закреплённое», `pinned`), а когда расстановок нет — последнее хорошее.
+///
+/// Файл: прежние сборки знают только `pinned`, поэтому оно пишется и дальше — копией выбранной расстановки: прежняя сборка вернёт
+/// выбранную. Файл прежней сборки (без `arrangements`) читается так: его `pinned` — одна расстановка «Расстановка 1», выбранная.
 public struct WindowProfile: Codable, Sendable, Equatable {
     public enum Layer: String, Codable, Sendable {
         case pinned
@@ -17,8 +64,9 @@ public struct WindowProfile: Codable, Sendable, Equatable {
     }
 
     public var fingerprint: String
-    public var pinned: [WindowRecord]?
-    public var pinnedAt: Date?
+    /// Расстановки по порядку создания. Если они есть, одна из них выбрана.
+    public private(set) var arrangements: [WindowArrangement]
+    public private(set) var activeArrangementID: String?
     public var lastGood: [WindowRecord]
     public var lastGoodAt: Date?
     public var previousLastGood: [WindowRecord]?
@@ -29,31 +77,106 @@ public struct WindowProfile: Codable, Sendable, Equatable {
 
     public init(fingerprint: String) {
         self.fingerprint = fingerprint
+        self.arrangements = []
         self.lastGood = []
+    }
+
+    /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать само»); `nil` — расстановок нет.
+    public var activeArrangement: WindowArrangement? {
+        activeArrangementID.flatMap { id in arrangements.first { $0.id == id } }
+    }
+
+    /// «Закреплённое» — записи выбранной расстановки; `nil` — расстановок нет.
+    public var pinned: [WindowRecord]? {
+        activeArrangement.flatMap { $0.records.isEmpty ? nil : $0.records }
+    }
+
+    /// Когда запомнена выбранная расстановка.
+    public var pinnedAt: Date? {
+        pinned == nil ? nil : activeArrangement?.savedAt
     }
 
     /// Какой слой пойдёт в восстановление; `nil` — профиль пуст.
     public var activeLayer: Layer? {
-        if let pinned, !pinned.isEmpty { return .pinned }
+        if pinned != nil { return .pinned }
         return lastGood.isEmpty ? nil : .lastGood
     }
 
-    /// Записи для восстановления: закреплённое, иначе последнее хорошее.
+    /// Записи для восстановления: выбранная расстановка, иначе последнее хорошее.
     public var activeRecords: [WindowRecord] {
-        if let pinned, !pinned.isEmpty { return pinned }
-        return lastGood
+        pinned ?? lastGood
     }
 
-    /// Явное действие владельца «сохранить окна для этого набора». Пустой список не закрепляется.
+    /// «Запомнить»: записи ВЫБРАННОЙ расстановки заменяются этими; расстановок нет — создаётся первая («Расстановка 1») и
+    /// становится выбранной. Пустой список не запоминается.
     public mutating func pin(_ records: [WindowRecord], at date: Date) {
         guard !records.isEmpty else { return }
-        pinned = records
-        pinnedAt = date
+        if let index = activeIndex {
+            arrangements[index].records = records
+            arrangements[index].savedAt = date
+        } else {
+            addArrangement(named: WindowArrangement.defaultName(among: arrangements), records: records, at: date)
+        }
     }
 
+    /// «Запомнить как новую»: новая расстановка в конце списка; она становится выбранной. Возвращает её номер (пустой список —
+    /// ничего не добавлено, `nil`).
+    @discardableResult
+    public mutating func addArrangement(named name: String, records: [WindowRecord], at date: Date, id: String = UUID().uuidString) -> String? {
+        guard !records.isEmpty else { return nil }
+        arrangements.append(WindowArrangement(id: id, name: name, records: records, savedAt: date))
+        activeArrangementID = id
+        return id
+    }
+
+    /// Правка записей выбранной расстановки без нового запоминания (перенос призрака владельцем): время прежнее.
+    public mutating func replaceActiveRecords(_ records: [WindowRecord]) {
+        guard let index = activeIndex, !records.isEmpty else { return }
+        arrangements[index].records = records
+    }
+
+    /// Выбрать расстановку. `false` — такой нет.
+    @discardableResult
+    public mutating func selectArrangement(_ id: String) -> Bool {
+        guard arrangements.contains(where: { $0.id == id }) else { return false }
+        activeArrangementID = id
+        return true
+    }
+
+    /// Переименовать (имя уже проверено `WindowArrangement.check`). `false` — такой нет.
+    @discardableResult
+    public mutating func renameArrangement(_ id: String, to name: String) -> Bool {
+        guard let index = arrangements.firstIndex(where: { $0.id == id }) else { return false }
+        arrangements[index].name = name
+        return true
+    }
+
+    /// Удалить расстановку. Удалили выбранную — выбранной становится соседняя (предыдущая, иначе следующая); удалили последнюю —
+    /// расстановок нет, восстановление идёт по «последнему хорошему». `false` — такой нет.
+    @discardableResult
+    public mutating func deleteArrangement(_ id: String) -> Bool {
+        guard let index = arrangements.firstIndex(where: { $0.id == id }) else { return false }
+        arrangements.remove(at: index)
+        if activeArrangementID == id {
+            activeArrangementID = arrangements.isEmpty ? nil : arrangements[max(0, index - 1)].id
+        }
+        return true
+    }
+
+    /// Снять закрепление: расстановок больше нет, дальше восстановление идёт по «последнему хорошему».
     public mutating func unpin() {
-        pinned = nil
-        pinnedAt = nil
+        arrangements = []
+        activeArrangementID = nil
+    }
+
+    private var activeIndex: Int? {
+        activeArrangementID.flatMap { id in arrangements.firstIndex { $0.id == id } }
+    }
+
+    /// Номер расстановки, в которую превращается `pinned` файла прежней сборки: один и тот же при каждом чтении, пока файл не
+    /// перезаписан (иначе выбор в окне программы терялся бы между чтениями).
+    static func migratedArrangementID(_ fingerprint: String) -> String {
+        "pinned-\(fingerprint)"
     }
 
     /// Новое «последнее хорошее». Поколение сдвигается (прежнее содержимое уходит в `previousLastGood`, одно, старое
@@ -100,19 +223,48 @@ public struct WindowProfile: Codable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case fingerprint, pinned, pinnedAt, lastGood, lastGoodAt, previousLastGood, previousLastGoodAt, generationStartedAt
+        case arrangements, activeArrangement
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         fingerprint = try container.decode(String.self, forKey: .fingerprint)
-        let pinned = try container.decodeIfPresent([WindowRecord].self, forKey: .pinned)
-        self.pinned = (pinned?.isEmpty ?? true) ? nil : pinned
-        pinnedAt = try container.decodeIfPresent(Date.self, forKey: .pinnedAt)
         lastGood = try container.decodeIfPresent([WindowRecord].self, forKey: .lastGood) ?? []
         lastGoodAt = try container.decodeIfPresent(Date.self, forKey: .lastGoodAt)
         previousLastGood = try container.decodeIfPresent([WindowRecord].self, forKey: .previousLastGood)
         previousLastGoodAt = try container.decodeIfPresent(Date.self, forKey: .previousLastGoodAt)
         generationStartedAt = try container.decodeIfPresent(Date.self, forKey: .generationStartedAt)
+        if let stored = try container.decodeIfPresent([WindowArrangement].self, forKey: .arrangements) {
+            // Пустые расстановки не бывают (запоминается только непустое): попавшие в файл руками — отбрасываются.
+            arrangements = stored.filter { !$0.records.isEmpty }
+            let active = try container.decodeIfPresent(String.self, forKey: .activeArrangement)
+            activeArrangementID = arrangements.contains { $0.id == active } ? active : arrangements.first?.id
+        } else if let pinned = try container.decodeIfPresent([WindowRecord].self, forKey: .pinned), !pinned.isEmpty {
+            // Файл прежней сборки: закреплённое — одна расстановка «Расстановка 1», выбранная.
+            let migrated = WindowArrangement(
+                id: Self.migratedArrangementID(fingerprint), name: WindowArrangement.defaultName(among: []), records: pinned,
+                savedAt: try container.decodeIfPresent(Date.self, forKey: .pinnedAt))
+            arrangements = [migrated]
+            activeArrangementID = migrated.id
+        } else {
+            arrangements = []
+            activeArrangementID = nil
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(fingerprint, forKey: .fingerprint)
+        // Для прежних сборок (они знают только «закреплённое»): копия выбранной расстановки.
+        try container.encodeIfPresent(pinned, forKey: .pinned)
+        try container.encodeIfPresent(pinnedAt, forKey: .pinnedAt)
+        try container.encode(lastGood, forKey: .lastGood)
+        try container.encodeIfPresent(lastGoodAt, forKey: .lastGoodAt)
+        try container.encodeIfPresent(previousLastGood, forKey: .previousLastGood)
+        try container.encodeIfPresent(previousLastGoodAt, forKey: .previousLastGoodAt)
+        try container.encodeIfPresent(generationStartedAt, forKey: .generationStartedAt)
+        try container.encode(arrangements, forKey: .arrangements)
+        try container.encodeIfPresent(activeArrangementID, forKey: .activeArrangement)
     }
 }
 
