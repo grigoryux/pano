@@ -133,12 +133,6 @@ public protocol LoginItemControlling: AnyObject {
     func refresh()
 }
 
-/// Журнал событий: последние строки как обычные значения. Имён приложений и заголовков окон в нём нет.
-public protocol EventJournal: Sendable {
-    /// Последние `limit` событий по порядку времени (старые первыми).
-    func recent(limit: Int) async -> [LogEvent]
-}
-
 /// Где хранятся настройки окна (автовосстановление, паузы).
 public protocol SettingsStoring: Sendable {
     func load() -> AppSettingsValues

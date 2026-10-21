@@ -89,7 +89,6 @@ final class LiveRuntime {
             windows: windowAdapter,
             permissions: permission,
             loginItem: LiveLoginItem(),
-            journal: FileEventJournal(url: paths.eventsFile),
             settings: JSONSettingsStore(url: paths.settingsFile),
             installedCheck: { installed?.update() },
             dimmer: dimmer

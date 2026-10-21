@@ -102,13 +102,16 @@ struct MenuSpecTests {
         #expect(spec(.idle).callToAction == nil, "без нужды строки нет")
     }
 
-    @Test("Призыв, который уже закрывают «Запомнить» и «Вернуть» («Сохранить», «Применить сейчас»), отдельной строкой не показывается; «Открыть журнал» — показывается")
+    @Test("Призыв, который уже закрывают «Запомнить» и «Вернуть», отдельной строкой не показывается; у сбоев — действие, которое помогает, а не журнал")
     func callToActionOnlyWhenNotCovered() {
         #expect(spec(.noProfile, ActionContext(hasLayoutProfile: false)).callToAction == nil, "«Сохранить» = «Запомнить»")
         #expect(spec(.layoutDiffers(changes: 2), ActionContext(autoRestore: false)).callToAction == nil, "«Применить сейчас» = «Вернуть»")
-        for status in [RestoreStatus.failed(.axUnresponsive), .failed(.windowLayer(reason: "файл записан более новой версией")), .failed(.displayLayer(reason: "слой не подключён"))] {
+        #expect(spec(.failed(.displayApplyFailed(reason: "панель не ответила"))).callToAction == nil, "«Повторить» = «Вернуть»")
+        let unresponsive = spec(.failed(.axUnresponsive)).callToAction
+        #expect(unresponsive?.command == .openWindow(.permissions) && unresponsive?.title == "Открыть «Права»")
+        for status in [RestoreStatus.failed(.windowLayer(reason: "файл записан более новой версией")), .failed(.displayLayer(reason: "слой не подключён"))] {
             let action = spec(status).callToAction
-            #expect(action?.command == .openWindow(.journal) && action?.title == "Открыть журнал", "\(status)")
+            #expect(action?.command == .relaunch && action?.title == "Перезапустить PANO", "\(status)")
         }
     }
 

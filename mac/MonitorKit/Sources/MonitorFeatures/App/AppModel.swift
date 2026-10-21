@@ -20,7 +20,6 @@ public final class AppModel {
     let windows: any WindowControlling
     let permissions: any PermissionChecking
     let loginItem: any LoginItemControlling
-    let journalSource: any EventJournal
     let settingsStore: any SettingsStoring
     let time: TimeSource
     let installedCheck: (@Sendable () -> InstalledUpdate?)?
@@ -58,7 +57,6 @@ public final class AppModel {
     public internal(set) var canvas: MonitorsCanvasModel = .empty
     public internal(set) var profiles: [ProfileRow] = []
     /// Последние события журнала, старые первыми.
-    public internal(set) var journal: [LogEvent] = []
     public internal(set) var login = LoginItemState(enabled: false)
     public internal(set) var settings = AppSettingsValues()
     public internal(set) var installedUpdate: InstalledUpdate?
@@ -139,7 +137,6 @@ public final class AppModel {
         windows: any WindowControlling,
         permissions: any PermissionChecking,
         loginItem: any LoginItemControlling,
-        journal: any EventJournal,
         settings: any SettingsStoring = MemorySettingsStore(),
         time: TimeSource = .system,
         installedCheck: (@Sendable () -> InstalledUpdate?)? = nil,
@@ -149,7 +146,6 @@ public final class AppModel {
         self.windows = windows
         self.permissions = permissions
         self.loginItem = loginItem
-        self.journalSource = journal
         self.settingsStore = settings
         self.time = time
         self.installedCheck = installedCheck
@@ -290,7 +286,6 @@ public final class AppModel {
         await recheckPermission()
         await reloadCanvas()
         await reloadProfiles()
-        await reloadJournal()
     }
 
     // MARK: События служб
@@ -351,12 +346,6 @@ public final class AppModel {
         if let pending = pendingDeletion, !profiles.contains(where: { $0.id == pending }) { pendingDeletion = nil }
     }
 
-    func reloadJournal() async {
-        let lines = await journalSource.recent(limit: 200)
-        guard !Task.isCancelled else { return }
-        journal = lines
-    }
-
     // MARK: Секундные «тики»
 
     /// Пока на экране «Ждём экраны N из M · K с», раз в секунду обновляется `now`; в остальных состояниях таймера нет.
@@ -398,8 +387,6 @@ public final class AppModel {
             guard !Task.isCancelled else { return }
             await model.reloadProfiles()
             guard !Task.isCancelled else { return }
-            await model.reloadJournal()
-            guard !Task.isCancelled else { return }
             await model.recheckPermission()
         }
         updatePolling()
@@ -423,7 +410,6 @@ public final class AppModel {
         // Ушли с панели — вопрос, заданный на ней, снимается: вернувшись, владелец не должен найти «Начать» ждущей с прошлого раза.
         dropQuestions()
         switch selectedPane {
-        case .journal: background { await $0.reloadJournal() }
         case .profiles: background { await $0.reloadProfiles() }
         case .permissions: background { await $0.recheckPermission() }
         case .now, .settings: break
@@ -443,30 +429,23 @@ public final class AppModel {
         }
     }
 
-    /// Опросы живут, только пока открыто окно: журнал — раз в 2 с, стол (экраны, окна-значки, приложения по экранам) — раз в 4 с,
-    /// право (на панели «Права») — раз в 2 с до 2 минут. Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто
-    /// их не отменил бы).
+    /// Опросы живут, только пока открыто окно: стол (экраны, окна, рабочие столы) и тихая проверка права — раз в 4 с, право на панели
+    /// «Права» — раз в 2 с до 2 минут. Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто их не отменил бы).
     func updatePolling() {
         guard started else { return }
-        // Журнал виден и на главной странице (карточка «События»), поэтому читается, пока открыто окно, а не только на панели «Журнал».
-        // Стол читается тем же опросом (один спящий, а не два): владелец переключает рабочие столы и двигает окна, а слои сообщают об
-        // этом не событием, а при следующем своём опросе, и карточки экранов без перечитывания показывали бы вчерашнее.
+        // Владелец переключает рабочие столы и двигает окна, а слои сообщают об этом не событием, а при следующем своём опросе:
+        // без перечитывания стол и карточки экранов показывали бы вчерашнее.
         let wantsWatch = isWindowVisible
         if wantsWatch, windowWatch == nil {
             windowWatch = Task { [weak self] in
-                var ticks = 0
                 while !Task.isCancelled {
                     guard let sleep = self?.time.sleep else { return }
-                    do { try await sleep(.seconds(2)) } catch { return }
+                    do { try await sleep(.seconds(4)) } catch { return }
                     guard let self, !Task.isCancelled else { return }
-                    await self.reloadJournal()
-                    ticks += 1
-                    if ticks % 2 == 0, !Task.isCancelled {
-                        await self.reloadCanvas()
-                        // Право могли выдать прямо в «Системных настройках», не открывая «Права»: пока окно открыто и доступа нет,
-                        // оно перепроверяется тихо (без системного запроса), и «Нужен доступ» в шапке гаснет само.
-                        if self.permission != .granted, !Task.isCancelled { await self.recheckPermission() }
-                    }
+                    await self.reloadCanvas()
+                    // Право могли выдать прямо в «Системных настройках», не открывая «Права»: пока окно открыто и доступа нет,
+                    // оно перепроверяется тихо (без системного запроса), и «Нужен доступ» в шапке гаснет само.
+                    if self.permission != .granted, !Task.isCancelled { await self.recheckPermission() }
                 }
             }
         } else if !wantsWatch {

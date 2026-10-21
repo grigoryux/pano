@@ -66,7 +66,6 @@ struct ModelRig {
     let windows: FakeWindowControl
     let permissions: FakePermissionChecker
     let login: FakeLoginItem
-    let journal: FakeJournal
     let store: MemorySettingsStore
     let dimmer: FakeDimmer
     let time: ManualTime
@@ -85,12 +84,11 @@ struct ModelRig {
         windows = FakeWindowControl(state: windowState)
         permissions = FakePermissionChecker(permission)
         login = FakeLoginItem()
-        journal = FakeJournal()
         store = MemorySettingsStore(settings)
         dimmer = FakeDimmer()
         time = ManualTime()
         model = AppModel(
-            displays: displays, windows: windows, permissions: permissions, loginItem: login, journal: journal,
+            displays: displays, windows: windows, permissions: permissions, loginItem: login,
             settings: store, time: time.source, installedCheck: installedCheck, dimmer: dimmer
         )
         model.timeZone = MonitorFixtures.timeZone

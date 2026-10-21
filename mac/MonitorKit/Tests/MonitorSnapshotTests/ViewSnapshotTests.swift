@@ -187,10 +187,7 @@ struct ViewSnapshotTests {
     func everyPaneRenders() async throws {
         for pane in Pane.allCases {
             await Task.yield()
-            let model = AppModel.showcase {
-                $0.pane = pane
-                $0.journal = MonitorFixtures.journalEvents()
-            }
+            let model = AppModel.showcase { $0.pane = pane }
             for scheme in [ColorScheme.light, .dark] {
                 let output = try #require(render(PaneView(pane: pane, model: model), width: 720, scheme: scheme), "\(pane): \(scheme)")
                 #expect(output.png.count > 15_000, "\(pane): непустая")

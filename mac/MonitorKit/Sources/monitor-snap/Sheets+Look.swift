@@ -92,7 +92,7 @@ private func desktopSheets() -> [Sheet] {
 @MainActor
 private func headerSheet() -> Sheet {
     let cases: [(String, AppModel)] = [
-        ("1 · обычный день: «pano», значок прав, капсула «Профили · Журнал · Настройки»", AppModel.showcase { _ in }),
+        ("1 · обычный день: «pano», значок прав, капсула «Профили · Настройки»", AppModel.showcase { _ in }),
         ("2 · нужен доступ: оранжевая кнопка с подписью", AppModel.showcase { $0.permission = .notGranted }),
         ("3 · поставлена новая сборка: «Перезапустить»", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }),
         ("4 · открыты настройки: значок отмечен", AppModel.showcase { $0.pane = .settings }),
@@ -169,7 +169,7 @@ private func brandSheet() -> Sheet {
 private func iconSheet() -> Sheet {
     let entries: [(String, String)] = [
         ("Запомнить", PanoIcon.remember), ("Вернуть", PanoIcon.restore), ("Отменить", PanoIcon.undo),
-        ("Что изменится", PanoIcon.preview), ("Профили", PanoIcon.profiles), ("Журнал", PanoIcon.journal),
+        ("Что изменится", PanoIcon.preview), ("Профили", PanoIcon.profiles),
         ("Настройки", PanoIcon.settings), ("Права", PanoIcon.access), ("Открыть окно", PanoIcon.openWindow),
         ("Выйти", PanoIcon.quit), ("Яркость", PanoIcon.brightnessHigh), ("Встроенный экран", PanoIcon.builtInDisplay),
         ("Внешний экран", PanoIcon.externalDisplay), ("Во весь экран", PanoIcon.fullScreen), ("Перезапустить", PanoIcon.relaunch),

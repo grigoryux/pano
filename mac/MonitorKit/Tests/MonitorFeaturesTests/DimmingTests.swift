@@ -154,7 +154,7 @@ struct DimmingModelTests {
         let store = MemorySettingsStore()
         let model = AppModel(
             displays: NotConnectedDisplays(), windows: NotConnectedWindows(), permissions: NotConnectedPermissions(),
-            loginItem: FakeLoginItem(), journal: FakeJournal(), settings: store
+            loginItem: FakeLoginItem(), settings: store
         )
         model.adjustDimming(left, by: 2)
         #expect(model.dimmingPercent(for: left) == 10 && store.load().dimming == ["левая": 10])

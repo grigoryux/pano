@@ -242,7 +242,7 @@ public enum StatusPresenter {
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
                 glyph: failureGlyph,
-                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+                callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
             )
         case .failed(.displayLayer(let reason)):
             return StatusPresentation(
@@ -252,7 +252,7 @@ public enum StatusPresenter {
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
                 glyph: failureGlyph,
-                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+                callToAction: StatusCallToAction(title: "Перезапустить PANO", command: .relaunch)
             )
         case .failed(.displayApplyFailed(let reason)):
             return StatusPresentation(
@@ -262,7 +262,7 @@ public enum StatusPresenter {
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
                 glyph: failureGlyph,
-                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+                callToAction: StatusCallToAction(title: "Повторить", command: .restore)
             )
         case .failed(.windowLayer(let reason)):
             return StatusPresentation(
@@ -272,7 +272,7 @@ public enum StatusPresenter {
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
                 glyph: failureGlyph,
-                callToAction: StatusCallToAction(title: "Открыть журнал", command: .openWindow(.journal))
+                callToAction: StatusCallToAction(title: "Перезапустить PANO", command: .relaunch)
             )
         }
     }

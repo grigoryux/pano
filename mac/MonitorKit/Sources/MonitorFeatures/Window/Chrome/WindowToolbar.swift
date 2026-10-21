@@ -3,7 +3,7 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Шапка окна — системная полоса инструментов в строке светофора (как у DeskOS): слева слово «pano», справа отдельной стеклянной
-// кнопкой «Права», за ней капсула «Профили · Журнал · Настройки». «Перезапустить» появляется слева от них, только когда поверх
+// кнопкой «Права», за ней капсула «Профили · Настройки». «Перезапустить» появляется слева от них, только когда поверх
 // открытой программы поставили новую сборку. Стекло кнопок рисует сама macOS 26.
 //
 // Что в шапке — чистое описание `WindowToolbarSpec` (проверяется без экрана). Кнопки — отдельные виды, которые стоят и в
@@ -31,7 +31,7 @@ public struct WindowToolbarSpec: Sendable, Equatable {
     /// Какая панель открыта справа (`nil` — ни одна).
     public var selected: Pane?
 
-    public static let paneOrder: [Pane] = [.profiles, .journal, .settings]
+    public static let paneOrder: [Pane] = [.profiles, .settings]
 
     public static func make(permission: PermissionState, installedUpdate: InstalledUpdate?, selectedPane: Pane) -> WindowToolbarSpec {
         let access: Access = switch permission {

@@ -289,7 +289,8 @@ public struct MenuSpec: Equatable, Sendable {
     private static func callToActionSymbol(_ command: AppCommand) -> String {
         switch command {
         case .openWindow(.permissions): PanoIcon.access
-        case .openWindow(.journal): PanoIcon.journal
+        case .relaunch: PanoIcon.relaunch
+        case .restore: PanoIcon.restore
         default: "arrow.right"
         }
     }

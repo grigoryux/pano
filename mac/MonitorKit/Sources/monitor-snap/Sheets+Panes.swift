@@ -97,7 +97,6 @@ func canvasSheets() -> [Sheet] {
 
 @MainActor
 func paneSheets() -> [Sheet] {
-    let journal = MonitorFixtures.journalEvents()
     return permissionSheets() + canvasSheets() + [
         Sheet(
             name: "profiles", width: 1340,
@@ -113,17 +112,6 @@ func paneSheets() -> [Sheet] {
                                 PaneView(pane: .profiles, model: AppModel.showcase { $0.profiles = [] })
                             }
                         }
-                    }
-                }
-            )
-        ),
-        Sheet(
-            name: "journal", width: 1340,
-            view: AnyView(
-                SheetFrame(title: "Журнал", subtitle: "Слева — события одного пробуждения; справа — пока пуст") {
-                    HStack(alignment: .top, spacing: 30) {
-                        PanelMock(width: 640) { PaneView(pane: .journal, model: AppModel.showcase { $0.journal = journal }) }
-                        PanelMock(width: 640) { PaneView(pane: .journal, model: AppModel.showcase { _ in }) }
                     }
                 }
             )

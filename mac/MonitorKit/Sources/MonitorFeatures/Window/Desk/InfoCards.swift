@@ -3,8 +3,7 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Две карточки внизу главной страницы: сколько окон запомнено (и на скольких столах) и последние события. Журнал целиком и
-// профили — за значками в шапке окна.
+// Карточка внизу главной страницы: сколько окон запомнено и на скольких столах. Профили — за значком в шапке окна.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// «Окна»: сколько запомнено для этого набора экранов, на скольких столах, и что сейчас на экранах и на других столах.
@@ -54,56 +53,5 @@ struct WindowsCard: View {
         return elsewhere == 0
             ? "Сейчас на экранах \(RussianText.windows(here))"
             : "Сейчас на экранах \(RussianText.windows(here)), на других столах — \(elsewhere)"
-    }
-}
-
-/// «События»: последние строки журнала по-русски, свежие сверху.
-struct EventsCard: View {
-    let model: AppModel
-
-    private static let shown = 4
-
-    var body: some View {
-        let entries = Array(JournalPresenter.entries(from: model.journal).prefix(Self.shown))
-        Card(padding: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("События")
-                        .font(Typo.title)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    Button("Весь журнал") { model.selectedPane = .journal }
-                        .font(.system(size: 11, weight: .medium))
-                        .buttonStyle(QuietLinkButtonStyle())
-                        .registerFrame("events.all")
-                }
-                if entries.isEmpty {
-                    Text("Событий пока нет")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
-                } else {
-                    VStack(alignment: .leading, spacing: 7) {
-                        ForEach(entries) { entry in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Image(systemName: entry.symbol)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(entry.tone.palette)
-                                    .frame(width: 14)
-                                Text(entry.text)
-                                    .font(.system(size: 12))
-                                    .lineLimit(1)
-                                Spacer(minLength: 6)
-                                Text(RussianText.clock(entry.time, timeZone: model.timeZone))
-                                    .font(Typo.number(11, weight: .regular))
-                                    .foregroundStyle(.secondary)
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                }
-            }
-        }
-        .accessibilityElement(children: .contain)
     }
 }

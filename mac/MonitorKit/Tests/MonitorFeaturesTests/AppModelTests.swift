@@ -76,7 +76,7 @@ struct AppModelTests {
     func notConnectedLayers() async {
         let model = AppModel(
             displays: NotConnectedDisplays(), windows: NotConnectedWindows(), permissions: NotConnectedPermissions(),
-            loginItem: FakeLoginItem(), journal: FakeJournal()
+            loginItem: FakeLoginItem()
         )
         model.start()
         #expect(await eventually { model.status == .failed(.displayLayer(reason: "слой не подключён")) })
@@ -314,7 +314,7 @@ struct AppModelTests {
 
         let again = AppModel(
             displays: FakeDisplayControl(), windows: FakeWindowControl(), permissions: FakePermissionChecker(), loginItem: FakeLoginItem(),
-            journal: FakeJournal(), settings: rig.store
+            settings: rig.store
         )
         again.start()
         #expect(again.settings.autoRestore, "после «перезапуска» значение прежнее")
@@ -595,41 +595,6 @@ struct AppModelTests {
 
     // MARK: Журнал
 
-    @Test("Журнал: читается при запуске и при открытии окна; пока окно открыто — раз в 2 секунды (карточка «События» на главной странице живая), окна нет — не опрашивается")
-    func journalPolling() async {
-        let rig = ModelRig()
-        rig.journal.events = [LogEvent("power.wake", at: rig.time.now)]
-        await rig.start()
-        #expect(await eventually { rig.model.journal.count == 1 })
-        let initial = rig.journal.readCount
-
-        await rig.time.advance(10)
-        #expect(rig.journal.readCount == initial, "окна нет — опроса нет")
-
-        rig.model.windowAppeared()
-        #expect(await eventually { rig.journal.readCount > initial })
-        let opened = rig.journal.readCount
-        rig.journal.append(LogEvent("display.reconfig", ["count": 2], at: rig.time.now))
-        await rig.waitForSleepers()
-        await rig.time.advance(2)
-        #expect(await eventually { rig.model.journal.count == 2 }, "новая строка подхвачена опросом на главной странице")
-        #expect(rig.journal.readCount > opened)
-
-        rig.model.selectedPane = .journal  // ящик с журналом: читается сразу, второго опроса не заводится
-        #expect(await eventually { rig.journal.readCount > opened + 1 })
-        await rig.waitForSleepers()
-        #expect(rig.time.clock.sleeperCount == 1, "опрос один, а не по одному на каждую панель")
-        rig.model.selectedPane = .now
-        await rig.waitForSleepers()
-
-        rig.model.windowDisappeared()
-        try? await Task.sleep(for: .milliseconds(150))  // чтение, начатое до закрытия окна, успевает закончиться
-        let left = rig.journal.readCount
-        await rig.time.advance(10)
-        #expect(rig.journal.readCount == left, "окно закрыли — опрос остановился")
-        rig.model.stop()
-    }
-
     @Test("Окна не на своих местах — в заголовке, только пока окно открыто: с закрытым окном столы не свежие, заголовок без числа")
     func misplacedOnlyWhileWindowIsOpen() async {
         let rig = ModelRig()  // «Возвращать само» включено, возвратов не было — спокойное состояние; в заготовке два окна в рамке
@@ -692,7 +657,7 @@ struct AppModelTests {
         rig.windows.desksSnapshot = changed
         await rig.time.advance(2)
         await rig.waitForSleepers()
-        #expect(rig.model.canvas.desks == original, "через 2 с читался только журнал: стол ещё прежний")
+        #expect(rig.model.canvas.desks == original, "через 2 с стол ещё прежний: опрос раз в 4 с")
         await rig.time.advance(2)
         #expect(await eventually { rig.model.canvas.desks == changed }, "через 4 с стол перечитан: новые приложения на карточке экрана")
         await rig.waitForSleepers()

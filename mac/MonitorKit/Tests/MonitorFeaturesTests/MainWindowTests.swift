@@ -47,7 +47,7 @@ struct HiddenWindowTests {
         #expect(window.window.alphaValue == 0 && window.window.ignoresMouseEvents)
         #expect(window.window.styleMask == [.borderless], "стиль окна тестов не меняют: с заголовком система тянет окно на экран")
         // Нажатия и открытие правой панели окно с места не двигают.
-        await window.click("toolbar.pane.journal")
+        await window.click("toolbar.pane.profiles")
         await window.click("toolbar.pane.settings")
         await window.settle(200)
         #expect(!onScreen(window.window.frame), "после нажатий окно всё ещё за экраном: \(window.window.frame)")
@@ -97,9 +97,9 @@ struct MainWindowTests {
         await window.settle(150)
         #expect(rig.model.selectedPane == .now, "крестик правой панели закрывает её")
 
-        #expect(await window.click("toolbar.pane.journal"))
+        #expect(await window.click("toolbar.pane.settings"))
         await window.settle(150)
-        #expect(rig.model.selectedPane == .journal)
+        #expect(rig.model.selectedPane == .settings)
         #expect(window.pressEscape(), "Esc нашёл кнопку «Закрыть» правой панели")
         await window.settle(150)
         #expect(rig.model.selectedPane == .now, "Esc закрывает правую панель")
@@ -128,10 +128,10 @@ struct MainWindowTests {
     func inspectorKeepsLastPane() async {
         let rig = ModelRig()
         await rig.start()
-        rig.model.selectedPane = .journal
+        rig.model.selectedPane = .settings
         rig.model.closeInspector()
         #expect(rig.model.selectedPane == .now)
-        #expect(rig.model.inspectorPane == .journal, "закрытие доигрывает журнал")
+        #expect(rig.model.inspectorPane == .settings, "закрытие доигрывает настройки")
         rig.model.togglePane(.profiles)
         #expect(rig.model.selectedPane == .profiles && rig.model.inspectorPane == .profiles)
         rig.model.stop()
@@ -159,17 +159,6 @@ struct MainWindowTests {
         await window.settle()
         #expect(await window.click("toolbar.relaunch"))
         #expect(await eventually { relaunches.value == 1 })
-    }
-
-    @Test("«Весь журнал» на карточке событий открывает журнал справа")
-    func eventsOpenJournal() async {
-        let rig = ModelRig()
-        await rig.start()
-        let window = stage(rig)
-        defer { window.close(); rig.model.stop() }
-        await window.settle()
-        #expect(await window.click("events.all"))
-        #expect(await eventually { rig.model.selectedPane == .journal })
     }
 
     // MARK: Права
@@ -355,16 +344,19 @@ struct MainWindowTests {
         #expect(await eventually { rig.displays.calls.contains(.saveCurrentLayout) })
     }
 
-    @Test("Отказ слоя: у состояния есть призыв «Открыть журнал», он открывает журнал справа; без отказа призыва нет")
-    func callToActionOpensJournal() async {
+    @Test("Отказ слоя: у состояния есть призыв «Перезапустить PANO», он перезапускает программу; без отказа призыва нет")
+    func callToActionRelaunches() async {
+        final class Counter: @unchecked Sendable { var value = 0 }
+        let relaunches = Counter()
         let rig = ModelRig(display: DisplayLayerState(status: .unavailable(reason: "слой не подключён"), hasProfile: false, setIsComplete: false))
         rig.model.windowOpener = {}
+        rig.model.relauncher = { relaunches.value += 1; return true }
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
         #expect(await window.click("status.callToAction"))
-        #expect(await eventually { rig.model.selectedPane == .journal })
+        #expect(await eventually { relaunches.value == 1 })
 
         let calm = ModelRig()
         await calm.start()

@@ -174,7 +174,7 @@ struct StatusPresenterTests {
         #expect(corrupt.callToAction?.command == .remember)
         let unresponsive = present(.failed(.axUnresponsive))
         #expect(unresponsive.title == "Окна не отвечают")
-        #expect(unresponsive.callToAction?.command == .openWindow(.journal))
+        #expect(unresponsive.callToAction?.command == .openWindow(.permissions), "окна не отвечают — проверить право, а не читать журнал")
         let display = present(.failed(.displayLayer(reason: "слой не подключён")))
         #expect(display.title == "Программа не следит за экранами")
         #expect(display.subtitle == "Слой не подключён")

@@ -19,8 +19,6 @@ public enum PanoIcon {
     public static let previewHide = "eye.slash"
     /// «Профили»: раскладки экранов и окон по наборам.
     public static let profiles = "rectangle.3.group"
-    /// «Журнал»: что происходило — список (не круговая стрелка: их и так две, у «Вернуть» и «Перезапустить»).
-    public static let journal = "list.bullet.rectangle"
     /// «Настройки».
     public static let settings = "gearshape"
     /// «Права»: Универсальный доступ (знак Системных настроек).
@@ -48,7 +46,7 @@ public enum PanoIcon {
 
     /// Все значки словаря — для проверки, что каждый есть в системе.
     public static let all: [String] = [
-        remember, restore, undo, preview, previewHide, profiles, journal, settings, access, openWindow, quit,
+        remember, restore, undo, preview, previewHide, profiles, settings, access, openWindow, quit,
         brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy,
     ]
 }

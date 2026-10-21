@@ -206,57 +206,6 @@ struct SettingsStoreTests {
     }
 }
 
-@Suite("Журнал из файла events.jsonl")
-struct FileEventJournalTests {
-    func write(_ count: Int, to url: URL, from start: Int = 0) {
-        let log = JSONLEventLog(url: url, maxBytes: 5_000_000)
-        for index in start..<(start + count) {
-            log.record(LogEvent("display.reconfig", ["n": .int(index)], at: Date(timeIntervalSince1970: 1_760_000_000 + Double(index))))
-        }
-    }
-
-    @Test("Последние N строк по порядку времени; битая и обрезанная строки пропускаются")
-    func recentSkipsGarbage() async throws {
-        let dir = TempDir()
-        write(5, to: dir.file("events.jsonl"))
-        let handle = try FileHandle(forWritingTo: dir.file("events.jsonl"))
-        try handle.seekToEnd()
-        try handle.write(contentsOf: Data("не json\n{\"kind\":\"обрезано".utf8))
-        try handle.close()
-        let journal = FileEventJournal(url: dir.file("events.jsonl"))
-        let events = await journal.recent(limit: 3)
-        #expect(events.map { $0.fields["n"] } == [.int(2), .int(3), .int(4)])
-        #expect(await journal.recent(limit: 100).count == 5)
-        #expect(await journal.recent(limit: 0).isEmpty)
-    }
-
-    @Test("Нет файла — пустой журнал, а не ошибка")
-    func missingFile() async {
-        let journal = FileEventJournal(url: TempDir().file("нет.jsonl"))
-        #expect(await journal.recent(limit: 10).isEmpty)
-    }
-
-    @Test("Хвост большого файла: читается конец, обрезанная первая строка среза не мешает")
-    func tailOfBigFile() async {
-        let dir = TempDir()
-        write(2_000, to: dir.file("events.jsonl"))
-        let journal = FileEventJournal(url: dir.file("events.jsonl"), tailBytes: 8_192)
-        let events = await journal.recent(limit: 50)
-        #expect(events.count == 50)
-        #expect(events.last?.fields["n"] == .int(1_999))
-        #expect(events.first?.fields["n"] == .int(1_950))
-    }
-
-    @Test("Мало строк — добирает хвост прошлого файла (events.jsonl.1)")
-    func readsRotatedFile() async {
-        let dir = TempDir()
-        write(5, to: dir.file("events.jsonl.1"))
-        write(3, to: dir.file("events.jsonl"), from: 5)
-        let events = await FileEventJournal(url: dir.file("events.jsonl")).recent(limit: 6)
-        #expect(events.map { $0.fields["n"] } == [.int(2), .int(3), .int(4), .int(5), .int(6), .int(7)])
-    }
-}
-
 @Suite("Новая версия поверх открытой программы (перенос из DeskOS)")
 struct InstalledCopyTests {
     struct Fixture {

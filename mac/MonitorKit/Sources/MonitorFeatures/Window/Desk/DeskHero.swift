@@ -118,7 +118,7 @@ struct HeroButtons: View {
     /// «Вернуть» главное, когда есть что возвращать: экраны стоят не так или окна вернулись не все.
     private func restoreIsMain(_ status: RestoreStatus) -> Bool {
         switch status {
-        case .layoutDiffers, .partial: true
+        case .layoutDiffers, .partial, .failed(.displayApplyFailed): true
         default: false
         }
     }

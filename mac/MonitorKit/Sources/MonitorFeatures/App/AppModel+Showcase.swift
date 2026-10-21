@@ -18,7 +18,6 @@ extension AppModel {
         package var isProbingPermission = false
         package var canvas = MonitorFixtures.withWindows
         package var profiles: [ProfileRow] = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
-        package var journal: [LogEvent] = []
         package var login = LoginItemState(enabled: true)
         package var settings = AppSettingsValues(autoRestore: true)
         package var installedUpdate: InstalledUpdate?
@@ -87,7 +86,6 @@ extension AppModel {
             windows: FakeWindowControl(),
             permissions: FakePermissionChecker(values.permission),
             loginItem: FakeLoginItem(enabled: values.login.enabled),
-            journal: FakeJournal(values.journal),
             settings: MemorySettingsStore(values.settings),
             time: TimeSource(now: { fixedNow }, sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
         )
@@ -106,7 +104,6 @@ extension AppModel {
         isProbingPermission = values.isProbingPermission
         canvas = values.canvas
         profiles = values.profiles
-        journal = values.journal
         login = values.login
         settings = values.settings
         installedUpdate = values.installedUpdate

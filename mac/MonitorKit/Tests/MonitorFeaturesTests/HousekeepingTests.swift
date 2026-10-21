@@ -221,14 +221,14 @@ struct HousekeepingTests {
     func pollingNeedsStart() async {
         let rig = ModelRig()
         rig.model.windowAppeared()
-        rig.model.selectedPane = .journal
+        rig.model.selectedPane = .profiles
         for _ in 0..<30 { await Task.yield() }
-        #expect(rig.time.clock.sleeperCount == 0, "модель не запущена: опроса журнала нет")
+        #expect(rig.time.clock.sleeperCount == 0, "модель не запущена: опроса стола нет")
         #expect(rig.model.backgroundTasks.isEmpty, "и фоновых задач тоже")
 
         await rig.start()
         await rig.waitForSleepers(1)
-        #expect(rig.time.clock.sleeperCount == 1, "запуск включил опрос журнала для открытого окна")
+        #expect(rig.time.clock.sleeperCount == 1, "запуск включил опрос стола для открытого окна")
         rig.model.stop()
         #expect(rig.time.clock.sleeperCount == 0)
     }

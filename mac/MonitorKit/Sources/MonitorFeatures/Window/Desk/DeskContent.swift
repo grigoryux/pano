@@ -20,11 +20,7 @@ struct DeskContent: View {
                     .transition(.opacity)
             }
             ScreenCards(model: model)
-            HStack(alignment: .top, spacing: 14) {
-                WindowsCard(model: model)
-                EventsCard(model: model)
-            }
-            .fixedSize(horizontal: false, vertical: true)
+            WindowsCard(model: model)
         }
         .padding(.horizontal, Metrics.pageMargin)
         .padding(.top, staticRender ? 6 : 12)

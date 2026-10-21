@@ -486,31 +486,3 @@ public final class FakeLoginItem: LoginItemControlling {
 
 // MARK: - Журнал
 
-public final class FakeJournal: EventJournal, @unchecked Sendable {
-    private struct Storage {
-        var events: [LogEvent]
-        var reads = 0
-    }
-
-    private let storage: Mutex<Storage>
-
-    public init(_ events: [LogEvent] = []) {
-        storage = Mutex(Storage(events: events))
-    }
-
-    public var events: [LogEvent] {
-        get { storage.withLock { $0.events } }
-        set { storage.withLock { $0.events = newValue } }
-    }
-
-    public var readCount: Int { storage.withLock { $0.reads } }
-
-    public func append(_ event: LogEvent) { storage.withLock { $0.events.append(event) } }
-
-    public func recent(limit: Int) async -> [LogEvent] {
-        storage.withLock {
-            $0.reads += 1
-            return Array($0.events.suffix(max(0, limit)))
-        }
-    }
-}

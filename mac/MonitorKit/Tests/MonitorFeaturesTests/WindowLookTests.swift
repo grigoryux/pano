@@ -11,11 +11,11 @@ import Testing
 
 @Suite("Шапка окна: что в ней стоит")
 struct WindowToolbarSpecTests {
-    @Test("Права выданы: тихий значок; справа «Профили · Журнал · Настройки»; «Перезапустить» нет")
+    @Test("Права выданы: тихий значок; справа «Профили · Настройки»; «Перезапустить» нет")
     func calmDay() {
         let spec = WindowToolbarSpec.make(permission: .granted, installedUpdate: nil, selectedPane: .now)
         #expect(spec.access == .granted)
-        #expect(spec.panes == [.profiles, .journal, .settings])
+        #expect(spec.panes == [.profiles, .settings], "журнала в окне нет")
         #expect(spec.relaunch == nil)
         #expect(spec.selected == nil)
     }
@@ -29,9 +29,9 @@ struct WindowToolbarSpecTests {
 
     @Test("«Перезапустить» — только когда поверх открытой программы поставили новую сборку; открытая панель отмечена")
     func relaunchAndSelection() {
-        let spec = WindowToolbarSpec.make(permission: .granted, installedUpdate: InstalledUpdate(version: "0.1.0 (75)"), selectedPane: .journal)
+        let spec = WindowToolbarSpec.make(permission: .granted, installedUpdate: InstalledUpdate(version: "0.1.0 (75)"), selectedPane: .settings)
         #expect(spec.relaunch == "Перезапустить")
-        #expect(spec.selected == .journal)
+        #expect(spec.selected == .settings)
     }
 }
 

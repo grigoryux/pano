@@ -14,7 +14,6 @@ import SwiftUI
 private func windowSheet(name: String, title: String, subtitle: String, pane: Pane = .now, height: CGFloat? = nil, _ configure: (inout AppModel.Showcase) -> Void) -> Sheet {
     let model = AppModel.showcase { values in
         values.pane = pane
-        values.journal = MonitorFixtures.journalEvents()
         configure(&values)
     }
     model.icons = SystemAppIcons()
@@ -144,8 +143,6 @@ func windowSheets() -> [Sheet] {
         windowSheet(name: "window-inspector-settings-advanced", title: "Окно · настройки · тонкая настройка раскрыта", subtitle: "Отдельные действия, проверка записи раскладки и паузы ожидания; закрывается тем же нажатием", pane: .settings, height: 2050) { values in
             values.settingsAdvancedOpen = true
         },
-
-        windowSheet(name: "window-inspector-journal", title: "Окно · журнал открыт справа", subtitle: "Значок журнала: события по-русски, свежие сверху", pane: .journal) { _ in },
 
         windowSheet(name: "window-inspector-profiles", title: "Окно · профили открыты справа", subtitle: "Значок профилей: сохранённые наборы экранов и окон, удаление с подтверждением", pane: .profiles) { _ in },
 

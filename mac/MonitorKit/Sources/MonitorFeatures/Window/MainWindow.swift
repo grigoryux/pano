@@ -98,7 +98,6 @@ public struct PaneView: View {
         case .now: DeskContent(model: model)
         case .profiles: ProfilesPane(model: model)
         case .permissions: PermissionsPane(model: model)
-        case .journal: JournalPane(model: model)
         case .settings: SettingsPane(model: model)
         }
     }

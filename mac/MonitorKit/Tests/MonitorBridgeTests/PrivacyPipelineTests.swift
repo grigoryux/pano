@@ -48,8 +48,6 @@ struct PrivacyPipelineTests {
         for event in evidence.events {
             let line = String(decoding: try encoder.encode(event), as: UTF8.self)
             leaks += PrivacySecrets.found(in: line).map { "журнал, \(event.kind): \($0)" }
-            let phrase = JournalPresenter.entry(event, id: 0)
-            leaks += PrivacySecrets.found(in: phrase.text + "\n" + (phrase.detail ?? "")).map { "фраза журнала, \(event.kind): \($0)" }
         }
         for file in evidence.files { leaks += PrivacySecrets.found(in: file.text).map { "файл \(file.name): \($0)" } }
         for text in evidence.texts { leaks += PrivacySecrets.found(in: text).map { "текст для окна: \($0)" } }
