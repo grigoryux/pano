@@ -23,7 +23,7 @@ extension AppModel {
         case .openAccessibilitySettings: openAccessibilitySettings()
         case .setAutoRestore(let on): setAutoRestore(on)
         case .remember, .restore, .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission,
-             .saveNewArrangement, .switchArrangement, .setMode:
+             .saveNewArrangement, .switchArrangement, .setMode, .startDisplayLink:
             spawn { await $0.run(command) }
         }
     }
@@ -55,6 +55,8 @@ extension AppModel {
             await exclusive(.switchingArrangement, if: canSwitchArrangement) { await self.switchArrangement(id) }
         case .setMode(let slot, let optionID):
             await exclusive(.settingMode, if: canSetMode) { await self.setMode(optionID, for: slot) }
+        case .startDisplayLink:
+            await startDisplayLink()
         case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore:
             perform(command)
         }

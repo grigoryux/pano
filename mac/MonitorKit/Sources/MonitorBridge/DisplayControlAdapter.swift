@@ -25,6 +25,9 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         var corruptAcknowledged = false
         /// Хвост очереди публикаций: каждая следующая ждёт предыдущую.
         var publishTail: Task<Void, Never>?
+        /// Как был подключён монитор места, когда его видели в этом запуске: у пропавшего (выключили DisplayLink, вынули провод) окно
+        /// так и знает, что ждёт панель DisplayLink. Только память.
+        var links: [SlotID: MonitorLink] = [:]
     }
 
     private let coordinator: DisplayCoordinator<C>
@@ -33,17 +36,20 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     private let sink: any EventSink
     private let wall: @Sendable () -> Date
     private let autoApplyChanged: @Sendable (Bool) async -> Void
+    private let connections: (any DisplayConnectionProbing)?
     private let broadcast: StateBroadcast<DisplayLayerState>
     private let book: Mutex<Book>
 
     /// - Parameters:
     ///   - autoApplyChanged: вызывается при каждом переключении «автовосстановления»: один переключатель ведёт и экраны, и окна.
+    ///   - connections: как подключены мониторы и что с драйвером DisplayLink (только чтение); `nil` — окно об этом не узнаёт.
     public init(
         coordinator: DisplayCoordinator<C>,
         store: LayoutStore,
         probe: any DisplayProbe,
         sink: any EventSink = NullEventSink(),
         wall: @escaping @Sendable () -> Date = { Date() },
+        connections: (any DisplayConnectionProbing)? = nil,
         autoApplyChanged: @escaping @Sendable (Bool) async -> Void = { _ in }
     ) {
         self.coordinator = coordinator
@@ -51,6 +57,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         self.probe = probe
         self.sink = sink
         self.wall = wall
+        self.connections = connections
         self.autoApplyChanged = autoApplyChanged
         // Пока слой ничего не сказал, честно: «экраны ещё разбираются».
         let initial = DisplayStatus.settling(since: wall())
@@ -153,7 +160,41 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         case .assembling(_, _, let since): waitingSince = since
         default: waitingSince = nil
         }
-        return DisplayMapping.canvas(snapshot: snapshot, document: document, waitingSince: waitingSince)
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: document, waitingSince: waitingSince)
+        return await withConnections(canvas, snapshot: snapshot, document: document)
+    }
+
+    /// Как подключён каждый монитор холста и что с драйвером DisplayLink. Подключённым — по видеовыходам Mac; неподключённым — как
+    /// их видели в этом запуске (окно знает, что ждёт панель DisplayLink, даже когда её нет).
+    private func withConnections(_ canvas: MonitorsCanvasModel, snapshot: DisplaySnapshot, document: LayoutDocument) async -> MonitorsCanvasModel {
+        guard let connections else { return canvas }
+        async let outputs = connections.nativeOutputs()
+        async let driver = connections.driverStatus()
+        let (nativeOutputs, status) = await (outputs, driver)
+        let kinds = DisplayConnections.classify(snapshot.displays, outputs: nativeOutputs)
+        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document)
+        var seen: [SlotID: MonitorLink] = [:]
+        for display in snapshot.active {
+            guard let slot = slots[display.runtimeID] else { continue }
+            seen[slot] = DisplayMapping.link(kinds[display.runtimeID] ?? .unknown, driver: status)
+        }
+        let remembered = book.withLock { book -> [SlotID: MonitorLink] in
+            for (slot, link) in seen where link != .unknown { book.links[slot] = link }
+            return book.links
+        }
+        var result = canvas
+        for index in result.monitors.indices {
+            let slot = result.monitors[index].slot
+            if result.monitors[index].presence == .active {
+                result.monitors[index].link = seen[slot] ?? .unknown
+            } else {
+                result.monitors[index].link = remembered[slot] ?? .unknown
+            }
+        }
+        if status.installed || status.adapterConnected {
+            result.displayLink = DisplayLinkState(installed: status.installed, running: status.running, adapterConnected: status.adapterConnected)
+        }
+        return result
     }
 
     public func profiles() async -> [DisplayProfileSummary] {
@@ -300,6 +341,19 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         let report = await coordinator.changeMode(of: slot, to: optionID)
         await refresh()
         return DisplayTexts.modeResult(report)
+    }
+
+    // MARK: DisplayLink
+
+    public func startDisplayLink() async -> ActionResult {
+        guard let connections else { return .failed("запуск DisplayLink Manager не подключён") }
+        let status = await connections.driverStatus()
+        guard status.installed else { return .failed("DisplayLink Manager не установлен") }
+        if status.running { return .nothingToDo }
+        sink.record(LogEvent("displaylink.start", [:], at: wall()))
+        return await connections.startDriver()
+            ? .done()
+            : .failed("DisplayLink Manager не запустился — откройте его из папки «Программы»")
     }
 
     static func storeProblem(_ error: any Error) -> String {

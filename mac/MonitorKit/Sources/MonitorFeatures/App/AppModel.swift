@@ -185,7 +185,8 @@ public final class AppModel {
         // слой окна не держит (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
         StatusPresenter.present(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore,
-            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, arrangement: activeArrangementNameIfMany)
+            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, arrangement: activeArrangementNameIfMany,
+            missing: missingScreen)
     }
 
     public var actionContext: ActionContext {
@@ -351,7 +352,7 @@ public final class AppModel {
         let (shown, ghostList, deskList) = await (monitors, ghosts, desks)
         guard !Task.isCancelled else { return }
         // Не менять значение, когда оно то же: опрос раз в 4 с иначе перерисовывал бы страницу впустую.
-        let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList)
+        let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList, displayLink: shown.displayLink)
         if fresh != canvas { canvas = fresh }
         dropStalePreview()
         dropStaleViewedDesktops()

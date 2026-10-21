@@ -94,7 +94,7 @@ final class BridgeHarness: @unchecked Sendable {
     private let stateLog = Locked<[DisplayLayerState]>([])
     private let collector = Locked<Task<Void, Never>?>(nil)
 
-    init(displays: [ObservedDisplay] = Screens.good(), layoutsFile: String? = nil) {
+    init(displays: [ObservedDisplay] = Screens.good(), layoutsFile: String? = nil, connections: (any DisplayConnectionProbing)? = nil) {
         world = BridgeWorld(displays: displays)
         let url = dir.file("layouts.json")
         if let layoutsFile { try? Data(layoutsFile.utf8).write(to: url) }
@@ -106,7 +106,7 @@ final class BridgeHarness: @unchecked Sendable {
         let wallClock = self.wallClock
         adapter = DisplayControlAdapter(
             coordinator: coordinator, store: store, probe: world, sink: log,
-            wall: { wallClock.withLock { $0 } },
+            wall: { wallClock.withLock { $0 } }, connections: connections,
             autoApplyChanged: { on in calls.withLock { $0.append(on) } })
         let stream = adapter.stateUpdates()
         let task = Task { [stateLog] in

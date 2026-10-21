@@ -45,10 +45,12 @@ public enum PanoIcon {
     public static let busy = "ellipsis"
     /// Разрешение экрана (список на карточке экрана).
     public static let resolution = "aspectratio"
+    /// DisplayLink: монитор через USB-драйвер («Включить DisplayLink»).
+    public static let displayLink = "cable.connector"
 
     /// Все значки словаря — для проверки, что каждый есть в системе.
     public static let all: [String] = [
         remember, restore, undo, preview, previewHide, profiles, settings, access, openWindow, quit,
-        brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy, resolution,
+        brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy, resolution, displayLink,
     ]
 }

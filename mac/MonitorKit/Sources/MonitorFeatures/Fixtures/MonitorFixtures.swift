@@ -35,29 +35,40 @@ public enum MonitorFixtures {
     public static let leftBounds = CGRect(x: -2048, y: -1280, width: 2048, height: 1280)
     public static let rightBounds = CGRect(x: 2056, y: -1421, width: 2560, height: 1600)
 
-    /// Четыре экрана владельца. `right` — как выглядит правая панель; остальные подключены и включены.
+    /// Четыре экрана владельца. `right` — как выглядит правая панель; остальные подключены и включены. Левая (USB-C), средняя (HDMI)
+    /// и встроенный — напрямую, правая — через DisplayLink (по USB-C, драйвер от производителя адаптера).
     public static func monitors(right presence: CanvasMonitor.Presence = .active) -> [CanvasMonitor] {
         [
-            CanvasMonitor(slot: left, name: "TriFold-L", bounds: leftBounds, presence: .active),
-            CanvasMonitor(slot: middle, name: "TriFold-M", bounds: middleBounds, presence: .active),
-            CanvasMonitor(slot: laptop, name: "Встроенный дисплей", bounds: laptopBounds, presence: .active, isBuiltIn: true),
-            CanvasMonitor(slot: right, name: "TriFold-R", bounds: rightBounds, presence: presence),
+            CanvasMonitor(slot: left, name: "TriFold-L", bounds: leftBounds, presence: .active, link: .direct),
+            CanvasMonitor(slot: middle, name: "TriFold-M", bounds: middleBounds, presence: .active, link: .direct),
+            CanvasMonitor(slot: laptop, name: "Встроенный дисплей", bounds: laptopBounds, presence: .active, isBuiltIn: true, link: .direct),
+            CanvasMonitor(slot: right, name: "TriFold-R", bounds: rightBounds, presence: presence, link: .displayLink),
         ]
     }
 
+    /// DisplayLink Manager установлен, запущен, адаптер подключён (как у владельца 21.10.2026).
+    public static let displayLinkOn = DisplayLinkState(installed: true, running: true, adapterConnected: true)
+    /// Владелец вышел из DisplayLink Manager: адаптер подключён, а правой панели нет.
+    public static let displayLinkOff = DisplayLinkState(installed: true, running: false, adapterConnected: true)
+
     /// Полный набор, окон на холсте нет.
     public static var completeSet: MonitorsCanvasModel {
-        MonitorsCanvasModel(monitors: monitors())
+        MonitorsCanvasModel(monitors: monitors(), displayLink: displayLinkOn)
     }
 
     /// Правой панели нет: пунктиром на её месте.
     public static var missingRight: MonitorsCanvasModel {
-        MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: nil)))
+        MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: nil)), displayLink: displayLinkOn)
     }
 
     /// Правая панель DisplayLink собирается позже остальных: ждём её уже `seconds` секунд.
     public static func lateRight(waitingFor seconds: TimeInterval = 7) -> MonitorsCanvasModel {
-        MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: ago(seconds))))
+        MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: ago(seconds))), displayLink: displayLinkOn)
+    }
+
+    /// DisplayLink Manager выключен: правой панели нет, ждём её уже `seconds` секунд.
+    public static func rightWithDisplayLinkOff(waitingFor seconds: TimeInterval = 7) -> MonitorsCanvasModel {
+        MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: ago(seconds))), displayLink: displayLinkOff)
     }
 
     // MARK: Окна
@@ -195,12 +206,12 @@ public enum MonitorFixtures {
 
     /// Полный набор и все девять призраков окон.
     public static var withWindows: MonitorsCanvasModel {
-        MonitorsCanvasModel(monitors: monitors(), ghosts: windowGhosts(), desks: desks())
+        MonitorsCanvasModel(monitors: monitors(), ghosts: windowGhosts(), desks: desks(), displayLink: displayLinkOn)
     }
 
     /// Правой нет, её четыре окна ждут на пунктирном экране.
     public static var missingRightWithWindows: MonitorsCanvasModel {
-        MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: nil)), ghosts: windowGhosts(rightState: .waiting))
+        MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: nil)), ghosts: windowGhosts(rightState: .waiting), displayLink: displayLinkOn)
     }
 
     // MARK: Профили

@@ -85,7 +85,7 @@ enum RuntimeSmoke {
             events: log, clock: ContinuousClock(), mode: .shadow)
         let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
-            coordinator: displayCoordinator, store: store, probe: probe, sink: log,
+            coordinator: displayCoordinator, store: store, probe: probe, sink: log, connections: LiveConnectionProbe(),
             autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
         let permission = PermissionAdapter(
             checker: AXPermissionProbe(), memoryFile: paths.dataRoot.appending(path: "permission.json"), request: {})
@@ -133,6 +133,26 @@ enum RuntimeSmoke {
             print("        \(monitor.slot): «\(monitor.name)» \(Int(monitor.bounds.width))×\(Int(monitor.bounds.height)) в (\(Int(monitor.bounds.minX)), \(Int(monitor.bounds.minY)))\(monitor.isBuiltIn ? " [встроенный]" : "")")
         }
         check("холст: у внешних экранов есть имена из паспорта", canvas.monitors.filter { !$0.isBuiltIn }.allSatisfy { !$0.name.isEmpty })
+
+        // 2-. Подключения (только чтение реестра устройств): видеовыходы Mac читаются, у каждого подключённого экрана подключение
+        // известно, DisplayLink — только при работающем DisplayLink Manager. Печатается, кто как подключён.
+        let outputs = await LiveConnectionProbe().nativeOutputs()
+        let driver = await LiveConnectionProbe().driverStatus()
+        let active = canvas.monitors.filter { $0.presence == .active }
+        func linkText(_ link: MonitorLink) -> String {
+            switch link {
+            case .direct: "напрямую"
+            case .displayLink: "через DisplayLink"
+            case .otherDriver: "через другой драйвер"
+            case .unknown: "неизвестно"
+            }
+        }
+        check("подключения: видеовыходы Mac читаются, у подключённых экранов подключение известно",
+              outputs != nil && active.allSatisfy { $0.link != .unknown },
+              "видеовыходов с экраном \(outputs?.count ?? -1); " + active.map { "\($0.slot): \(linkText($0.link))" }.joined(separator: ", "))
+        check("подключения: DisplayLink — только при запущенном DisplayLink Manager",
+              !active.contains { $0.link == .displayLink } || driver.running,
+              "DisplayLink Manager: установлен \(driver.installed), запущен \(driver.running), адаптер \(driver.adapterConnected)")
 
         // 2а. Разрешения (только чтение, каталоги режимов системы): у каждого подключённого экрана есть варианты — без повторов, от большего
         // к меньшему, ровно одно «сейчас» и ровно одно «по умолчанию» (флаг системы). Печатаются числа.

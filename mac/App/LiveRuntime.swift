@@ -62,7 +62,7 @@ final class LiveRuntime {
         let windowLayer = LiveWindowLayer.make(paths: paths, events: log, screenSlots: ScreenSlotsAdapter(probe: probe, store: store))
         let windowAdapter = WindowControlAdapter(backend: windowLayer.coordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
-            coordinator: displayCoordinator, store: store, probe: probe, sink: log,
+            coordinator: displayCoordinator, store: store, probe: probe, sink: log, connections: LiveConnectionProbe(),
             autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
 
         let permission = PermissionAdapter(

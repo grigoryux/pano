@@ -163,6 +163,7 @@ public struct ActionAvailability: Sendable, Equatable {
         case .saveNewArrangement: remember
         case .switchArrangement: restore || applyWindows
         case .setMode: saveLayout
+        case .startDisplayLink: true
         case .openWindow, .requestPermission, .openAccessibilitySettings, .recheckPermission, .relaunch, .quit: true
         }
     }
@@ -296,6 +297,7 @@ public struct MenuSpec: Equatable, Sendable {
         case .openWindow(.permissions): PanoIcon.access
         case .relaunch: PanoIcon.relaunch
         case .restore: PanoIcon.restore
+        case .startDisplayLink: PanoIcon.displayLink
         default: "arrow.right"
         }
     }

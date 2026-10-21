@@ -61,4 +61,6 @@ public enum AppCommand: Sendable, Hashable {
     case switchArrangement(String)
     /// Поставить экрану (по месту) разрешение (`DisplayModeOption.id`) и запомнить его в раскладке.
     case setMode(SlotID, String)
+    /// Запустить DisplayLink Manager: без него мониторы DisplayLink не появляются (фокус не берёт, окон не открывает).
+    case startDisplayLink
 }

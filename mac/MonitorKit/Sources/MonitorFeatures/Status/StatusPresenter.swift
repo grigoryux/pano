@@ -80,6 +80,23 @@ public struct StatusPresentation: Sendable, Equatable {
 }
 
 public enum StatusPresenter {
+    /// Кого не хватает в наборе: по имени (когда понятно, кого), работает ли он через DisplayLink (после сна такие мониторы приходят
+    /// позже) и не выключен ли DisplayLink Manager (без него монитор не появится вовсе — тогда кнопка «Включить DisplayLink»).
+    public struct MissingScreen: Sendable, Equatable {
+        public var name: String
+        public var viaDisplayLink: Bool
+        public var displayLinkOff: Bool
+
+        public init(name: String, viaDisplayLink: Bool, displayLinkOff: Bool) {
+            self.name = name
+            self.viaDisplayLink = viaDisplayLink
+            self.displayLinkOff = displayLinkOff
+        }
+    }
+
+    /// Призыв «Включить DisplayLink» (выключен DisplayLink Manager, а монитор DisplayLink ждут).
+    static let startDisplayLink = StatusCallToAction(title: "Включить DisplayLink", command: .startDisplayLink)
+
     /// - Parameters:
     ///   - now: «сейчас» — от него считаются секунды ожидания.
     ///   - timeZone: пояс для «сегодня в 14:32» (в тестах задан явно).
@@ -90,9 +107,10 @@ public enum StatusPresenter {
     ///     с оранжевыми рамками на столе. Остальные состояния важнее и остаются как есть.
     /// - Parameter arrangement: выбранная расстановка, когда их у набора несколько: «Расстановка «Работа» возвращена» — видно, какая
     ///   вернулась после сна (ради этого их и заводят). Одна — без имени.
+    /// - Parameter missing: кого не хватает в наборе (для «Ждём экраны» и «Подключено N из M»).
     public static func present(
         _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0,
-        arrangement: String? = nil
+        arrangement: String? = nil, missing: MissingScreen? = nil
     ) -> StatusPresentation {
         if misplacedWindows > 0, status.isCalm { return misplaced(misplacedWindows) }
         switch status {
@@ -186,26 +204,50 @@ public enum StatusPresenter {
                 callToAction: StatusCallToAction(title: "Вернуть", command: .restore)
             )
         case .incompleteSet(let have, let want):
+            let subtitle: String
+            var action = StatusCallToAction(title: "Запомнить", command: .remember)
+            if let missing, missing.displayLinkOff {
+                subtitle = "Нет \(missing.name): выключен DisplayLink Manager — без него этот монитор не появится"
+                action = Self.startDisplayLink
+            } else if let missing, missing.viaDisplayLink {
+                subtitle = "Нет \(missing.name) — он работает через DisplayLink: проверьте его провод USB-C. Если так и надо, нажмите «Запомнить»"
+            } else {
+                subtitle = "Подключите недостающий экран или нажмите «Запомнить»: раскладка сохранится для этого набора"
+            }
             return StatusPresentation(
                 title: "Подключено \(RussianText.screensOutOf(have, want))",
-                subtitle: "Подключите недостающий экран или нажмите «Запомнить»: раскладка сохранится для этого набора",
+                subtitle: subtitle,
                 compact: "Неполный набор",
                 symbol: "display.trianglebadge.exclamationmark",
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(have)/\(want)")),
-                callToAction: StatusCallToAction(title: "Запомнить", command: .remember)
+                callToAction: action
             )
         case .assembling(let have, let want, let since):
             let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)))
-            return StatusPresentation(
-                title: "Ждём экраны \(RussianText.outOf(have, want)) · \(waited)",
-                subtitle: autoRestore
+            // Не хватает одного и понятно, кого, — ждём его по имени: «Ждём TriFold-R», а не «экраны 3 из 4».
+            let named = want - have == 1 ? missing : nil
+            let subtitle: String
+            var action: StatusCallToAction?
+            if let missing, missing.displayLinkOff {
+                subtitle = "Выключен DisplayLink Manager — без него \(missing.name) не появится"
+                action = Self.startDisplayLink
+            } else if let missing, missing.viaDisplayLink {
+                subtitle = "\(missing.name) работает через DisplayLink — после сна такие мониторы появляются позже. "
+                    + (autoRestore ? "Раскладку верну, когда он появится" : "Когда появится, покажу, что изменится")
+            } else {
+                subtitle = autoRestore
                     ? "Верну раскладку, когда подключатся все экраны"
-                    : "Когда подключатся все экраны, программа покажет, что изменится",
+                    : "Когда подключатся все экраны, программа покажет, что изменится"
+            }
+            return StatusPresentation(
+                title: named.map { "Ждём \($0.name) · \(waited)" } ?? "Ждём экраны \(RussianText.outOf(have, want)) · \(waited)",
+                subtitle: subtitle,
                 compact: "Ждём экраны \(RussianText.outOf(have, want))",
                 symbol: "display.2",
                 tone: .attention,
-                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(have)/\(want)"))
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(have)/\(want)")),
+                callToAction: action
             )
         case .partial(let placed, let total, let reasons):
             return StatusPresentation(

@@ -177,6 +177,18 @@ enum DisplayMapping {
         }
     }
 
+    // MARK: Подключение
+
+    /// Подключение для окна. Через драйвер — «DisplayLink», только если работает DisplayLink Manager (экраны DisplayLink без него не
+    /// появляются): иначе это другой драйвер или экран по сети (AirPlay, Sidecar).
+    static func link(_ connection: DisplayConnection, driver: DriverStatus) -> MonitorLink {
+        switch connection {
+        case .direct: .direct
+        case .driver: driver.running ? .displayLink : .otherDriver
+        case .unknown: .unknown
+        }
+    }
+
     // MARK: Разрешение
 
     /// Вариант разрешения для окна. «По умолчанию» — флаг системы kDisplayModeDefaultFlag: замер 21.10.2026 — у панелей TriFold это

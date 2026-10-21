@@ -103,15 +103,18 @@ public struct CanvasMonitor: Sendable, Equatable, Identifiable {
     public var bounds: CGRect
     public var presence: Presence
     public var isBuiltIn: Bool
+    /// Как монитор подключён. У неподключённого — каким его видели в этом запуске программы (иначе «неизвестно»).
+    public var link: MonitorLink
 
     public var id: SlotID { slot }
 
-    public init(slot: SlotID, name: String, bounds: CGRect, presence: Presence, isBuiltIn: Bool = false) {
+    public init(slot: SlotID, name: String, bounds: CGRect, presence: Presence, isBuiltIn: Bool = false, link: MonitorLink = .unknown) {
         self.slot = slot
         self.name = name
         self.bounds = bounds
         self.presence = presence
         self.isBuiltIn = isBuiltIn
+        self.link = link
     }
 
     public var isGhost: Bool {
@@ -120,6 +123,38 @@ public struct CanvasMonitor: Sendable, Equatable, Identifiable {
     }
 
     public var isConnected: Bool { !isGhost }
+}
+
+/// Как монитор подключён к Mac.
+public enum MonitorLink: Sendable, Equatable {
+    /// Напрямую: свой видеовыход Mac (встроенный, USB-C, HDMI).
+    case direct
+    /// Через DisplayLink: картинку сжимает и передаёт по USB программа-драйвер DisplayLink Manager. Такая панель после сна появляется
+    /// позже остальных, при каждом подключении получает у системы новый номер, а список разрешений у неё — от драйвера.
+    case displayLink
+    /// Через другую программу-драйвер или по сети (AirPlay, Sidecar).
+    case otherDriver
+    /// Неизвестно: система не ответила, числа не сошлись или монитор не видели в этом запуске.
+    case unknown
+}
+
+/// Драйвер DisplayLink на этом Mac (для пояснений в окне и кнопки «Включить DisplayLink»).
+public struct DisplayLinkState: Sendable, Equatable {
+    /// DisplayLink Manager установлен.
+    public var installed: Bool
+    /// Он запущен: без него мониторы DisplayLink не появляются вовсе.
+    public var running: Bool
+    /// Его USB-адаптер подключён к Mac.
+    public var adapterConnected: Bool
+
+    public init(installed: Bool, running: Bool, adapterConnected: Bool) {
+        self.installed = installed
+        self.running = running
+        self.adapterConnected = adapterConnected
+    }
+
+    /// Установлен, но не запущен: мониторы DisplayLink не появятся, пока его не включить.
+    public var isOff: Bool { installed && !running }
 }
 
 /// «Призрак» окна: сохранённое положение окна в профиле, нарисованное на своём экране.
@@ -371,11 +406,14 @@ public struct MonitorsCanvasModel: Sendable, Equatable {
     public var ghosts: [WindowGhost]
     /// Рабочие столы экранов и окна на них (карточки экранов и плитки стола).
     public var desks: DesksSnapshot
+    /// Драйвер DisplayLink; `nil` — его на этом Mac нет (не установлен, адаптер не подключён).
+    public var displayLink: DisplayLinkState?
 
-    public init(monitors: [CanvasMonitor] = [], ghosts: [WindowGhost] = [], desks: DesksSnapshot = .empty) {
+    public init(monitors: [CanvasMonitor] = [], ghosts: [WindowGhost] = [], desks: DesksSnapshot = .empty, displayLink: DisplayLinkState? = nil) {
         self.monitors = monitors
         self.ghosts = ghosts
         self.desks = desks
+        self.displayLink = displayLink
     }
 
     public func desktops(for slot: SlotID) -> ScreenDesktops? {
@@ -524,15 +562,15 @@ public enum WriteCheck: String, Sendable, Equatable, CaseIterable, Identifiable 
 
     public var title: String {
         switch self {
-        case .swapNeighbors: "Поменять две панели местами"
-        case .nudgeRightmost: "Сдвинуть правую панель"
+        case .swapNeighbors: "Поменять две одинаковые панели местами"
+        case .nudgeRightmost: "Сдвинуть крайнюю правую панель"
         }
     }
 
     public var hint: String {
         switch self {
-        case .swapNeighbors: "Две соседние панели одного размера меняются местами на 20 секунд и встают обратно. Покажет, принимает ли macOS запись на напрямую подключённых панелях."
-        case .nudgeRightmost: "Правая панель на 20 секунд сдвигается на 24 точки вниз и встаёт обратно. Покажет, держится ли запись на панели через DisplayLink и не пересоздаётся ли она."
+        case .swapNeighbors: "Две соседние панели одного размера на 20 секунд меняются местами и встают обратно. Видно, слушается ли macOS, когда мониторы подключены напрямую."
+        case .nudgeRightmost: "Крайняя правая панель на 20 секунд опускается на 24 точки и встаёт обратно. Если она работает через DisplayLink, видно, держит ли macOS её положение."
         }
     }
 }

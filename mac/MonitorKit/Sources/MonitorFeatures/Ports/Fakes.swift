@@ -40,6 +40,7 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         case deleteProfile(String)
         case checkWrite(WriteCheck)
         case setMode(String, SlotID)
+        case startDisplayLink
     }
 
     private struct Config {
@@ -48,6 +49,7 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         var diff: LayoutDiff?
         var modeOptions: [SlotID: [DisplayModeOption]] = MonitorFixtures.modeOptions()
         var setModeResult: ActionResult = .done()
+        var startDisplayLinkResult: ActionResult = .done()
         var saveResult: ActionResult = .done(count: 4)
         var applyResult: ActionResult = .done()
         var deleteResult: ActionResult = .done()
@@ -174,6 +176,19 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
 
     public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] {
         config.withLock { $0.modeOptions[slot] ?? [] }
+    }
+
+    public var startDisplayLinkResult: ActionResult {
+        get { config.withLock { $0.startDisplayLinkResult } }
+        set { config.withLock { $0.startDisplayLinkResult = newValue } }
+    }
+
+    /// Запуск DisplayLink Manager «как настоящий»: удался — драйвер на холсте отмечен запущенным.
+    public func startDisplayLink() async -> ActionResult {
+        record(.startDisplayLink)
+        let result = startDisplayLinkResult
+        if result.isSuccess { config.withLock { $0.monitors.displayLink?.running = true } }
+        return result
     }
 
     /// Ставит разрешение «как настоящий слой»: выбранное становится нынешним, а размер экрана на холсте — его размером.

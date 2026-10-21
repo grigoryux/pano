@@ -7,7 +7,8 @@ import SwiftUI
 // столы ЭТОГО экрана по порядку Mission Control — у каждого экрана macOS свои столы — со значками приложений из системы.
 // Открытый стол отмечен, строка стола показывает его окна на плитке экрана (повторное нажатие — вернуться к открытому).
 // Яркость — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может (они не отвечают на
-// команды, правая идёт через DisplayLink).
+// команды, правая идёт через DisplayLink). Монитор, который работает через DisplayLink, помечен у имени: наведите — пояснение,
+// что это значит (после сна приходит позже, разрешения — от драйвера); пропал, а драйвер выключен — карточка так и говорит.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ScreenCards: View {
@@ -125,10 +126,15 @@ public struct ScreenCard: View {
                 .foregroundStyle(monitor.isGhost ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
-                Text(monitor.name)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                HStack(spacing: 6) {
+                    Text(monitor.name)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    if monitor.link == .displayLink {
+                        DisplayLinkBadge(slot: monitor.slot)
+                    }
+                }
                 Text(subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -159,6 +165,10 @@ public struct ScreenCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        if monitor.link == .displayLink, model.canvas.displayLink?.isOff == true {
+            // Без DisplayLink Manager этот монитор не появится вовсе: сказать прямо, где включить, — кнопка в состоянии вверху.
+            HintLine(text: "Выключен DisplayLink Manager — без него этот монитор не появится.", symbol: PanoIcon.displayLink, tone: Palette.orange)
+        }
     }
 
     /// Разрешение: системный список (на листе — рисованная копия). Выбор ставит разрешение и сразу запоминает его в раскладке
@@ -183,7 +193,9 @@ public struct ScreenCard: View {
                 )
                 .disabled(model.activity != nil || !model.canSetMode)
                 // Погашен — подсказка говорит почему (слой экранов всё равно отказал бы, а список отскакивал бы назад).
-                .help(model.modeUnavailableReason ?? "Разрешение экрана: выбранное сразу запомнится для этих мониторов")
+                .help(model.modeUnavailableReason ?? (monitor.link == .displayLink
+                    ? "Разрешения этого монитора даёт драйвер DisplayLink — список у него свой. Выбранное сразу запомнится для этих мониторов"
+                    : "Разрешение экрана: выбранное сразу запомнится для этих мониторов"))
                 .registerFrame("resolution.\(monitor.slot.rawValue)")
                 if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
                     Text(Activity.settingMode.title)
@@ -215,6 +227,9 @@ public struct ScreenCard: View {
     }
 
     static let dimmingNote = "Яркость здесь — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может"
+
+    /// Что значит «работает через DisplayLink» — подсказка у метки рядом с именем монитора.
+    static let displayLinkNote = "Работает через DisplayLink: картинку сжимает и передаёт по USB драйвер DisplayLink Manager. После сна такой монитор появляется на несколько секунд позже остальных — PANO его дожидается. Разрешения — из списка драйвера, яркость — затемнением картинки."
 
     /// Только у подключённого экрана: затемнять нечего, а ползунок, который нельзя двинуть, — лишний шум.
     private var brightness: some View {
@@ -434,5 +449,24 @@ struct AppIconRow: View {
             // Ряд не сжимается: иначе соседняя подпись «открыт» отнимала ширину, и «+2» сжималось в ноль (замер на живом столе).
             .fixedSize()
         }
+    }
+}
+
+/// Метка «DisplayLink» у имени монитора: ровная капсула без рамки (как метки в «Системных настройках»), пояснение — при наведении.
+struct DisplayLinkBadge: View {
+    let slot: SlotID
+
+    var body: some View {
+        Text("DisplayLink")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1.5)
+            .background(Capsule().fill(Palette.chip))
+            .help(ScreenCard.displayLinkNote)
+            .accessibilityLabel("Работает через DisplayLink")
+            .registerFrame("monitor.displayLink.\(slot.rawValue)")
     }
 }

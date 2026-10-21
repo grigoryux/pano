@@ -88,6 +88,15 @@ enum ActionMessages {
         }
     }
 
+    /// Итог «Включить DisplayLink».
+    static func displayLinkStarted(_ result: ActionResult) -> (text: String, tone: StatusTone) {
+        switch result.kind {
+        case .done: ("DisplayLink Manager запускается — монитор появится через несколько секунд", .good)
+        case .nothingToDo: ("DisplayLink Manager уже работает", .neutral)
+        case .refused, .failed: ("Не получилось включить DisplayLink: " + (result.message ?? "не удалось"), .bad)
+        }
+    }
+
     /// Итог включения другой расстановки (выбрать и поставить окна): «Расстановка «Монтаж» включена · окна возвращены · 6 окон».
     static func switched(_ report: WindowRestoreReport, name: String, autoRestore: Bool) -> (text: String, tone: StatusTone) {
         let head = "Расстановка «\(name)» включена"
