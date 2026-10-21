@@ -296,12 +296,16 @@ public struct PanoPopUp<ID: Hashable & Sendable>: View {
 public struct PanoTextField: View {
     @Binding private var text: String
     private let prompt: String
+    /// Поле получает фокус, как только появилось (переименование: набирать можно сразу, без щелчка в поле).
+    private let autoFocus: Bool
     private let onSubmit: () -> Void
     @Environment(\.staticRender) private var staticRender
+    @FocusState private var focused: Bool
 
-    public init(text: Binding<String>, prompt: String, onSubmit: @escaping () -> Void) {
+    public init(text: Binding<String>, prompt: String, autoFocus: Bool = false, onSubmit: @escaping () -> Void) {
         self._text = text
         self.prompt = prompt
+        self.autoFocus = autoFocus
         self.onSubmit = onSubmit
     }
 
@@ -318,7 +322,9 @@ public struct PanoTextField: View {
         } else {
             TextField(prompt, text: $text)
                 .textFieldStyle(.roundedBorder)
+                .focused($focused)
                 .onSubmit(onSubmit)
+                .onAppear { if autoFocus { focused = true } }
         }
     }
 }

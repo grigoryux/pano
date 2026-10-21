@@ -101,7 +101,7 @@ func paneSheets() -> [Sheet] {
         Sheet(
             name: "profiles", width: 1340,
             view: AnyView(
-                SheetFrame(title: "Расстановки", subtitle: "Слева — расстановки этих мониторов (выбрана «Работа») и наборы мониторов; справа — переименование, вопрос удаления расстановки и набора, пустой список") {
+                SheetFrame(title: "Расстановки", subtitle: "Слева — расстановки этих мониторов (выбрана «Работа») и наборы мониторов; справа — переименование, вопрос удаления расстановки, вопрос удаления набора, пустой список") {
                     HStack(alignment: .top, spacing: 30) {
                         PanelMock(width: 640) { PaneView(pane: .profiles, model: AppModel.showcase { _ in }) }
                         VStack(spacing: 30) {
@@ -109,8 +109,10 @@ func paneSheets() -> [Sheet] {
                                 PaneView(pane: .profiles, model: AppModel.showcase { values in
                                     values.renamingArrangement = "arr-work"
                                     values.arrangementDraft = "Работа · большой экран"
-                                    values.pendingArrangementDeletion = "arr-edit"
                                 })
+                            }
+                            PanelMock(width: 640) {
+                                PaneView(pane: .profiles, model: AppModel.showcase { $0.pendingArrangementDeletion = "arr-edit" })
                             }
                             PanelMock(width: 640) {
                                 PaneView(pane: .profiles, model: AppModel.showcase { $0.pendingDeletion = "2be8d5a90c11" })

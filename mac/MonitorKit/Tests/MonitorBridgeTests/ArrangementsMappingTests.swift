@@ -90,6 +90,7 @@ struct PipelineArrangementsTests {
         try await p.prepareSavedDay()
         var info = try #require(await p.windowAdapter.profileInfo().first)
         #expect(info.arrangements.map(\.name) == ["Расстановка 1"] && info.activeArrangement?.windows == 3)
+        #expect(info.isCurrent, "набор, по которому работает слой окон, отмечен текущим")
 
         let created = await p.call { await p.windowAdapter.saveNewArrangement(named: "Секретный монтаж") }
         #expect(created == .done(count: 3), "\(created)")

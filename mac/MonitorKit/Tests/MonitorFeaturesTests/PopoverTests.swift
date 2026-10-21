@@ -46,6 +46,23 @@ struct PopoverTests {
         #expect(await eventually { quits.value == 1 })
     }
 
+    @Test("Капсулы расстановок в панели: другая включается одним нажатием, «Новая» запоминает новую расстановку")
+    func arrangementChips() async {
+        let rig = ModelRig()
+        await rig.start()
+        let window = popover(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle()
+        #expect(await window.click("arrangement.arr-edit"))
+        #expect(await eventually { rig.windows.calls.contains(.selectArrangement("arr-edit")) })
+        await rig.model.waitForActions()
+        #expect(rig.model.activeArrangement?.name == "Монтаж")
+        #expect(await window.click("arrangement.new"))
+        #expect(await eventually { rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } } })
+        await rig.model.waitForActions()
+        #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
+    }
+
     @Test("«Запомнить» и «Вернуть» в панели доходят до служб; «Отменить последний возврат» — тихой строкой, пока есть что отменять")
     func mainButtons() async {
         let rig = ModelRig(windows: WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true))

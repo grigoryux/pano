@@ -43,10 +43,12 @@ public enum PanoIcon {
     public static let window = "macwindow"
     /// Действие идёт.
     public static let busy = "ellipsis"
+    /// Разрешение экрана (список на карточке экрана).
+    public static let resolution = "aspectratio"
 
     /// Все значки словаря — для проверки, что каждый есть в системе.
     public static let all: [String] = [
         remember, restore, undo, preview, previewHide, profiles, settings, access, openWindow, quit,
-        brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy,
+        brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy, resolution,
     ]
 }

@@ -159,8 +159,11 @@ struct HeroButton: View {
 
     private var helpText: String {
         switch command {
-        case .remember: "Запомнить, как стоят экраны и окна сейчас — на всех столах"
-        case .restore: "Вернуть экраны и окна, как запомнено"
+        // Расстановок несколько — видно, какую обновит «Запомнить» (выбранную), до нажатия, а не из итога после.
+        case .remember: model.activeArrangementNameIfMany.map { "Запомнить, как стоят экраны и окна сейчас, в расстановку «\($0)»" }
+            ?? "Запомнить, как стоят экраны и окна сейчас — на всех столах"
+        case .restore: model.activeArrangementNameIfMany.map { "Вернуть экраны и окна, как в расстановке «\($0)»" }
+            ?? "Вернуть экраны и окна, как запомнено"
         case .undo: "Отменить последний возврат окон"
         default: title
         }

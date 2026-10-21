@@ -170,7 +170,7 @@ public struct ScreenCard: View {
             // Значок и список под ползунком яркости, по тому же левому краю (подпись «Разрешение» в узкой карточке сжималась бы в
             // столбик букв; что это за список, говорят значок, подсказка и озвучка).
             HStack(spacing: 8) {
-                Image(systemName: "rectangle.expand.diagonal")
+                Image(systemName: PanoIcon.resolution)
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 14)
@@ -182,8 +182,15 @@ public struct ScreenCard: View {
                     onSelect: { id in model.perform(.setMode(monitor.slot, id)) }
                 )
                 .disabled(model.activity != nil || !model.canSetMode)
-                .help("Разрешение экрана: выбранное сразу запомнится для этого набора мониторов")
+                // Погашен — подсказка говорит почему (слой экранов всё равно отказал бы, а список отскакивал бы назад).
+                .help(model.modeUnavailableReason ?? "Разрешение экрана: выбранное сразу запомнится для этих мониторов")
                 .registerFrame("resolution.\(monitor.slot.rawValue)")
+                if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
+                    Text(Activity.settingMode.title)
+                        .font(Typo.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 Spacer(minLength: 0)
             }
         }

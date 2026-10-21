@@ -264,6 +264,7 @@ struct PipelineTests {
         let closedWindows = await p.call { await p.windowAdapter.saveWindows(pinned: true) }
         #expect(closedWindows.kind == .done, "\(closedWindows)")
         #expect(await p.windowAdapter.profileInfo().count == 2, "два набора — две записи окон")
+        #expect(await p.windowAdapter.profileInfo().filter(\.isCurrent).count == 1, "набор, по которому работает слой окон, отмечен ровно один")
 
         // Крышку открыли: вернулся набор из четырёх экранов, окна встали как были.
         p.world.set(Screens.good())
@@ -275,6 +276,7 @@ struct PipelineTests {
         #expect(p.windows?.hasProfile == true && p.windows?.counts.saved == 3, "окна набора из четырёх экранов снова в работе")
         let infos = await p.windowAdapter.profileInfo()
         #expect(infos.contains { $0.setID == fourSetID && $0.pinnedCount == 3 }, "окна набора из четырёх лежат под ключом его раскладки")
+        #expect(infos.filter(\.isCurrent).map(\.setID) == [fourSetID], "крышку открыли — текущий набор из четырёх, набор с закрытой крышкой больше не текущий")
     }
 
     @Test("Проверка записи: окна замирают на её время — снимок, сделанный пока экраны сдвинуты, не портит записанные окна")

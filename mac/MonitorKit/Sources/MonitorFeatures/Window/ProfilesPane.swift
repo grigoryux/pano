@@ -32,11 +32,13 @@ struct ProfilesPane: View {
                 Button {
                     model.perform(.saveNewArrangement)
                 } label: {
-                    Label("Запомнить как новую", systemImage: "plus")
+                    Label(model.activity == .savingArrangement ? Activity.savingArrangement.title : "Запомнить как новую",
+                          systemImage: model.activity == .savingArrangement ? PanoIcon.busy : "plus")
                         .labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(.bordered)
                 .disabled(model.activity != nil || !model.canSaveNewArrangement)
+                .help("Запомнить, как стоят экраны и окна сейчас, отдельной расстановкой — она станет выбранной")
                 .registerFrame("arrangements.new")
             }
             if model.profiles.isEmpty {
@@ -102,7 +104,7 @@ private struct ArrangementRowView: View {
                 if renaming {
                     PanoTextField(
                         text: Binding(get: { model.arrangementDraft }, set: { model.arrangementDraft = $0 }),
-                        prompt: "Имя расстановки", onSubmit: { model.commitRename() })
+                        prompt: "Имя расстановки", autoFocus: true, onSubmit: { model.commitRename() })
                 } else {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(item.name)
@@ -115,13 +117,14 @@ private struct ArrangementRowView: View {
                     }
                     Spacer(minLength: 8)
                     if item.isActive {
-                        StatusPill("Выбрана", tone: Palette.blue, symbol: "checkmark")
+                        StatusPill("Выбрана", tone: Palette.accent, symbol: "checkmark")
                     } else {
-                        Button("Включить") { model.perform(.switchArrangement(item.id)) }
+                        let busy = model.activity == .switchingArrangement && model.switchingArrangementID == item.id
+                        Button(busy ? Activity.switchingArrangement.title : "Включить") { model.perform(.switchArrangement(item.id)) }
                             .buttonStyle(.bordered)
                             .fixedSize()
                             .disabled(model.activity != nil || !model.canSwitchArrangement)
-                            .help("Окна встанут, как в этой расстановке; она станет выбранной")
+                            .help(model.switchArrangementHint ?? "Окна встанут, как в этой расстановке; она станет выбранной")
                             .registerFrame("arrangement.switch.\(item.id)")
                     }
                 }
@@ -177,10 +180,11 @@ private struct ArrangementRowView: View {
                 }
                 .buttonStyle(.bordered)
                 .fixedSize()
+                .keyboardShortcut(.cancelAction)  // Esc снимает вопрос, а не закрывает панель
                 .registerFrame("arrangement.cancelDelete")
             } else if renaming {
                 Spacer(minLength: 0)
-                Button("Сохранить") { model.commitRename() }
+                Button("Сохранить") { model.commitRenameTapped() }
                     .buttonStyle(.borderedProminent)
                     .fixedSize()
                     .registerFrame("arrangement.saveName")
@@ -189,6 +193,7 @@ private struct ArrangementRowView: View {
                 }
                 .buttonStyle(.bordered)
                 .fixedSize()
+                .keyboardShortcut(.cancelAction)  // Esc в поле отменяет имя, а не закрывает панель
                 .registerFrame("arrangement.cancelName")
             } else {
                 Spacer(minLength: 0)
@@ -268,7 +273,7 @@ private struct ProfileRowView: View {
             if model.pendingDeletion == row.id {
                 // Вопрос слева, кнопки справа. «Отмена» — на правом краю, ровно где была корзина (и не уже её): двойной щелчок по корзине
                 // не удалит профиль, а «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса).
-                Text("Удалить профиль?")
+                Text(row.windows.map { $0.arrangements.count > 1 } == true ? "Удалить набор и его расстановки?" : "Удалить набор мониторов?")
                     .font(Typo.caption.weight(.semibold))
                     .foregroundStyle(Palette.redText)
                     .lineLimit(1)
@@ -285,6 +290,7 @@ private struct ProfileRowView: View {
                 }
                 .buttonStyle(.bordered)
                 .fixedSize()
+                .keyboardShortcut(.cancelAction)  // Esc снимает вопрос, а не закрывает панель
                 .registerFrame("profile.cancel")
             } else {
                 Spacer(minLength: 0)
@@ -298,6 +304,7 @@ private struct ProfileRowView: View {
                 .buttonStyle(.bordered)
                 .fixedSize()
                 .disabled(model.activity != nil || !model.availability.deleteProfile)
+                .help("Удалить набор: сотрутся раскладка экранов и все расстановки окон этого набора")
                 .registerFrame("profile.delete.\(row.id)")
             }
         }

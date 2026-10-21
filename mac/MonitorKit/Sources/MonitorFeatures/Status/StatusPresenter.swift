@@ -88,8 +88,11 @@ public enum StatusPresenter {
     ///   - misplacedWindows: окна открытых столов не на своих местах (`DesksSnapshot.misplacedOnOpenDesktops`). В спокойном
     ///     состоянии («всё на месте», «расстановка возвращена») заголовок тогда говорит про эти окна: зелёная галочка спорила бы
     ///     с оранжевыми рамками на столе. Остальные состояния важнее и остаются как есть.
+    /// - Parameter arrangement: выбранная расстановка, когда их у набора несколько: «Расстановка «Работа» возвращена» — видно, какая
+    ///   вернулась после сна (ради этого их и заводят). Одна — без имени.
     public static func present(
-        _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0
+        _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0,
+        arrangement: String? = nil
     ) -> StatusPresentation {
         if misplacedWindows > 0, status.isCalm { return misplaced(misplacedWindows) }
         switch status {
@@ -144,7 +147,7 @@ public enum StatusPresenter {
             )
         case .restoring(let done, let total):
             return StatusPresentation(
-                title: "Возвращаю расстановку",
+                title: "Возвращаю расстановку" + (arrangement.map { " «\($0)»" } ?? ""),
                 subtitle: RussianText.outOf(done, total),
                 compact: "Возвращаю · \(RussianText.outOf(done, total))",
                 symbol: "arrow.counterclockwise",
@@ -154,7 +157,7 @@ public enum StatusPresenter {
         case .applied(let at):
             let when = at.map { capitalized(RussianText.dayAndClock($0, now: now, timeZone: timeZone)) } ?? "Только что"
             return StatusPresentation(
-                title: "Расстановка возвращена",
+                title: "Расстановка" + (arrangement.map { " «\($0)»" } ?? "") + " возвращена",
                 subtitle: when,
                 compact: "Вернула",
                 symbol: "checkmark.circle.fill",

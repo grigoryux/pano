@@ -337,28 +337,34 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         set { config.withLock { $0.arrangementResult = newValue } }
     }
 
-    /// Новая расстановка — у первого набора списка (у заготовок он текущий), выбранной становится она. Пустое имя — «Расстановка N»
-    /// с первым свободным N, имя длиннее 40 знаков — отказ (как у слоя окон).
+    /// Новая расстановка — у набора, по которому слой работает сейчас (`isCurrent`; у заготовок — полный), выбранной становится она.
+    /// Пустое имя — «Расстановка N» с первым свободным N, имя длиннее 40 знаков — отказ, подтверждённого набора нет — отказ (как у слоя).
     public func saveNewArrangement(named name: String) async -> ActionResult {
         record(.saveNewArrangement(name))
         let result = arrangementResult
         guard result.isSuccess else { return result }
         guard name.trimmingCharacters(in: .whitespacesAndNewlines).count <= 40 else { return .refused("имя длиннее 40 знаков") }
-        config.withLock { config in
-            guard !config.info.isEmpty else { return }
+        let saved = config.withLock { config -> Bool in
+            guard let set = config.info.firstIndex(where: \.isCurrent) else { return false }
             let id = "new-\(config.nextArrangement)"
             config.nextArrangement += 1
             var title = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if title.isEmpty {
-                let taken = Set(config.info[0].arrangements.map(\.name))
-                var number = config.info[0].arrangements.count + 1
+                let taken = Set(config.info[set].arrangements.map(\.name))
+                var number = config.info[set].arrangements.count + 1
                 while taken.contains("Расстановка \(number)") { number += 1 }
                 title = "Расстановка \(number)"
             }
-            for index in config.info[0].arrangements.indices { config.info[0].arrangements[index].isActive = false }
-            config.info[0].arrangements.append(ArrangementInfo(id: id, name: title, windows: 9, desktops: 4, savedAt: nil, isActive: true))
+            for index in config.info[set].arrangements.indices { config.info[set].arrangements[index].isActive = false }
+            config.info[set].arrangements.append(ArrangementInfo(id: id, name: title, windows: 9, desktops: 4, savedAt: nil, isActive: true))
+            return true
         }
-        return result
+        return saved ? result : .refused("экраны ещё не подтверждены — подождите несколько секунд")
+    }
+
+    /// Есть ли такая расстановка у какого-нибудь набора (нет — «расстановка не найдена», как у слоя окон).
+    private func knowsArrangement(_ id: String) -> Bool {
+        config.withLock { config in config.info.contains { $0.arrangements.contains { $0.id == id } } }
     }
 
     /// Выбор: уже выбранная — «менять нечего» (как у слоя окон).
@@ -366,6 +372,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         record(.selectArrangement(id))
         let result = arrangementResult
         guard result.isSuccess else { return result }
+        guard knowsArrangement(id) else { return .failed("расстановка не найдена") }
         let alreadyActive = config.withLock { config in
             config.info.contains { $0.arrangements.contains { $0.id == id && $0.isActive } }
         }
@@ -385,6 +392,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         record(.renameArrangement(id, name))
         let result = arrangementResult
         guard result.isSuccess else { return result }
+        guard knowsArrangement(id) else { return .failed("расстановка не найдена") }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return .refused("имя пустое") }
         guard title.count <= 40 else { return .refused("имя длиннее 40 знаков") }
@@ -407,6 +415,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         record(.deleteArrangement(id))
         let result = arrangementResult
         guard result.isSuccess else { return result }
+        guard knowsArrangement(id) else { return .failed("расстановка не найдена") }
         config.withLock { config in
             for set in config.info.indices {
                 guard let index = config.info[set].arrangements.firstIndex(where: { $0.id == id }) else { continue }

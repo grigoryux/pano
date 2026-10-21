@@ -560,7 +560,7 @@ struct MainWindowTests {
         await rig.model.waitForActions()
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
         #expect(!rig.model.profiles.contains { $0.id == target })
-        #expect(rig.model.banner?.text == "Профиль удалён")
+        #expect(rig.model.banner?.text == "Набор мониторов удалён")
     }
 
     @Test("Удаление профиля: «Отмена» встаёт на место корзины и покрывает её целиком, «Удалить» левее — двойной щелчок по корзине профиль не удаляет")

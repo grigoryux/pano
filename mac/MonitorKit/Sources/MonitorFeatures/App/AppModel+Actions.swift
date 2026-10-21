@@ -145,7 +145,7 @@ extension AppModel {
     /// «Запомнить»: раскладка экранов, затем окна набора (если есть право). Одно сообщение об итоге обоих.
     func remember() async {
         // Какую расстановку обновит «Запомнить» — выбранную; когда их больше одной, итог называет её по имени.
-        let arrangement = arrangements.count > 1 ? activeArrangement?.name : nil
+        let arrangement = activeArrangementNameIfMany
         let layout = await displays.saveCurrentLayout()
         var windowsResult: ActionResult?
         if layout.isSuccess, permission == .granted {
@@ -182,7 +182,9 @@ extension AppModel {
                 windowsSkipped = windowsHint ?? "доступ к окнам ещё не проверен"
             }
         }
-        show(ActionMessages.restored(layout: layout, windows: report, windowsSkipped: windowsSkipped, autoRestore: settings.autoRestore))
+        show(ActionMessages.restored(
+            layout: layout, windows: report, windowsSkipped: windowsSkipped, autoRestore: settings.autoRestore,
+            arrangement: activeArrangementNameIfMany))
         preview = nil
         await reloadCanvas()
     }

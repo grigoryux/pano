@@ -30,10 +30,11 @@ struct ArrangementsWindowTests {
         #expect(await window.click("arrangement.arr-edit"))
         #expect(await eventually { rig.windows.calls.contains(.selectArrangement("arr-edit")) })
         await rig.model.waitForActions()
-        #expect(rig.windows.calls.contains(.restoreNow(dryRun: false)), "включить — значит сразу вернуть окна, как в ней")
+        #expect(rig.windows.calls.contains(.restoreNow(dryRun: false)), "включить — значит сразу поставить окна, как в ней")
+        #expect(!rig.displays.calls.contains(.applyNow), "экраны не двигаются: их раскладка у расстановок общая")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
         #expect(rig.model.activeArrangement?.name == "Монтаж")
-        #expect(rig.model.banner?.text.hasPrefix("«Монтаж»:") == true, "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text.hasPrefix("Расстановка «Монтаж» включена · ") == true, "\(rig.model.banner as Any)")
 
         #expect(await window.click("arrangement.arr-edit"))
         await rig.model.waitForActions()
@@ -72,6 +73,7 @@ struct ArrangementsWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
+        #expect(await window.frame("arrangement.new") != nil, "капсула есть, но погашена")
         _ = await window.click("arrangement.new")
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } })
@@ -94,6 +96,7 @@ struct ArrangementsWindowTests {
         #expect(rig.model.renamingArrangement == "arr-work" && rig.model.arrangementDraft == "Работа")
         rig.model.arrangementDraft = "  Видео  "
         await window.settle(200)
+        await rig.time.advance(1)  // «Сохранить» сразу после «Переименовать» не принимается (двойной щелчок)
         #expect(await window.click("arrangement.saveName"))
         #expect(await eventually { rig.windows.calls.contains(.renameArrangement("arr-work", "Видео")) }, "имя без лишних пробелов")
         await rig.model.waitForActions()

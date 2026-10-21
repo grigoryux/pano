@@ -90,10 +90,19 @@ public final class AppModel {
     }
     @ObservationIgnored var pendingArrangementDeletionSince: Date?
     /// Расстановка, которую переименовывают (поле имени в строке), и набираемое имя.
-    public internal(set) var renamingArrangement: String?
+    public internal(set) var renamingArrangement: String? {
+        didSet { if renamingArrangement != oldValue { renamingArrangementSince = renamingArrangement == nil ? nil : time.now() } }
+    }
+    @ObservationIgnored var renamingArrangementSince: Date?
     public var arrangementDraft = ""
-    /// Разрешения подключённых экранов по местам (перечитываются при открытии окна и после смены разрешения).
+    /// Какую расстановку сейчас включают (её капсула говорит «Переключаю…»).
+    public internal(set) var switchingArrangementID: String?
+    /// Разрешения подключённых экранов по местам: перечитываются при открытии окна, после смены разрешения и когда экраны сменились.
     public internal(set) var modeOptions: [SlotID: [DisplayModeOption]] = [:]
+    /// Экран, которому сейчас ставят разрешение (у его списка — «Меняю разрешение…»).
+    public internal(set) var changingModeSlot: SlotID?
+    /// Какие экраны и какого размера были, когда читались разрешения (`modeOptionsKeyNow`).
+    @ObservationIgnored var modeOptionsKey: [SlotID: CGSize]?
 
     public var selectedPane: Pane = .now {
         didSet {
@@ -176,7 +185,7 @@ public final class AppModel {
         // слой окна не держит (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
         StatusPresenter.present(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore,
-            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0)
+            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, arrangement: activeArrangementNameIfMany)
     }
 
     public var actionContext: ActionContext {
@@ -321,7 +330,8 @@ public final class AppModel {
         now = time.now()
     }
 
-    /// Холст и профили перечитываются после каждого изменения состояния (склеивая подряд идущие изменения).
+    /// Холст и профили перечитываются после каждого изменения состояния (склеивая подряд идущие изменения); пока окно открыто — и
+    /// разрешения: после «Вернуть» или переподключения «сейчас» могло стать другим режимом того же размера (чёткий и нечёткий).
     func scheduleReload() {
         guard started else { return }
         reloadTask?.cancel()
@@ -329,6 +339,8 @@ public final class AppModel {
             await self?.reloadCanvas()
             if Task.isCancelled { return }
             await self?.reloadProfiles()
+            if Task.isCancelled { return }
+            if self?.isWindowVisible == true { await self?.reloadModeOptions() }
         }
     }
 
@@ -344,6 +356,7 @@ public final class AppModel {
         dropStalePreview()
         dropStaleViewedDesktops()
         applyDimming()
+        reloadModeOptionsIfStale()
     }
 
     func reloadProfiles() async {
@@ -351,8 +364,10 @@ public final class AppModel {
         async let windowInfo = windows.profileInfo()
         let (summaries, info) = await (display, windowInfo)
         guard !Task.isCancelled else { return }
+        let previousSet = currentProfile?.id
         profiles = ProfileRow.merge(display: summaries, windows: info)
         if let pending = pendingDeletion, !profiles.contains(where: { $0.id == pending }) { pendingDeletion = nil }
+        dropStaleArrangementQuestions(previousSet: previousSet)
     }
 
     // MARK: Секундные «тики»

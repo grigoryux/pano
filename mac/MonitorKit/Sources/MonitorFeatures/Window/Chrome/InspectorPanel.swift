@@ -35,7 +35,8 @@ struct InspectorPanel: View {
                         .font(.system(size: 16))
                 }
                 .buttonStyle(QuietIconButtonStyle())
-                .keyboardShortcut(.cancelAction)
+                // Пока в строке открыт вопрос или поле имени, Esc отвечает «Отмена» им, а не закрывает панель.
+                .keyboardShortcut(model.hasInlineQuestion ? nil : .cancelAction)
                 .help("Закрыть")
                 .accessibilityLabel("Закрыть")
                 .registerFrame("inspector.close")

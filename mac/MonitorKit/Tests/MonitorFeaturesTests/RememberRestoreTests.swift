@@ -88,7 +88,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(rig.displays.calls.contains(.applyNow))
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Расстановка возвращена: экраны сдвинуты (2); окна возвращены (9)", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена: экраны сдвинуты (2); окна возвращены (9)", "у набора две расстановки — итог называет выбранную: \(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
         rig.model.stop()
     }
@@ -101,7 +101,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(!rig.displays.calls.contains(.applyNow), "раскладка верна — полный цикл с паузой на тишину не нужен")
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Расстановка возвращена: окна возвращены (3)", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена: окна возвращены (3)", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -148,7 +148,7 @@ struct RememberRestoreTests {
             dryRun: false, planned: 9, moved: 7, reasons: [PartialReason(.appNotRunning, 2)])
         await rig.model.run(.restore)
         let text = rig.model.banner?.text ?? ""
-        #expect(text.hasPrefix("Расстановка возвращена не полностью: "), "\(text)")
+        #expect(text.hasPrefix("Расстановка «Работа» возвращена не полностью: "), "\(text)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }

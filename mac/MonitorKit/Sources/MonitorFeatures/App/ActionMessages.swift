@@ -81,9 +81,19 @@ enum ActionMessages {
             return ("Новая расстановка «\(name)» запомнена\(windows)", .good)
         case .nothingToDo:
             return ("Окон нет — запоминать нечего", .neutral)
-        case .refused, .failed:
-            return ("Новая расстановка не запомнена: " + (result.message ?? "не удалось"), .attention)
+        case .refused:
+            return ("Новая расстановка не запомнена — " + (result.message ?? "сейчас нельзя"), .attention)
+        case .failed:
+            return ("Новая расстановка не запомнена — " + (result.message ?? "не удалось"), .bad)
         }
+    }
+
+    /// Итог включения другой расстановки (выбрать и поставить окна): «Расстановка «Монтаж» включена · окна возвращены · 6 окон».
+    static func switched(_ report: WindowRestoreReport, name: String, autoRestore: Bool) -> (text: String, tone: StatusTone) {
+        let head = "Расстановка «\(name)» включена"
+        if let refusal = report.refusal { return (head + ", но окна не поставлены — " + refusal.lowercasedFirst, .attention) }
+        let windows = applyWindows(report, autoRestore: autoRestore)
+        return (head + " · " + windows.text.lowercasedFirst, windows.tone == .neutral ? .good : windows.tone)
     }
 
     /// Итог смены разрешения: «TriFold-L: 2560×1600 · запомнено» (и добавка службы, если есть: «соседние экраны переставлены вплотную»).
@@ -136,15 +146,15 @@ enum ActionMessages {
         case (.undo, .refused):
             return ("Отменить сейчас нельзя", tone)
         case (.profile, .done):
-            return ("Профиль удалён", tone)
+            return ("Набор мониторов удалён", tone)
         case (.profile, .nothingToDo):
-            return ("Такого профиля уже нет", tone)
+            return ("Такого набора уже нет", tone)
         case (.profile, .refused):
-            return ("Профиль сейчас не удалить", tone)
+            return ("Набор сейчас не удалить", tone)
         case (.arrangement, .done):
             return ("Готово", tone)
         case (.arrangement, .nothingToDo):
-            return ("Такой расстановки уже нет", tone)
+            return ("Менять нечего", tone)
         case (.arrangement, .refused):
             return ("С расстановкой сейчас ничего не сделать", tone)
         case (_, .failed):
@@ -153,7 +163,7 @@ enum ActionMessages {
             case .layout: return ("Не получилось с раскладкой\(reason)", tone)
             case .windows: return ("Не получилось с окнами\(reason)", tone)
             case .undo: return ("Не получилось отменить\(reason)", tone)
-            case .profile: return ("Не получилось удалить профиль\(reason)", tone)
+            case .profile: return ("Не получилось удалить набор\(reason)", tone)
             case .arrangement: return ("Не получилось с расстановкой\(reason)", tone)
             }
         }
@@ -186,9 +196,12 @@ enum ActionMessages {
     /// Итог «Вернуть»: что сдвинуто на экранах и что вернулось из окон.
     /// - Parameter windowsSkipped: почему окон не коснулись (нет права, окна не записаны, слой занят) — тогда «Всё уже на месте» было бы неправдой.
     /// - Parameter autoRestore: «Возвращать само» — от него зависит, что сказано про окна неоткрытых столов.
+    /// - Parameter arrangement: какая расстановка возвращена, когда их несколько («Расстановка «Работа» возвращена: …»).
     static func restored(
-        layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String? = nil, autoRestore: Bool = false
+        layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String? = nil, autoRestore: Bool = false,
+        arrangement: String? = nil
     ) -> (text: String, tone: StatusTone) {
+        let title = "Расстановка" + (arrangement.map { " «\($0)»" } ?? "")
         guard layout.isSuccess else { return text(for: layout, subject: .layout) }
         var parts: [String] = []
         if layout.kind == .done {
@@ -199,7 +212,7 @@ enum ActionMessages {
                 let tail = "окна не тронуты: " + skipped.lowercasedFirst
                 return (parts.isEmpty ? "Экраны на месте, " + tail : "Экраны возвращены, " + tail, .attention)
             }
-            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Расстановка возвращена: " + parts.joined(separator: "; "), .good)
+            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("\(title) возвращена: " + parts.joined(separator: "; "), .good)
         }
         if let refusal = windows.refusal {
             let head = parts.isEmpty ? "" : "Экраны возвращены, а окна нет: "
@@ -209,10 +222,10 @@ enum ActionMessages {
         if windows.planned == 0, parts.isEmpty { return windowsMessage }
         if windows.moved >= windows.planned, windows.reasons.isEmpty {
             if windows.planned > 0 { parts.append("окна возвращены (\(windows.moved))") }
-            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("Расстановка возвращена: " + parts.joined(separator: "; "), .good)
+            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("\(title) возвращена: " + parts.joined(separator: "; "), .good)
         }
         parts.append(windowsMessage.text.lowercasedFirst)
-        return ("Расстановка возвращена не полностью: " + parts.joined(separator: "; "), .attention)
+        return ("\(title) возвращена не полностью: " + parts.joined(separator: "; "), .attention)
     }
 
     /// Итог проверки записи раскладки. Работает — зелёное; отказ или «не держится» — красное: владельцу это нужно прочитать.

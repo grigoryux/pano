@@ -2,9 +2,10 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Расстановки подключённого набора экранов — строкой капсул на главной странице и в панели из строки меню: выбранная залита
-// цветом акцента, другая включается одним нажатием (выбрать и сразу вернуть окна, как в ней), последняя капсула — «Запомнить как
-// новую». Переименовать и удалить — в правой панели «Расстановки». Пока расстановок нет, строки нет: первую создаёт «Запомнить».
+// Расстановки подключённого набора экранов — строкой системных кнопок-капсул на главной странице и в панели из строки меню:
+// выбранная — заметная (цветом акцента, с галочкой), другая включается одним нажатием (выбрать и сразу поставить окна, как в ней),
+// последняя капсула — «Запомнить как новую». Пока действие идёт, его капсула говорит «Переключаю…» / «Запоминаю…». Переименовать
+// и удалить — в правой панели «Расстановки». Пока расстановок нет, строки нет: первую создаёт «Запомнить».
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ArrangementChips: View {
@@ -21,68 +22,68 @@ struct ArrangementChips: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .padding(.trailing, 2)
-                        .frame(height: chipHeight)
+                        .frame(height: 24)
                 }
                 ForEach(list) { item in
                     chip(item)
                 }
                 newChip
             }
+            .controlSize(compact ? .small : .regular)
             .accessibilityElement(children: .contain)
         }
     }
 
-    private var chipHeight: CGFloat { compact ? 24 : 28 }
-
+    @ViewBuilder
     private func chip(_ item: ArrangementInfo) -> some View {
-        let switching = model.activity == .switchingArrangement
-        return Button {
+        let busy = model.activity == .switchingArrangement && model.switchingArrangementID == item.id
+        let button = Button {
             if !item.isActive { model.perform(.switchArrangement(item.id)) }
         } label: {
-            HStack(spacing: 5) {
-                if item.isActive {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: compact ? 9 : 10, weight: .bold))
-                }
-                Text(item.name)
-                    .font(.system(size: compact ? 11.5 : 12.5, weight: item.isActive ? .semibold : .medium))
-                    .lineLimit(1)
+            if item.isActive {
+                Label(item.name, systemImage: "checkmark").lineLimit(1)
+            } else if busy {
+                Label(Activity.switchingArrangement.title, systemImage: PanoIcon.busy).lineLimit(1)
+            } else {
+                Text(item.name).lineLimit(1)
             }
-            .foregroundStyle(item.isActive ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
-            .padding(.horizontal, compact ? 10 : 12)
-            .frame(height: chipHeight)
-            .background(Capsule().fill(item.isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.07))))
-            .contentShape(Capsule())
         }
-        .buttonStyle(ChipPressStyle())
-        .disabled(!item.isActive && (switching || model.activity != nil || !model.canSwitchArrangement))
-        .help(item.isActive
-              ? "Выбрана: её вернут «Вернуть» и «Возвращать само» · \(Self.summary(item))"
-              : "Включить: окна встанут, как в этой расстановке · \(Self.summary(item))")
+        .buttonBorderShape(.capsule)
+        .disabled(!item.isActive && (model.activity != nil || !model.canSwitchArrangement))
+        .help(help(item))
         .accessibilityLabel(item.name + (item.isActive ? ", выбрана" : ""))
         .accessibilityHint(item.isActive ? "" : "Включить расстановку: окна встанут, как в ней")
         .accessibilityAddTraits(item.isActive ? .isSelected : [])
         .registerFrame("arrangement.\(item.id)")
+        if item.isActive {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+
+    private func help(_ item: ArrangementInfo) -> String {
+        if item.isActive { return "Выбрана: её вернут «Вернуть» и «Возвращать само» · \(Self.summary(item))" }
+        if let hint = model.switchArrangementHint { return hint }
+        return "Включить: окна встанут, как в этой расстановке · \(Self.summary(item))"
     }
 
     private var newChip: some View {
-        Button {
+        let busy = model.activity == .savingArrangement
+        return Button {
             model.perform(.saveNewArrangement)
         } label: {
-            Label(compact ? "Новая" : "Запомнить как новую", systemImage: "plus")
+            Label(busy ? Activity.savingArrangement.title : (compact ? "Новая" : "Запомнить как новую"), systemImage: busy ? PanoIcon.busy : "plus")
                 .labelStyle(.titleAndIcon)
-                .font(.system(size: compact ? 11.5 : 12.5, weight: .medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, compact ? 10 : 12)
-                .frame(height: chipHeight)
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])))
-                .contentShape(Capsule())
+                .lineLimit(1)
         }
-        .buttonStyle(ChipPressStyle())
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
         .disabled(model.activity != nil || !model.canSaveNewArrangement)
         .help(model.permission == .granted
-              ? "Запомнить, как стоят окна сейчас, отдельной расстановкой — она станет выбранной"
+              ? "Запомнить, как стоят экраны и окна сейчас, отдельной расстановкой — она станет выбранной"
               : "Нужен доступ к окнам: без него расстановка была бы пустой")
+        .accessibilityLabel(busy ? Activity.savingArrangement.title : "Запомнить как новую расстановку")
         .registerFrame("arrangement.new")
     }
 
@@ -93,15 +94,5 @@ struct ArrangementChips: View {
             text += " на \(desktops) \(RussianText.plural(desktops, one: "столе", few: "столах", many: "столах"))"
         }
         return text
-    }
-}
-
-/// Нажатая капсула чуть темнеет (системные кнопки делают так же); без своего фона — его рисует капсула.
-private struct ChipPressStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
     }
 }

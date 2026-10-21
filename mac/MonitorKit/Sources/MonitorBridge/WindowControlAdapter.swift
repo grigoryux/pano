@@ -152,9 +152,16 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         await backend.setDesksWatched(watched)
     }
 
+    /// Окна по наборам из файла; набор, по которому слой работает сейчас (отпечаток подтверждённого набора), отмечен `isCurrent`:
+    /// «подходящих» наборов (все экраны подключены) может быть несколько, а расстановки окна — только у этого.
     public func profileInfo() async -> [WindowProfileInfo] {
         guard let windowsFile else { return [] }
-        return WindowMapping.profileInfos(WindowsStore(url: windowsFile).load().document)
+        let current = await backend.status().fingerprint
+        return WindowMapping.profileInfos(WindowsStore(url: windowsFile).load().document).map { info in
+            var info = info
+            info.isCurrent = current != nil && info.setID == current
+            return info
+        }
     }
 
     // MARK: Действия владельца

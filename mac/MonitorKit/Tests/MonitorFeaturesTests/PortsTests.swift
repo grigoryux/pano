@@ -77,7 +77,7 @@ struct ActionMessagesTests {
         #expect(ActionMessages.text(for: .nothingToDo, subject: .undo).text == "Отменять нечего")
         #expect(ActionMessages.text(for: .refused("набор неполный"), subject: .layout) == ("Набор неполный", .attention))
         #expect(ActionMessages.text(for: .failed("диск полон"), subject: .windows) == ("Не получилось с окнами: диск полон", .bad))
-        #expect(ActionMessages.text(for: ActionResult(.failed), subject: .profile).text == "Не получилось удалить профиль")
+        #expect(ActionMessages.text(for: ActionResult(.failed), subject: .profile).text == "Не получилось удалить набор")
     }
 
     @Test("Применение окон: настоящий и сухой прогон, все вернулись и не все")

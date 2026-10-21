@@ -55,6 +55,8 @@ public enum Palette {
     public static let orange = Tone(0xF07A1F, dark: 0xFF9F45)
     public static let red = Tone(0xE5303D, dark: 0xFF5C66)
     public static let blue = Tone(0x335CFF, dark: 0x6E8BFF)
+    /// Цвет акцента системы (выбранное: выбранная расстановка — тем же цветом, что её капсула и отметка).
+    public static let accent = Tone(light: .accentColor, dark: .accentColor)
 
     // MARK: Текст цветом состояния
     /// Яркие цвета состояний хороши для значков и точек, а для СЛОВ на светлой подложке слишком бледны (2–2,8:1): у текста в

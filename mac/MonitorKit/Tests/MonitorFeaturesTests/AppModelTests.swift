@@ -374,7 +374,7 @@ struct AppModelTests {
         #expect(rig.displays.calls.contains(.deleteProfile(target)))
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
         #expect(rig.model.profiles.count == 2 && !rig.model.profiles.contains { $0.id == target }, "список перечитан")
-        #expect(rig.model.banner?.text == "Профиль удалён")
+        #expect(rig.model.banner?.text == "Набор мониторов удалён")
         #expect(rig.model.pendingDeletion == nil)
         rig.model.stop()
     }
@@ -401,7 +401,7 @@ struct AppModelTests {
         await rig.model.confirmDeletion()
         #expect(rig.windows.calls.isEmpty, "окна стираются только вслед за раскладкой")
         #expect(rig.model.profiles.count == 3)
-        #expect(rig.model.banner?.text == "Не получилось удалить профиль: файл занят")
+        #expect(rig.model.banner?.text == "Не получилось удалить набор: файл занят")
         rig.model.stop()
     }
 

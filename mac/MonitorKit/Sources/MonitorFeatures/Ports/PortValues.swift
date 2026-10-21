@@ -713,10 +713,13 @@ public struct WindowProfileInfo: Sendable, Equatable {
     public var pinnedDesktops: Int?
     /// Расстановки окон этого набора экранов, по порядку создания; выбранная — `isActive`. Пусто — окна набора не запомнены.
     public var arrangements: [ArrangementInfo]
+    /// Набор, по которому слой окон работает сейчас (подтверждённый набор экранов): его расстановки — в строке на главной странице,
+    /// «Запомнить как новую» пишет в него. У других наборов, даже «подходящих» (все их экраны подключены), — `false`.
+    public var isCurrent: Bool
 
     public init(
         setID: String, pinnedCount: Int? = nil, pinnedAt: Date? = nil, lastGoodCount: Int? = nil, lastGoodAt: Date? = nil,
-        pinnedDesktops: Int? = nil, arrangements: [ArrangementInfo] = []
+        pinnedDesktops: Int? = nil, arrangements: [ArrangementInfo] = [], isCurrent: Bool = false
     ) {
         self.setID = setID
         self.pinnedCount = pinnedCount
@@ -725,6 +728,7 @@ public struct WindowProfileInfo: Sendable, Equatable {
         self.lastGoodAt = lastGoodAt
         self.pinnedDesktops = pinnedDesktops
         self.arrangements = arrangements
+        self.isCurrent = isCurrent
     }
 
     /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать само»).

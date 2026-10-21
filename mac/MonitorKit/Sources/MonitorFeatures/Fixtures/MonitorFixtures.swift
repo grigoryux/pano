@@ -205,7 +205,8 @@ public enum MonitorFixtures {
 
     // MARK: Профили
 
-    /// Сохранённые профили: полный набор владельца (сейчас подключён), только ноутбук и без правой панели.
+    /// Сохранённые профили: полный набор владельца (сейчас подключён), только ноутбук и без правой панели. Меньшие наборы на полном
+    /// тоже «подходят» (все их экраны подключены) — так отвечает и настоящий мост; подключён сейчас — полный (его отмечает слой окон).
     public static func profiles() -> [DisplayProfileSummary] {
         [
             DisplayProfileSummary(
@@ -227,13 +228,13 @@ public enum MonitorFixtures {
                     .init(slot: middle, name: "TriFold-M"),
                 ],
                 savedAt: ago(86_400 + 3_600 * 4),
-                isCurrent: false
+                isCurrent: true
             ),
             DisplayProfileSummary(
                 id: "c4417e6d9a03",
                 screens: [.init(slot: laptop, name: "Встроенный дисплей")],
                 savedAt: ago(86_400 * 2 + 3_600 * 7),
-                isCurrent: false
+                isCurrent: true
             ),
         ]
     }
@@ -284,7 +285,7 @@ public enum MonitorFixtures {
         [
             WindowProfileInfo(
                 setID: "9f3ac01b27d4", pinnedCount: 9, pinnedAt: ago(60), lastGoodCount: 9, lastGoodAt: ago(45), pinnedDesktops: 4,
-                arrangements: arrangements()),
+                arrangements: arrangements(), isCurrent: true),
             WindowProfileInfo(setID: "2be8d5a90c11", pinnedCount: 5, pinnedAt: ago(86_400 + 3_600 * 4), lastGoodCount: 6, lastGoodAt: ago(86_400 + 3_600 * 3)),
             WindowProfileInfo(setID: "c4417e6d9a03", pinnedCount: nil, pinnedAt: nil, lastGoodCount: 4, lastGoodAt: ago(86_400 * 2 + 3_600 * 7)),
         ]
@@ -315,8 +316,6 @@ public enum MonitorFixtures {
             ("failed-windowLayer", .failed(.windowLayer(reason: "слой не подключён"))),
         ]
     }
-
-    // MARK: Журнал
 
     // MARK: Разница раскладки
 
