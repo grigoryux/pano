@@ -1,4 +1,5 @@
 import Foundation
+import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // «Слой не подключён»: службы-заглушки для настоящей программы, пока слои экранов и окон не подключены адаптерами.
@@ -28,6 +29,8 @@ public struct NotConnectedDisplays: DisplayControlling {
     public func setTuning(_ tuning: RestoreTuning) async {}
     public func deleteProfile(_ id: String) async -> ActionResult { .failed(NotConnected.reason) }
     public func checkWrite(_ check: WriteCheck) async -> ActionResult { .failed(NotConnected.reason) }
+    public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] { [] }
+    public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult { .failed(NotConnected.reason) }
 }
 
 public struct NotConnectedWindows: WindowControlling {
@@ -48,6 +51,10 @@ public struct NotConnectedWindows: WindowControlling {
     public func moveGhost(_ id: String, to placement: GhostPlacement) async -> ActionResult { .failed(NotConnected.reason) }
     public func profileInfo() async -> [WindowProfileInfo] { [] }
     public func deleteWindows(setID: String) async -> ActionResult { .failed(NotConnected.reason) }
+    public func saveNewArrangement(named name: String) async -> ActionResult { .failed(NotConnected.reason) }
+    public func selectArrangement(_ id: String) async -> ActionResult { .failed(NotConnected.reason) }
+    public func renameArrangement(_ id: String, to name: String) async -> ActionResult { .failed(NotConnected.reason) }
+    public func deleteArrangement(_ id: String) async -> ActionResult { .failed(NotConnected.reason) }
 }
 
 /// Проверка права, пока настоящей пробы нет: «не проверено», системный запрос не показывается.

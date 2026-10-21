@@ -703,7 +703,7 @@ public struct WindowRestoreReport: Sendable, Equatable {
 /// Окна, записанные для одного набора экранов (из слоя окон). Ключ — тот же отпечаток набора.
 public struct WindowProfileInfo: Sendable, Equatable {
     public var setID: String
-    /// «Закреплённый» снимок (по кнопке владельца).
+    /// «Закреплённый» снимок (по кнопке владельца) — окна ВЫБРАННОЙ расстановки.
     public var pinnedCount: Int?
     public var pinnedAt: Date?
     /// «Последний хороший» (обновляется только по условиям записи).
@@ -711,10 +711,12 @@ public struct WindowProfileInfo: Sendable, Equatable {
     public var lastGoodAt: Date?
     /// На скольких рабочих столах лежат закреплённые окна («9 окон на 3 столах»); `nil` — столы записей неизвестны.
     public var pinnedDesktops: Int?
+    /// Расстановки окон этого набора экранов, по порядку создания; выбранная — `isActive`. Пусто — окна набора не запомнены.
+    public var arrangements: [ArrangementInfo]
 
     public init(
         setID: String, pinnedCount: Int? = nil, pinnedAt: Date? = nil, lastGoodCount: Int? = nil, lastGoodAt: Date? = nil,
-        pinnedDesktops: Int? = nil
+        pinnedDesktops: Int? = nil, arrangements: [ArrangementInfo] = []
     ) {
         self.setID = setID
         self.pinnedCount = pinnedCount
@@ -722,6 +724,68 @@ public struct WindowProfileInfo: Sendable, Equatable {
         self.lastGoodCount = lastGoodCount
         self.lastGoodAt = lastGoodAt
         self.pinnedDesktops = pinnedDesktops
+        self.arrangements = arrangements
+    }
+
+    /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать само»).
+    public var activeArrangement: ArrangementInfo? { arrangements.first(where: \.isActive) }
+}
+
+// MARK: - Расстановки
+
+/// Расстановка окон — одна из нескольких для ОДНОГО набора экранов («Работа», «Монтаж»): какие окна где и на каких рабочих
+/// столах. Положение и разрешение самих экранов у расстановок общее (это раскладка набора). Выбранную возвращают «Вернуть» и
+/// «Возвращать само»; «Запомнить» обновляет выбранную; «Запомнить как новую» добавляет ещё одну и делает её выбранной.
+public struct ArrangementInfo: Sendable, Equatable, Identifiable {
+    /// Устойчивый номер (не меняется при переименовании); только память и `windows.json`.
+    public var id: String
+    public var name: String
+    /// Сколько окон запомнено.
+    public var windows: Int
+    /// На скольких рабочих столах; `nil` — столы записей неизвестны.
+    public var desktops: Int?
+    /// Когда запомнена (обновлена) последний раз.
+    public var savedAt: Date?
+    /// Выбрана сейчас.
+    public var isActive: Bool
+
+    public init(id: String, name: String, windows: Int, desktops: Int? = nil, savedAt: Date? = nil, isActive: Bool = false) {
+        self.id = id
+        self.name = name
+        self.windows = windows
+        self.desktops = desktops
+        self.savedAt = savedAt
+        self.isActive = isActive
+    }
+}
+
+// MARK: - Разрешение экрана
+
+/// Разрешение, которое можно поставить экрану (как в «Системных настройках → Дисплеи»): размер в ТОЧКАХ, без повторов —
+/// у каждого размера лучший вариант (чёткий, если есть; частота — наибольшая из доступных или нынешняя).
+public struct DisplayModeOption: Sendable, Equatable, Hashable, Identifiable {
+    /// Устойчивый ключ режима у слоя экранов (по нему `setMode`).
+    public var id: String
+    /// Размер в точках: 2048 × 1280.
+    public var width: Int
+    public var height: Int
+    /// Чёткий режим (Retina): пикселей вдвое больше точек — всё крупнее и резче.
+    public var isHiDPI: Bool
+    /// Частота, Гц; `nil` — система её не сообщает.
+    public var hz: Double?
+    /// Стоит сейчас.
+    public var isCurrent: Bool
+    /// Родное разрешение панели («по умолчанию» у системы).
+    public var isNative: Bool
+
+    public init(id: String, width: Int, height: Int, isHiDPI: Bool = false, hz: Double? = nil, isCurrent: Bool = false, isNative: Bool = false) {
+        self.id = id
+        self.width = width
+        self.height = height
+        self.isHiDPI = isHiDPI
+        self.hz = hz
+        self.isCurrent = isCurrent
+        self.isNative = isNative
     }
 }
 

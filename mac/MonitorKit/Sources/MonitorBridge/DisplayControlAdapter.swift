@@ -274,6 +274,11 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         ]
     }
 
+    // MARK: Разрешение (договор; слой экранов подключает исполнитель разрешения)
+
+    public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] { [] }
+    public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult { .failed("выбор разрешения пока не подключён") }
+
     static func storeProblem(_ error: any Error) -> String {
         guard let error = error as? LayoutStore.StoreError else { return String(describing: error) }
         switch error {

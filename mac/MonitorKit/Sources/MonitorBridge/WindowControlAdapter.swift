@@ -183,4 +183,13 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         publish(await backend.status())
         return removed ? .done() : .nothingToDo
     }
+
+    // MARK: Расстановки (договор; слой окон подключает исполнитель расстановок)
+
+    public func saveNewArrangement(named name: String) async -> ActionResult { .failed(Self.arrangementsPending) }
+    public func selectArrangement(_ id: String) async -> ActionResult { .failed(Self.arrangementsPending) }
+    public func renameArrangement(_ id: String, to name: String) async -> ActionResult { .failed(Self.arrangementsPending) }
+    public func deleteArrangement(_ id: String) async -> ActionResult { .failed(Self.arrangementsPending) }
+
+    static let arrangementsPending = "несколько расстановок пока не подключены"
 }

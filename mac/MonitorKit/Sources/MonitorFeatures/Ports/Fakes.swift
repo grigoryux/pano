@@ -39,12 +39,15 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         case setTuning(RestoreTuning)
         case deleteProfile(String)
         case checkWrite(WriteCheck)
+        case setMode(String, SlotID)
     }
 
     private struct Config {
         var monitors: MonitorsCanvasModel
         var profiles: [DisplayProfileSummary]
         var diff: LayoutDiff?
+        var modeOptions: [SlotID: [DisplayModeOption]] = MonitorFixtures.modeOptions()
+        var setModeResult: ActionResult = .done()
         var saveResult: ActionResult = .done(count: 4)
         var applyResult: ActionResult = .done()
         var deleteResult: ActionResult = .done()
@@ -157,6 +160,37 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         if result.isSuccess { config.withLock { $0.profiles.removeAll { $0.id == id } } }
         return result
     }
+
+    /// Разрешения экранов (по местам) и итог «поставить разрешение» — управление из тестов.
+    public var modeOptionsBySlot: [SlotID: [DisplayModeOption]] {
+        get { config.withLock { $0.modeOptions } }
+        set { config.withLock { $0.modeOptions = newValue } }
+    }
+
+    public var setModeResult: ActionResult {
+        get { config.withLock { $0.setModeResult } }
+        set { config.withLock { $0.setModeResult = newValue } }
+    }
+
+    public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] {
+        config.withLock { $0.modeOptions[slot] ?? [] }
+    }
+
+    /// Ставит разрешение «как настоящий слой»: выбранное становится нынешним, а размер экрана на холсте — его размером.
+    public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult {
+        record(.setMode(optionID, slot))
+        let result = setModeResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            guard var options = config.modeOptions[slot], let chosen = options.first(where: { $0.id == optionID }) else { return }
+            for index in options.indices { options[index].isCurrent = options[index].id == optionID }
+            config.modeOptions[slot] = options
+            if let index = config.monitors.monitors.firstIndex(where: { $0.slot == slot }) {
+                config.monitors.monitors[index].bounds.size = CGSize(width: chosen.width, height: chosen.height)
+            }
+        }
+        return result
+    }
 }
 
 // MARK: - Окна
@@ -168,12 +202,18 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         case undo
         case moveGhost(String, GhostPlacement)
         case deleteWindows(String)
+        case saveNewArrangement(String)
+        case selectArrangement(String)
+        case renameArrangement(String, String)
+        case deleteArrangement(String)
     }
 
     private struct Config {
         var ghosts: [WindowGhost]
         var desks: DesksSnapshot = MonitorFixtures.desks()
         var info: [WindowProfileInfo]
+        var arrangementResult: ActionResult = .done(count: 9)
+        var nextArrangement = 1
         var saveResult: ActionResult = .done(count: 9)
         var undoResult: ActionResult = .done(count: 9)
         var moveResult: ActionResult = .done()
@@ -288,6 +328,71 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         record(.deleteWindows(setID))
         let result = deleteResult
         if result.isSuccess { config.withLock { $0.info.removeAll { $0.setID == setID } } }
+        return result
+    }
+
+    /// Итог действий с расстановками — управление из тестов (успех меняет список, как настоящий слой).
+    public var arrangementResult: ActionResult {
+        get { config.withLock { $0.arrangementResult } }
+        set { config.withLock { $0.arrangementResult = newValue } }
+    }
+
+    /// Новая расстановка — у первого набора списка (у заготовок он текущий), выбранной становится она.
+    public func saveNewArrangement(named name: String) async -> ActionResult {
+        record(.saveNewArrangement(name))
+        let result = arrangementResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            guard !config.info.isEmpty else { return }
+            let id = "new-\(config.nextArrangement)"
+            config.nextArrangement += 1
+            for index in config.info[0].arrangements.indices { config.info[0].arrangements[index].isActive = false }
+            config.info[0].arrangements.append(ArrangementInfo(id: id, name: name, windows: 9, desktops: 4, savedAt: nil, isActive: true))
+        }
+        return result
+    }
+
+    public func selectArrangement(_ id: String) async -> ActionResult {
+        record(.selectArrangement(id))
+        let result = arrangementResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            for set in config.info.indices where config.info[set].arrangements.contains(where: { $0.id == id }) {
+                for index in config.info[set].arrangements.indices {
+                    config.info[set].arrangements[index].isActive = config.info[set].arrangements[index].id == id
+                }
+            }
+        }
+        return result
+    }
+
+    public func renameArrangement(_ id: String, to name: String) async -> ActionResult {
+        record(.renameArrangement(id, name))
+        let result = arrangementResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            for set in config.info.indices {
+                for index in config.info[set].arrangements.indices where config.info[set].arrangements[index].id == id {
+                    config.info[set].arrangements[index].name = name
+                }
+            }
+        }
+        return result
+    }
+
+    /// Удаление: выбранной становится соседняя (первая оставшаяся), как обещает договор.
+    public func deleteArrangement(_ id: String) async -> ActionResult {
+        record(.deleteArrangement(id))
+        let result = arrangementResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            for set in config.info.indices {
+                guard let index = config.info[set].arrangements.firstIndex(where: { $0.id == id }) else { continue }
+                let wasActive = config.info[set].arrangements[index].isActive
+                config.info[set].arrangements.remove(at: index)
+                if wasActive, !config.info[set].arrangements.isEmpty { config.info[set].arrangements[0].isActive = true }
+            }
+        }
         return result
     }
 }

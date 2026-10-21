@@ -238,9 +238,52 @@ public enum MonitorFixtures {
         ]
     }
 
+    /// Две расстановки полного набора: «Работа» выбрана, «Монтаж» — запасная.
+    public static func arrangements() -> [ArrangementInfo] {
+        [
+            ArrangementInfo(id: "arr-work", name: "Работа", windows: 9, desktops: 4, savedAt: ago(60), isActive: true),
+            ArrangementInfo(id: "arr-edit", name: "Монтаж", windows: 6, desktops: 2, savedAt: ago(86_400 + 3_600 * 2)),
+        ]
+    }
+
+    /// Разрешения экранов, как их отдаёт система владельца (замер 21.10.2026, без частот 50/48 Гц): панели TriFold-L/M — родное
+    /// 2048 × 1280, правая — 2560 × 1600, встроенный — чёткий 2056 × 1329.
+    public static func modeOptions() -> [SlotID: [DisplayModeOption]] {
+        func panel(_ prefix: String) -> [DisplayModeOption] {
+            [
+                DisplayModeOption(id: "\(prefix)-2560", width: 2560, height: 1600, hz: 60),
+                DisplayModeOption(id: "\(prefix)-2048", width: 2048, height: 1280, hz: 60, isCurrent: true, isNative: true),
+                DisplayModeOption(id: "\(prefix)-1920", width: 1920, height: 1200, hz: 60),
+                DisplayModeOption(id: "\(prefix)-1920x1080", width: 1920, height: 1080, hz: 60),
+                DisplayModeOption(id: "\(prefix)-1600", width: 1600, height: 1000, hz: 60),
+                DisplayModeOption(id: "\(prefix)-1280r", width: 1280, height: 800, isHiDPI: true, hz: 60),
+                DisplayModeOption(id: "\(prefix)-1024r", width: 1024, height: 640, isHiDPI: true, hz: 60),
+            ]
+        }
+        return [
+            left: panel("L"),
+            middle: panel("M"),
+            right: [
+                DisplayModeOption(id: "R-2560", width: 2560, height: 1600, hz: 60, isCurrent: true, isNative: true),
+                DisplayModeOption(id: "R-2560x1440", width: 2560, height: 1440, hz: 60),
+                DisplayModeOption(id: "R-1920", width: 1920, height: 1200, hz: 60),
+                DisplayModeOption(id: "R-1280r", width: 1280, height: 800, isHiDPI: true, hz: 60),
+            ],
+            laptop: [
+                DisplayModeOption(id: "B-3456", width: 3456, height: 2234, hz: 120),
+                DisplayModeOption(id: "B-2056r", width: 2056, height: 1329, isHiDPI: true, hz: 120, isCurrent: true, isNative: true),
+                DisplayModeOption(id: "B-1728r", width: 1728, height: 1117, isHiDPI: true, hz: 120),
+                DisplayModeOption(id: "B-1496r", width: 1496, height: 967, isHiDPI: true, hz: 120),
+                DisplayModeOption(id: "B-1312r", width: 1312, height: 848, isHiDPI: true, hz: 120),
+            ],
+        ]
+    }
+
     public static func windowProfiles() -> [WindowProfileInfo] {
         [
-            WindowProfileInfo(setID: "9f3ac01b27d4", pinnedCount: 9, pinnedAt: ago(60), lastGoodCount: 9, lastGoodAt: ago(45)),
+            WindowProfileInfo(
+                setID: "9f3ac01b27d4", pinnedCount: 9, pinnedAt: ago(60), lastGoodCount: 9, lastGoodAt: ago(45), pinnedDesktops: 4,
+                arrangements: arrangements()),
             WindowProfileInfo(setID: "2be8d5a90c11", pinnedCount: 5, pinnedAt: ago(86_400 + 3_600 * 4), lastGoodCount: 6, lastGoodAt: ago(86_400 + 3_600 * 3)),
             WindowProfileInfo(setID: "c4417e6d9a03", pinnedCount: nil, pinnedAt: nil, lastGoodCount: 4, lastGoodAt: ago(86_400 * 2 + 3_600 * 7)),
         ]
