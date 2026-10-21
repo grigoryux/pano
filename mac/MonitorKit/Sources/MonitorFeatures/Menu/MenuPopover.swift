@@ -29,6 +29,7 @@ public struct MenuPopover: View {
                 statusLine(status, callToAction: spec.callToAction)
             }
             MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...112, padding: 3, compact: true)
+            ArrangementChips(model: model, compact: true)
             VStack(spacing: 6) {
                 HeroButtons(model: model, expands: true, includesUndo: false)
                 if let undo = spec.command(.undo) { quietRow(undo) }

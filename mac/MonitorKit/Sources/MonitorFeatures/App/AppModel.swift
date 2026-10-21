@@ -85,6 +85,16 @@ public final class AppModel {
     /// итогом не считается и прежний итог не вытесняет.
     public internal(set) var lastWriteCheck: WriteCheckRecord?
     public internal(set) var isWindowVisible = false
+    /// Расстановка, удаление которой ждёт подтверждения (те же правила, что у `pendingDeletion`).
+    public internal(set) var pendingArrangementDeletion: String? {
+        didSet { pendingArrangementDeletionSince = pendingArrangementDeletion == nil ? nil : time.now() }
+    }
+    @ObservationIgnored var pendingArrangementDeletionSince: Date?
+    /// Расстановка, которую переименовывают (поле имени в строке), и набираемое имя.
+    public internal(set) var renamingArrangement: String?
+    public var arrangementDraft = ""
+    /// Разрешения подключённых экранов по местам (перечитываются при открытии окна и после смены разрешения).
+    public internal(set) var modeOptions: [SlotID: [DisplayModeOption]] = [:]
 
     public var selectedPane: Pane = .now {
         didSet {
@@ -386,6 +396,8 @@ public final class AppModel {
             await model.reloadCanvas()
             guard !Task.isCancelled else { return }
             await model.reloadProfiles()
+            guard !Task.isCancelled else { return }
+            await model.reloadModeOptions()
             guard !Task.isCancelled else { return }
             await model.recheckPermission()
         }

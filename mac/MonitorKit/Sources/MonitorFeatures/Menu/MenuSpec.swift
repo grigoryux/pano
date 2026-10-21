@@ -158,6 +158,11 @@ public struct ActionAvailability: Sendable, Equatable {
         case .applyWindows: applyWindows
         case .undo: undo
         case .setAutoRestore: autoRestore
+        // Новая расстановка — как «Запомнить» (окна пишутся следом); включить расстановку — как «Вернуть»; разрешение — как
+        // сохранить раскладку. Право на окна и набор проверяют модель и слой.
+        case .saveNewArrangement: remember
+        case .switchArrangement: restore || applyWindows
+        case .setMode: saveLayout
         case .openWindow, .requestPermission, .openAccessibilitySettings, .recheckPermission, .relaunch, .quit: true
         }
     }

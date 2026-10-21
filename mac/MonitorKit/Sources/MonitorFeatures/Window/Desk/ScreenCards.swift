@@ -105,7 +105,10 @@ public struct ScreenCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 header
                 if monitor.presence == .active {
-                    brightness
+                    VStack(alignment: .leading, spacing: 8) {
+                        brightness
+                        resolution
+                    }
                     DesktopList(model: model, slot: monitor.slot, desktops: desktops)
                 } else {
                     remembered
@@ -156,6 +159,42 @@ public struct ScreenCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// Разрешение: системный список (на листе — рисованная копия). Выбор ставит разрешение и сразу запоминает его в раскладке
+    /// набора — иначе «Возвращать само» вернуло бы прежнее.
+    @ViewBuilder
+    private var resolution: some View {
+        let options = model.modeOptions[monitor.slot] ?? []
+        if !options.isEmpty {
+            // Значок и список под ползунком яркости, по тому же левому краю (подпись «Разрешение» в узкой карточке сжималась бы в
+            // столбик букв; что это за список, говорят значок, подсказка и озвучка).
+            HStack(spacing: 8) {
+                Image(systemName: "rectangle.expand.diagonal")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 14)
+                    .accessibilityHidden(true)
+                PanoPopUp(
+                    items: options.map { .init(id: $0.id, title: Self.modeTitle($0)) },
+                    selection: options.first(where: \.isCurrent)?.id,
+                    accessibilityLabel: "Разрешение экрана \(monitor.name)",
+                    onSelect: { id in model.perform(.setMode(monitor.slot, id)) }
+                )
+                .disabled(model.activity != nil || !model.canSetMode)
+                .help("Разрешение экрана: выбранное сразу запомнится для этого набора мониторов")
+                .registerFrame("resolution.\(monitor.slot.rawValue)")
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    /// «2048 × 1280 · родное», «1280 × 800 · Retina».
+    static func modeTitle(_ option: DisplayModeOption) -> String {
+        let size = "\(option.width) × \(option.height)"
+        if option.isNative { return size + " · родное" }
+        if option.isHiDPI { return size + " · Retina" }
+        return size
     }
 
     /// «левая · 2048 × 1280», «правая · ждём».

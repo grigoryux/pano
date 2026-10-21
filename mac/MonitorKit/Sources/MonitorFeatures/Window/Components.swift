@@ -242,6 +242,9 @@ extension AppCommand {
         case .recheckPermission: "recheckPermission"
         case .relaunch: "relaunch"
         case .quit: "quit"
+        case .saveNewArrangement: "saveNewArrangement"
+        case .switchArrangement(let id): "switchArrangement.\(id)"
+        case .setMode(let slot, let id): "setMode.\(slot.rawValue).\(id)"
         }
     }
 }

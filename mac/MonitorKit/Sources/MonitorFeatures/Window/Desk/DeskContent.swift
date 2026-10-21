@@ -14,6 +14,7 @@ struct DeskContent: View {
     var body: some View {
         let column = VStack(alignment: .leading, spacing: 16) {
             DeskStatusRow(model: model)
+            ArrangementChips(model: model)
             DeskPlate(model: model)
             if let preview = model.preview {
                 PreviewCard(preview: preview, model: model)

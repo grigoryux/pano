@@ -1,4 +1,5 @@
 import Foundation
+import MonitorCore
 import MonitorDesign
 
 /// Панели единственного окна программы: главная страница и три панели справа. Отдельной сцены `Settings` нет. Журнала в окне нет
@@ -14,7 +15,7 @@ public enum Pane: String, CaseIterable, Sendable, Identifiable {
     public var title: String {
         switch self {
         case .now: "Сейчас"
-        case .profiles: "Профили"
+        case .profiles: "Расстановки"
         case .permissions: "Права"
         case .settings: "Настройки"
         }
@@ -54,4 +55,10 @@ public enum AppCommand: Sendable, Hashable {
     case recheckPermission
     case relaunch
     case quit
+    /// «Запомнить как новую»: экраны и окна сейчас — новой расстановкой («Расстановка N»), она становится выбранной.
+    case saveNewArrangement
+    /// Включить расстановку: выбрать её и сразу вернуть окна, как в ней.
+    case switchArrangement(String)
+    /// Поставить экрану (по месту) разрешение (`DisplayModeOption.id`) и запомнить его в раскладке.
+    case setMode(SlotID, String)
 }

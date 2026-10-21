@@ -144,7 +144,7 @@ func windowSheets() -> [Sheet] {
             values.settingsAdvancedOpen = true
         },
 
-        windowSheet(name: "window-inspector-profiles", title: "Окно · профили открыты справа", subtitle: "Значок профилей: сохранённые наборы экранов и окон, удаление с подтверждением", pane: .profiles) { _ in },
+        windowSheet(name: "window-inspector-profiles", title: "Окно · расстановки открыты справа", subtitle: "Расстановки этих мониторов (включить, переименовать, удалить, запомнить как новую) и наборы мониторов", pane: .profiles) { _ in },
 
         windowSheet(name: "window-inspector-permissions", title: "Окно · доступ к окнам не выдан", subtitle: "Оранжевая кнопка «Нужен доступ» в шапке открывает «Права» справа", pane: .permissions) { values in
             values.permission = .notGranted

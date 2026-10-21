@@ -44,6 +44,9 @@ public enum Activity: Sendable, Equatable {
     case undoing
     case deleting
     case checkingWrite
+    case savingArrangement
+    case switchingArrangement
+    case settingMode
 
     /// Надпись на кнопке, пока действие идёт.
     public var title: String {
@@ -56,17 +59,45 @@ public enum Activity: Sendable, Equatable {
         case .undoing: "Отменяю…"
         case .deleting: "Удаляю…"
         case .checkingWrite: "Проверяю запись…"
+        case .savingArrangement: "Запоминаю…"
+        case .switchingArrangement: "Переключаю…"
+        case .settingMode: "Меняю разрешение…"
         }
     }
 }
 
 /// Тексты итогов действий. Если служба прислала свой текст — берём его, иначе составляем обычную фразу.
 enum ActionMessages {
+    /// Итог «Запомнить как новую».
+    static func arrangementSaved(_ result: ActionResult, name: String) -> (text: String, tone: StatusTone) {
+        switch result.kind {
+        case .done:
+            let windows = result.count.map { " · \(RussianText.windows($0))" } ?? ""
+            return ("Новая расстановка «\(name)» запомнена\(windows)", .good)
+        case .nothingToDo:
+            return ("Окон нет — запоминать нечего", .neutral)
+        case .refused, .failed:
+            return ("Новая расстановка не запомнена: " + (result.message ?? "не удалось"), .attention)
+        }
+    }
+
+    /// Итог смены разрешения: «TriFold-L: 2560 × 1600».
+    static func modeSet(_ result: ActionResult, screen: String, option: DisplayModeOption?) -> (text: String, tone: StatusTone) {
+        let size = option.map { "\($0.width) × \($0.height)" } ?? "новое разрешение"
+        switch result.kind {
+        case .done: return ("\(screen): \(size)", .good)
+        case .nothingToDo: return ("\(screen): уже \(size)", .neutral)
+        case .refused: return ("\(screen): разрешение не изменено — " + (result.message ?? "сейчас нельзя"), .attention)
+        case .failed: return ("\(screen): разрешение не изменено — " + (result.message ?? "не удалось"), .bad)
+        }
+    }
+
     enum Subject {
         case layout
         case windows
         case undo
         case profile
+        case arrangement
     }
 
     static func text(for result: ActionResult, subject: Subject) -> (text: String, tone: StatusTone) {
@@ -105,6 +136,12 @@ enum ActionMessages {
             return ("Такого профиля уже нет", tone)
         case (.profile, .refused):
             return ("Профиль сейчас не удалить", tone)
+        case (.arrangement, .done):
+            return ("Готово", tone)
+        case (.arrangement, .nothingToDo):
+            return ("Такой расстановки уже нет", tone)
+        case (.arrangement, .refused):
+            return ("С расстановкой сейчас ничего не сделать", tone)
         case (_, .failed):
             let reason = result.message.map { ": \($0)" } ?? ""
             switch subject {
@@ -112,6 +149,7 @@ enum ActionMessages {
             case .windows: return ("Не получилось с окнами\(reason)", tone)
             case .undo: return ("Не получилось отменить\(reason)", tone)
             case .profile: return ("Не получилось удалить профиль\(reason)", tone)
+            case .arrangement: return ("Не получилось с расстановкой\(reason)", tone)
             }
         }
     }

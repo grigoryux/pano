@@ -227,6 +227,102 @@ private struct QuietLinkBody: View {
     }
 }
 
+/// Выпадающий выбор значения (как «Разрешение» в «Системных настройках → Дисплеи»): в программе — системный, на листе — рисованная
+/// копия (системный `ImageRenderer` рисует «запрещающим знаком»). Выбор того же значения ничего не вызывает.
+public struct PanoPopUp<ID: Hashable & Sendable>: View {
+    public struct Item: Identifiable {
+        public var id: ID
+        public var title: String
+
+        public init(id: ID, title: String) {
+            self.id = id
+            self.title = title
+        }
+    }
+
+    private let items: [Item]
+    private let selection: ID?
+    private let accessibilityLabel: String
+    private let onSelect: (ID) -> Void
+    @Environment(\.staticRender) private var staticRender
+    @Environment(\.isEnabled) private var isEnabled
+
+    public init(items: [Item], selection: ID?, accessibilityLabel: String, onSelect: @escaping (ID) -> Void) {
+        self.items = items
+        self.selection = selection
+        self.accessibilityLabel = accessibilityLabel
+        self.onSelect = onSelect
+    }
+
+    public var body: some View {
+        if staticRender {
+            drawn
+        } else {
+            Picker(accessibilityLabel, selection: Binding(
+                get: { selection },
+                set: { chosen in if let chosen, chosen != selection { onSelect(chosen) } }
+            )) {
+                ForEach(items) { item in
+                    Text(item.title).tag(Optional(item.id))
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+        }
+    }
+
+    /// Двойник системной кнопки-списка: значение и стрелки «вверх-вниз», тонкий край.
+    private var drawn: some View {
+        HStack(spacing: 6) {
+            Text(items.first(where: { $0.id == selection })?.title ?? "—")
+                .font(.system(size: 12.5))
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 7)
+        .frame(height: 22)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
+        .opacity(isEnabled ? 1 : 0.5)
+        .fixedSize()
+    }
+}
+
+/// Поле ввода (имя расстановки): в программе — системное, на листе — рисованная копия с тем же текстом.
+public struct PanoTextField: View {
+    @Binding private var text: String
+    private let prompt: String
+    private let onSubmit: () -> Void
+    @Environment(\.staticRender) private var staticRender
+
+    public init(text: Binding<String>, prompt: String, onSubmit: @escaping () -> Void) {
+        self._text = text
+        self.prompt = prompt
+        self.onSubmit = onSubmit
+    }
+
+    public var body: some View {
+        if staticRender {
+            Text(text.isEmpty ? prompt : text)
+                .font(.system(size: 13))
+                .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.05)))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.accentColor, lineWidth: 1.5))
+        } else {
+            TextField(prompt, text: $text)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(onSubmit)
+        }
+    }
+}
+
 /// Значение, кратное шагу, без хвоста двоичной дроби: шаг меньше единицы (0,05) — через целое «шагов на единицу» (20), иначе
 /// `0.15000000000000002` попадало бы в файл настроек и в подписи.
 public enum Quantize {

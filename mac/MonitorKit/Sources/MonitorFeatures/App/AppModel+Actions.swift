@@ -22,7 +22,8 @@ extension AppModel {
         case .requestPermission: requestPermission()
         case .openAccessibilitySettings: openAccessibilitySettings()
         case .setAutoRestore(let on): setAutoRestore(on)
-        case .remember, .restore, .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission:
+        case .remember, .restore, .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission,
+             .saveNewArrangement, .switchArrangement, .setMode:
             spawn { await $0.run(command) }
         }
     }
@@ -48,6 +49,12 @@ extension AppModel {
             await exclusive(.undoing, if: availability.undo) { await self.undo() }
         case .recheckPermission:
             await recheckPermission(showsProgress: true)
+        case .saveNewArrangement:
+            await exclusive(.savingArrangement, if: canSaveNewArrangement) { await self.saveNewArrangement() }
+        case .switchArrangement(let id):
+            await exclusive(.switchingArrangement, if: canSwitchArrangement) { await self.switchArrangement(id) }
+        case .setMode(let slot, let optionID):
+            await exclusive(.settingMode, if: canSetMode) { await self.setMode(optionID, for: slot) }
         case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore:
             perform(command)
         }
@@ -294,6 +301,8 @@ extension AppModel {
     func dropQuestions() {
         pendingDeletion = nil
         pendingWriteCheck = nil
+        pendingArrangementDeletion = nil
+        renamingArrangement = nil
     }
 
     /// Вопросы, на которые уже нельзя ответить «да» (действие стало недоступно), снимаются. Кнопка подтверждения, которая молча

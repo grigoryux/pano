@@ -36,6 +36,10 @@ extension AppModel {
         package var viewedDesktops: [SlotID: String] = [:]
         package var settingsAdvancedOpen = false
         package var windowVisible = true
+        package var modeOptions = MonitorFixtures.modeOptions()
+        package var pendingArrangementDeletion: String?
+        package var renamingArrangement: String?
+        package var arrangementDraft = ""
 
         package init() {}
 
@@ -117,6 +121,10 @@ extension AppModel {
         pendingWriteCheck = values.pendingWriteCheck
         lastWriteCheck = values.lastWriteCheck
         isWindowVisible = values.windowVisible
+        modeOptions = values.modeOptions
+        pendingArrangementDeletion = values.pendingArrangementDeletion
+        renamingArrangement = values.renamingArrangement
+        arrangementDraft = values.arrangementDraft
         viewedDesktops = values.viewedDesktops
     }
 }

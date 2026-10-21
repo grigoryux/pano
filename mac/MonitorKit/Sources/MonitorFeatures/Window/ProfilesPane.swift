@@ -3,8 +3,10 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель «Профили»: по строке на набор экранов — раскладка и окна. Удаление просит подтверждения прямо в строке
-// («Удалить профиль? Удалить · Отмена»): системный лист к окну, стоящему за экраном, прикрепляться не должен.
+// Панель «Расстановки»: сверху — расстановки окон подключённого набора мониторов (выбранная отмечена; «Включить», «Переименовать»,
+// «Удалить», «Запомнить как новую»), ниже — наборы мониторов (раскладка экранов и окна каждого набора, удаление набора). Удаление
+// просит подтверждения прямо в строке («Удалить? Удалить · Отмена»): системный лист к окну, стоящему за экраном, прикрепляться
+// не должен. «Отмена» встаёт на место кнопки, вызвавшей вопрос: двойной щелчок не удаляет.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ProfilesPane: View {
@@ -12,23 +14,52 @@ struct ProfilesPane: View {
 
     var body: some View {
         PaneContainer(
-            title: "Профили",
-            subtitle: "Раскладка экранов и окна для каждого набора экранов. Профиль подходит, если все его экраны подключены."
+            title: "Расстановки",
+            subtitle: "Для одних и тех же мониторов можно запомнить несколько расстановок окон и включать нужную. После сна и переподключения возвращается выбранная."
         ) {
+            if model.currentProfile != nil {
+                sectionTitle("Эти мониторы")
+                if model.arrangements.isEmpty {
+                    HintLine(text: "Окна этих мониторов ещё не запомнены: расставьте их и нажмите «Запомнить».")
+                } else {
+                    RowGroup {
+                        ForEach(Array(model.arrangements.enumerated()), id: \.element.id) { index, item in
+                            if index > 0 { GroupDivider(inset: 44) }
+                            ArrangementRowView(item: item, model: model)
+                        }
+                    }
+                }
+                Button {
+                    model.perform(.saveNewArrangement)
+                } label: {
+                    Label("Запомнить как новую", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.activity != nil || !model.canSaveNewArrangement)
+                .registerFrame("arrangements.new")
+            }
             if model.profiles.isEmpty {
                 emptyState
             } else {
+                sectionTitle("Наборы мониторов")
                 RowGroup {
                     ForEach(Array(model.profiles.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { GroupDivider(inset: 58) }
                         ProfileRowView(row: row, model: model)
                     }
                 }
-            }
-            if !model.profiles.isEmpty {
-                HintLine(text: "Новый профиль появляется, когда вы нажимаете «Запомнить» при другом наборе экранов.")
+                HintLine(text: "Новый набор появляется, когда вы нажимаете «Запомнить» с другими подключёнными мониторами.")
             }
         }
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.secondary)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var emptyState: some View {
@@ -37,9 +68,9 @@ struct ProfilesPane: View {
                 Image(systemName: PanoIcon.profiles)
                     .font(.system(size: 26, weight: .regular))
                     .foregroundStyle(Palette.neutral)
-                Text("Профилей пока нет")
+                Text("Расстановок пока нет")
                     .font(Typo.title)
-                Text("Расставьте окна как нужно и запомните: профиль — это расстановка для этого набора экранов.")
+                Text("Расставьте окна как нужно и запомните: расстановка — это где какие окна стоят на этих мониторах.")
                     .font(Typo.row.weight(.regular))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -50,6 +81,134 @@ struct ProfilesPane: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
+        }
+    }
+}
+
+/// Строка расстановки: отметка выбранной, имя (или поле имени), сколько окон на скольких столах и когда запомнена; справа —
+/// «Выбрана» или «Включить»; ниже — «Переименовать» и «Удалить» (или вопрос удаления / кнопки имени).
+private struct ArrangementRowView: View {
+    let item: ArrangementInfo
+    let model: AppModel
+    @Environment(\.timeZone) private var timeZone
+
+    private var renaming: Bool { model.renamingArrangement == item.id }
+    private var asking: Bool { model.pendingArrangementDeletion == item.id }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                marker
+                if renaming {
+                    PanoTextField(
+                        text: Binding(get: { model.arrangementDraft }, set: { model.arrangementDraft = $0 }),
+                        prompt: "Имя расстановки", onSubmit: { model.commitRename() })
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.name)
+                            .font(Typo.row)
+                            .lineLimit(1)
+                        Text(details)
+                            .font(Typo.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    if item.isActive {
+                        StatusPill("Выбрана", tone: Palette.blue, symbol: "checkmark")
+                    } else {
+                        Button("Включить") { model.perform(.switchArrangement(item.id)) }
+                            .buttonStyle(.bordered)
+                            .fixedSize()
+                            .disabled(model.activity != nil || !model.canSwitchArrangement)
+                            .help("Окна встанут, как в этой расстановке; она станет выбранной")
+                            .registerFrame("arrangement.switch.\(item.id)")
+                    }
+                }
+            }
+            controls
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .contain)
+        .registerFrame("arrangement.row.\(item.id)")
+    }
+
+    private var marker: some View {
+        ZStack {
+            Circle().fill(item.isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.clear))
+            Circle().strokeBorder(item.isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.25)), lineWidth: 1.5)
+            if item.isActive {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(Color.white)
+            }
+        }
+        .frame(width: 20, height: 20)
+        .accessibilityHidden(true)
+    }
+
+    /// «9 окон на 4 столах · сегодня в 15:30».
+    private var details: String {
+        var text = ArrangementChips.summary(item)
+        if let savedAt = item.savedAt { text += " · " + RussianText.dayAndClock(savedAt, now: model.now, timeZone: timeZone) }
+        return text
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        HStack(spacing: 8) {
+            if asking {
+                // Вопрос слева, кнопки справа; «Отмена» — на правом краю, где была корзина (двойной щелчок по корзине не удалит).
+                Text("Удалить расстановку «\(item.name)»?")
+                    .font(Typo.caption.weight(.semibold))
+                    .foregroundStyle(Palette.redText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 8)
+                Button("Удалить", role: .destructive) { model.confirmArrangementDeletionTapped() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.red)
+                    .fixedSize()
+                    .disabled(!model.canConfirmArrangementDeletion)
+                    .registerFrame("arrangement.confirmDelete")
+                Button { model.cancelArrangementDeletion() } label: {
+                    Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .registerFrame("arrangement.cancelDelete")
+            } else if renaming {
+                Spacer(minLength: 0)
+                Button("Сохранить") { model.commitRename() }
+                    .buttonStyle(.borderedProminent)
+                    .fixedSize()
+                    .registerFrame("arrangement.saveName")
+                Button { model.cancelRename() } label: {
+                    Text("Отмена").frame(minWidth: QuestionButtons.cancelLabelMinWidth)
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .registerFrame("arrangement.cancelName")
+            } else {
+                Spacer(minLength: 0)
+                Button("Переименовать") { model.beginRename(item.id) }
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+                    .disabled(model.activity != nil)
+                    .registerFrame("arrangement.rename.\(item.id)")
+                Button {
+                    model.requestArrangementDeletion(item.id)
+                } label: {
+                    Label("Удалить", systemImage: "trash")
+                        .labelStyle(.titleAndIcon)
+                        .frame(minWidth: QuestionButtons.cancelLabelMinWidth)
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(model.activity != nil)
+                .registerFrame("arrangement.delete.\(item.id)")
+            }
         }
     }
 }
