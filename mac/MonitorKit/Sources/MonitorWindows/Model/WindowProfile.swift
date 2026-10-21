@@ -36,10 +36,11 @@ public struct WindowArrangement: Codable, Sendable, Equatable, Identifiable {
         return name.count > maximumNameLength ? .tooLong : .valid(name)
     }
 
-    /// «Расстановка N» с первым свободным N: так называется расстановка, которой владелец не дал имени.
+    /// «Расстановка N»: N — порядковый номер новой (расстановок + 1), а если это имя занято — следующий свободный. Так называется
+    /// расстановка, которой владелец не дал имени: третья по счёту — «Расстановка 3», даже если у первых двух свои имена.
     public static func defaultName(among existing: [WindowArrangement]) -> String {
         let taken = Set(existing.map(\.name))
-        var number = 1
+        var number = existing.count + 1
         while taken.contains("Расстановка \(number)") { number += 1 }
         return "Расстановка \(number)"
     }
@@ -55,8 +56,8 @@ public struct WindowArrangement: Codable, Sendable, Equatable, Identifiable {
 ///
 /// Для восстановления берётся выбранная расстановка («закреплённое», `pinned`), а когда расстановок нет — последнее хорошее.
 ///
-/// Файл: прежние сборки знают только `pinned`, поэтому оно пишется и дальше — копией выбранной расстановки: прежняя сборка вернёт
-/// выбранную. Файл прежней сборки (без `arrangements`) читается так: его `pinned` — одна расстановка «Расстановка 1», выбранная.
+/// Файл: пишутся `arrangements` и выбранная (схема 2, см. `WindowsDocument`). Файл схемы 1 (без `arrangements`) читается так: его
+/// `pinned` — одна расстановка «Расстановка 1», выбранная.
 public struct WindowProfile: Codable, Sendable, Equatable {
     public enum Layer: String, Codable, Sendable {
         case pinned
@@ -127,6 +128,16 @@ public struct WindowProfile: Codable, Sendable, Equatable {
         arrangements.append(WindowArrangement(id: id, name: name, records: records, savedAt: date))
         activeArrangementID = id
         return id
+    }
+
+    /// «Запомнить» в КОНКРЕТНУЮ расстановку (ту, что была выбрана, когда владелец нажал кнопку): записи заменяются, время — новое.
+    /// `false` — такой расстановки нет (её удалили, пока шёл опрос) или список пуст.
+    @discardableResult
+    public mutating func updateArrangement(_ id: String, records: [WindowRecord], at date: Date) -> Bool {
+        guard !records.isEmpty, let index = arrangements.firstIndex(where: { $0.id == id }) else { return false }
+        arrangements[index].records = records
+        arrangements[index].savedAt = date
+        return true
     }
 
     /// Правка записей выбранной расстановки без нового запоминания (перенос призрака владельцем): время прежнее.
@@ -255,9 +266,6 @@ public struct WindowProfile: Codable, Sendable, Equatable {
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(fingerprint, forKey: .fingerprint)
-        // Для прежних сборок (они знают только «закреплённое»): копия выбранной расстановки.
-        try container.encodeIfPresent(pinned, forKey: .pinned)
-        try container.encodeIfPresent(pinnedAt, forKey: .pinnedAt)
         try container.encode(lastGood, forKey: .lastGood)
         try container.encodeIfPresent(lastGoodAt, forKey: .lastGoodAt)
         try container.encodeIfPresent(previousLastGood, forKey: .previousLastGood)
@@ -270,8 +278,12 @@ public struct WindowProfile: Codable, Sendable, Equatable {
 
 /// Файл `windows.json`: профили окон по отпечаткам наборов экранов и выученные минимальные размеры окон.
 /// Версию схемы проверяет `WindowsStore`: файл более новой схемы читать и перезаписывать нельзя.
+///
+/// Схема 2 — расстановки (`WindowProfile.arrangements`). Прежние сборки знают только схему 1 и файл схемы 2 не трогают (для них он
+/// «от более новой версии»: только чтение): иначе они через секунды переписали бы его без расстановок (их «последнее хорошее»
+/// пишется само), и пропали бы все расстановки, кроме выбранной. Файл схемы 1 читается как прежде; записывается всегда схема 2.
 public struct WindowsDocument: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     /// Ключ — отпечаток набора экранов.
@@ -291,7 +303,9 @@ public struct WindowsDocument: Codable, Sendable, Equatable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        // Файл прежней схемы прочитан по её правилам — в памяти он уже нынешней: записывается всегда нынешняя схема.
+        _ = try container.decode(Int.self, forKey: .schemaVersion)
+        schemaVersion = Self.currentSchemaVersion
         profiles = try container.decodeIfPresent([String: WindowProfile].self, forKey: .profiles) ?? [:]
         minimumSizes = try container.decodeIfPresent([String: CGSize].self, forKey: .minimumSizes) ?? [:]
     }

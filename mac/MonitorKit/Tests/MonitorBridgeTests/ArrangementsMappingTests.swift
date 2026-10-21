@@ -57,6 +57,15 @@ struct ArrangementsMappingTests {
         #expect(WindowMapping.newArrangementResult(SaveReport(outcome: .displaysNotVerified)) == .refused("экраны ещё не подтверждены — подождите несколько секунд"))
     }
 
+    @Test("Файл окон не записался или расстановку удалили посреди опроса — «ничего не запомнено», и у «Запомнить», и у «как новую»")
+    func nothingSavedResults() {
+        let notWritten = ActionResult.failed("не удалось записать файл окон — ничего не запомнено")
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .notWritten)) == notWritten)
+        #expect(WindowMapping.newArrangementResult(SaveReport(outcome: .notWritten)) == notWritten)
+        #expect(WindowMapping.saveResult(SaveReport(outcome: .arrangementGone))
+            == .failed("расстановку удалили, пока окна запоминались — ничего не запомнено"))
+    }
+
     @Test("Мост передаёт действия с расстановками слою окон и отдаёт итоги словами; имя в журнал вызовов стенда не идёт")
     func adapterForwards() async {
         let backend = FakeWindowBackend()

@@ -167,7 +167,7 @@ struct CoordinatorProfileEditTests {
 
     @Test("Файл записан более новой версией: перенос и удаление отказывают, файл и память не тронуты")
     func readOnlyStoreRefusesEdits() async throws {
-        let foreign = #"{"schemaVersion":2,"profiles":{},"extra":[1,2,3]}"#
+        let foreign = #"{"schemaVersion":3,"profiles":{},"extra":[1,2,3]}"#
         let h = try Harness(mode: .shadow, document: nil, windows: arranged, rawStoreContents: foreign)
         await h.verify()
         for _ in 0..<15 { await h.tickAfter() }  // в памяти снимки идут

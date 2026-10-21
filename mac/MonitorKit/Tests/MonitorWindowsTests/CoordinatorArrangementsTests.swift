@@ -138,7 +138,7 @@ struct CoordinatorArrangementsTests {
         #expect(h.desktop.scanCount == scans, "окна не опрашивались")
         #expect(try saved(h).arrangements.count == 2)
         #expect(await h.coordinator.saveNewArrangement(named: "   ").outcome == .saved)
-        #expect(try saved(h).activeArrangement?.name == "Расстановка 1", "свободного имени «Расстановка N» хватает: первое свободное")
+        #expect(try saved(h).activeArrangement?.name == "Расстановка 3", "без имени — по порядковому номеру новой")
     }
 
     @Test("«Как новую»: окна неоткрытого стола переносятся из ВЫБРАННОЙ расстановки копиями (свои номера), выбранная цела; стол сменился посреди опроса — отказ")
@@ -175,6 +175,35 @@ struct CoordinatorArrangementsTests {
         #expect(try saved(h).arrangements.count == 2, "новой расстановки нет")
     }
 
+    @Test("«Как новую»: неоткрытые столы переносятся из расстановки, выбранной, когда нажали кнопку, даже если посреди опроса выбрали другую")
+    func saveAsNewCarriesFromTheArrangementSelectedAtTheStart() async throws {
+        let desktops = FakeDesktops()
+        let chat = "com.example.chat"
+        let chatPlace = Fixture.frame(on: Fixture.right, x: 50, y: 100, width: 1280, height: 785)
+        var onSecond = Fixture.record(chat, title: "Чат", volatile: true, slot: Fixture.right, frame: chatPlace)
+        onSecond.desktopID = D.right2
+        var profile = WindowProfile(fingerprint: "set-A")
+        let work = profile.addArrangement(named: "Работа", records: [onSecond], at: Harness.startDate)!
+        let edit = profile.addArrangement(named: "Монтаж", records: [notesRecord(placeB)], at: Harness.startDate)!
+        profile.selectArrangement(work)
+        var document = WindowsDocument()
+        document.profiles["set-A"] = profile
+        let twin = Fixture.live(1, chat, title: "Чат", frame: Fixture.frame(on: Fixture.right, x: 1000, y: 600, width: 1280, height: 785), pid: 300)
+        let h = try Harness(mode: .shadow, document: document, windows: [twin], settings: slowStart(), desktops: desktops)
+        h.desktop.setCGOnly([CGOnlyWindow(number: 50, pid: 300, bundleID: chat, bounds: chatPlace, classification: .otherSpace)])
+        desktops.setAnswers([1: [D.right1], 50: [D.right2]])
+        await h.verify()
+        await h.desktop.scanLatch.close()
+        let saving = Task { await h.coordinator.saveNewArrangement(named: "Вечер") }
+        #expect(await h.desktop.scanLatch.held(within: .seconds(10)))
+        #expect(await h.coordinator.selectArrangement(edit) == .done)  // посреди опроса выбрали «Монтаж» — в нём стола 2 нет
+        await h.desktop.scanLatch.open()
+        #expect(await saving.value.outcome == .saved)
+        let fresh = try #require(try saved(h).activeArrangement)
+        #expect(fresh.name == "Вечер")
+        #expect(fresh.records.contains { $0.desktopID == D.right2 }, "окно стола 2 перенесено из «Работы»")
+    }
+
     // MARK: Выбор
 
     @Test("Выбор другой расстановки окна НЕ двигает; «Вернуть» ставит окна выбранной; после переподключения автовозврат ставит выбранную")
@@ -205,7 +234,9 @@ struct CoordinatorArrangementsTests {
         #expect(await h.coordinator.placedHandleCount == 1)
         #expect(await h.coordinator.selectArrangement(w.edit) == .done)
         #expect(await h.coordinator.placedHandleCount == 0, "«поставлено нами» прежней забыто")
+        let scans = h.desktop.scanCount
         await h.advance(.seconds(5))  // проверка через 3 с отменена
+        #expect(h.desktop.scanCount == scans, "проверка отменена, а не прервана после опроса")
         #expect(h.desktop.moveCalls.count == 1)
         #expect(near(try #require(h.desktop.frame(1)), placeA))
     }
@@ -225,12 +256,140 @@ struct CoordinatorArrangementsTests {
         while h.events(of: "window.restore_busy").isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(5)) }
         #expect(!h.events(of: "window.restore_busy").isEmpty, "проверка пришла во время прохода и отложена")
         #expect(await h.coordinator.selectArrangement(w.edit) == .done)
+        let scans = h.desktop.scanCount
         await h.desktop.moveLatch.open()
         _ = await manual.value
         await h.coordinator.drain()
-        await h.advance(.seconds(1))
-        #expect(h.desktop.moveCalls.count == 2, "отложенная проверка не двинула окно по «Монтажу»")
+        await h.advance(.seconds(5))  // дольше срока проверки (3 с), в том числе той, что назначил бы конец «Вернуть»
+        #expect(h.desktop.moveCalls.count == 2, "ни отложенная, ни новая проверка не двинули окно по «Монтажу»")
         #expect(near(try #require(h.desktop.frame(1)), placeA))
+        #expect(h.desktop.scanCount == scans, "отложенная проверка выброшена, а не прервана после опроса")
+    }
+
+    // MARK: Проход, шедший в момент смены выбранной (проверка П1–П3)
+
+    @Test("П1: «Вернуть» двигает окна, владелец выбирает «Монтаж» — через 5 с окна НЕ встают по «Монтажу» (проверка «Работы» не назначена); «поставлено нами» прежней не остаётся")
+    func selectionDuringManualRestore() async throws {
+        let w = world()
+        let h = try Harness(mode: .active, document: w.document, windows: [notesWindow(dumped)], settings: slowStart())
+        await h.verify()
+        await h.desktop.moveLatch.close()
+        let manual = Task { await h.coordinator.restoreNow(dryRun: false) }
+        #expect(await h.desktop.moveLatch.held(within: .seconds(10)), "«Вернуть» двигает окно «Работы»")
+        #expect(await h.coordinator.selectArrangement(w.edit) == .done)
+        await h.desktop.moveLatch.open()
+        _ = await manual.value
+        let scans = h.desktop.scanCount
+        await h.advance(.seconds(5))
+        #expect(h.desktop.moveCalls.count == 1, "после выбора окна сами не ехали")
+        #expect(h.desktop.scanCount == scans, "проверка «Работы» даже не назначена — окна не опрашивались")
+        #expect(near(try #require(h.desktop.frame(1)), placeA))
+        #expect(await h.coordinator.placedHandleCount == 0, "окно, вставшее уже после выбора, — не «поставлено нами» для записи прежней")
+    }
+
+    @Test("П2: автовозврат после пробуждения двигает окна, владелец удаляет выбранную — через 5 с окна НЕ встают по соседней")
+    func deletionDuringAutoRestore() async throws {
+        let w = world()
+        let h = try Harness(mode: .active, document: w.document, windows: [notesWindow(dumped)])
+        await h.desktop.moveLatch.close()
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(1)))  // автовозврат «Работы»
+        #expect(await h.desktop.moveLatch.held(within: .seconds(10)))
+        #expect(await h.coordinator.deleteArrangement(w.work) == .done)
+        await h.desktop.moveLatch.open()
+        await h.coordinator.drain()
+        let scans = h.desktop.scanCount
+        await h.advance(.seconds(5))
+        #expect(h.desktop.scanCount == scans, "проверка удалённой «Работы» не назначена")
+        #expect(h.desktop.moveCalls.count == 1, "соседняя «Монтаж» выбрана, но окна сами по ней не ехали")
+        #expect(try saved(h).activeArrangementID == w.edit)
+    }
+
+    @Test("П3: выбор, пока проверка прежнего возврата опрашивает окна, — проверка окна по новой расстановке не ставит")
+    func selectionDuringVerificationScan() async throws {
+        let w = world()
+        let h = try Harness(mode: .active, document: w.document, windows: [notesWindow(dumped)])
+        await h.verify()  // автовозврат «Работы»; проверка — через 3 с
+        #expect(h.desktop.moveCalls.count == 1)
+        await h.desktop.scanLatch.close()
+        await h.clock.advance(by: .seconds(3))
+        #expect(await h.desktop.scanLatch.held(within: .seconds(10)), "проверка опрашивает окна")
+        #expect(await h.coordinator.selectArrangement(w.edit) == .done)
+        await h.desktop.scanLatch.open()
+        // Таймер проверки снят выбором, и `drain` её проход уже не ждёт: ждём сам проход (со сроком).
+        let finished = await finishes(within: 10) { await h.coordinator.waitForIdle() }
+        #expect(finished, "проход проверки закончился")
+        await h.advance(.seconds(5))
+        #expect(h.desktop.moveCalls.count == 1, "проверка «Работы» окна по «Монтажу» не двигала")
+        #expect(near(try #require(h.desktop.frame(1)), placeA))
+        #expect(h.events(of: "window.restore_skipped").contains { $0.fields["reason"] == .string("arrangement_changed") })
+    }
+
+    @Test("Автовозврат, отложенный из-за смены стола посреди опроса, переживает выбор другой расстановки и возвращает выбранную")
+    func postponedAutoRestoreSurvivesSelection() async throws {
+        let desktops = FakeDesktops()
+        let w = world()
+        let h = try Harness(mode: .active, document: w.document, windows: [notesWindow(dumped)], desktops: desktops)
+        await h.desktop.scanLatch.close()
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(1)))
+        #expect(await h.desktop.scanLatch.held(within: .seconds(10)))
+        desktops.set(D.reading(currents: [Fixture.right: D.right2]))  // стол сменился посреди опроса
+        await h.desktop.scanLatch.open()
+        await h.coordinator.drain()
+        #expect(h.events(of: "window.restore_postponed").last?.fields["retry"] == .bool(true))
+        #expect(await h.coordinator.selectArrangement(w.edit) == .done)
+        await h.advance(.milliseconds(500))
+        #expect(near(try #require(h.desktop.frame(1)), placeB), "отложенный автовозврат вернул выбранную «Монтаж»")
+    }
+
+    // MARK: «Запомнить» и «как новую»: файл и выбранная до опроса
+
+    @Test("Файл окон не записался: «Запомнить» и «как новую» — «не записано», в памяти всё как было (выбрана прежняя, её записи прежние, привязанное не сброшено)")
+    func unwritableFileSavesNothing() async throws {
+        let w = world()
+        let h = try Harness(mode: .active, document: w.document, windows: [notesWindow(dumped)], settings: slowStart())
+        await h.verify()
+        _ = await h.coordinator.restoreNow(dryRun: false)  // окно «Работы» на месте, «поставлено нами»
+        #expect(await h.coordinator.placedHandleCount == 1)
+        h.desktop.setFrame(1, placeLastGood)
+        try FileManager.default.removeItem(at: h.storeURL)
+        try FileManager.default.createDirectory(at: h.storeURL, withIntermediateDirectories: false)
+        #expect(await h.coordinator.saveNewArrangement(named: "Вечер").outcome == .notWritten)
+        #expect(await h.coordinator.ghosts().map(\.id) == [w.workRecord.id.uuidString], "выбрана по-прежнему «Работа»")
+        #expect(await h.coordinator.placedHandleCount == 1, "привязанное к «Работе» не сброшено")
+        #expect(await h.coordinator.saveNow(pinned: true).outcome == .notWritten)
+        #expect(await h.coordinator.ghosts().map(\.id) == [w.workRecord.id.uuidString], "записи «Работы» прежние")
+        try FileManager.default.removeItem(at: h.storeURL)
+        #expect(await h.coordinator.selectArrangement(w.edit) == .done)  // файл снова пишется: документ целиком
+        let profile = try saved(h)
+        #expect(profile.arrangements.map(\.name) == ["Работа", "Монтаж"], "несостоявшаяся новая не записана")
+        #expect(profile.arrangements[0].records == [w.workRecord], "несостоявшееся «Запомнить» не записано")
+    }
+
+    @Test("«Запомнить» пишет в расстановку, выбранную, когда нажали кнопку, даже если посреди опроса выбрали другую; её удалили посреди опроса — ничего не запомнено")
+    func saveTargetsTheArrangementSelectedAtTheStart() async throws {
+        let w = world()
+        let h = try Harness(mode: .shadow, document: w.document, windows: [notesWindow(placeLastGood)], settings: slowStart())
+        await h.verify()
+        await h.desktop.scanLatch.close()
+        let saving = Task { await h.coordinator.saveNow(pinned: true) }
+        #expect(await h.desktop.scanLatch.held(within: .seconds(10)))
+        #expect(await h.coordinator.selectArrangement(w.edit) == .done)
+        await h.desktop.scanLatch.open()
+        #expect(await saving.value.outcome == .saved)
+        var profile = try saved(h)
+        #expect(profile.activeArrangementID == w.edit, "выбор владельца не тронут")
+        #expect(profile.arrangements[1].records == [w.editRecord], "«Монтаж» не тронут")
+        #expect(profile.arrangements[0].records.map(\.placement.rel.origin) == [notesRecord(placeLastGood).placement.rel.origin], "запомнена «Работа»")
+
+        await h.desktop.scanLatch.close()
+        let gone = Task { await h.coordinator.saveNow(pinned: true) }  // запоминаем «Монтаж»
+        #expect(await h.desktop.scanLatch.held(within: .seconds(10)))
+        #expect(await h.coordinator.deleteArrangement(w.edit) == .done)
+        await h.desktop.scanLatch.open()
+        #expect(await gone.value.outcome == .arrangementGone)
+        profile = try saved(h)
+        #expect(profile.arrangements.map(\.name) == ["Работа"], "удалённая не воскресла, в другую не записано")
+        #expect(profile.arrangements[0].records.map(\.placement.rel.origin) == [notesRecord(placeLastGood).placement.rel.origin])
     }
 
     @Test("Выбор сбрасывает привязанное к прежней: отложенные, рамки «не на месте», «поставлено нами»; призраки и рамки — новой")

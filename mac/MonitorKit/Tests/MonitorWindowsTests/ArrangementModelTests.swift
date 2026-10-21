@@ -72,7 +72,7 @@ struct ArrangementProfileTests {
         #expect(profile.activeArrangement?.name == "Монтаж" && profile.activeArrangement?.records == before?.records)
     }
 
-    @Test("Имя расстановки: пробелы по краям обрезаются; пустое и длиннее 40 знаков — отказ; без имени — «Расстановка N» с первым свободным N")
+    @Test("Имя расстановки: пробелы по краям обрезаются; пустое и длиннее 40 знаков — отказ; без имени — «Расстановка N» по порядковому номеру новой, занятое — следующее свободное")
     func names() {
         #expect(WindowArrangement.check(name: "  Работа \n") == .valid("Работа"))
         #expect(WindowArrangement.check(name: "   ") == .empty)
@@ -81,7 +81,8 @@ struct ArrangementProfileTests {
         let existing = [
             WindowArrangement(name: "Расстановка 1", records: [], savedAt: nil), WindowArrangement(name: "Расстановка 3", records: [], savedAt: nil),
         ]
-        #expect(WindowArrangement.defaultName(among: existing) == "Расстановка 2")
+        #expect(WindowArrangement.defaultName(among: existing) == "Расстановка 4", "третья по счёту, «Расстановка 3» занята — следующая")
+        #expect(WindowArrangement.defaultName(among: [WindowArrangement(name: "Работа", records: [], savedAt: nil)]) == "Расстановка 2")
         #expect(WindowArrangement.defaultName(among: []) == "Расстановка 1")
     }
 }
@@ -130,22 +131,52 @@ struct ArrangementFileTests {
         try store.save(document)
         let read = store.load().document
         #expect(read == document)
-        #expect(read.schemaVersion == 1 && WindowsDocument.currentSchemaVersion == 1, "прежние сборки файл не отвергнут как «более новый»")
+        #expect(read.schemaVersion == 2 && WindowsDocument.currentSchemaVersion == 2)
         #expect(read.profile(for: "set-A")?.activeArrangementID == evening)
     }
 
-    @Test("Прежняя сборка читает новый файл без потери выбранного: её «закреплённое» — выбранная расстановка")
-    func oldBuildReadsTheSelectedArrangement() throws {
+    /// Правило прежней сборки (схема 1): файл более новой схемы — только чтение, она его не перезаписывает.
+    private static func oldBuildMayWrite(_ data: Data) throws -> Bool {
+        struct Probe: Decodable { var schemaVersion: Int }
+        return try JSONStore<WindowsDocument>.makeDecoder().decode(Probe.self, from: data).schemaVersion <= 1
+    }
+
+    @Test("Новый файл — схемы 2: прежняя сборка считает его файлом от более новой версии и не перезаписывает (расстановки не стираются)")
+    func oldBuildLeavesTheNewFileAlone() throws {
+        let dir = TempDir()
+        let store = WindowsStore(url: dir.file("windows.json"))
         var profile = WindowProfile(fingerprint: "set-A")
         profile.addArrangement(named: "Работа", records: records(2, tag: "w"), at: t0)
-        let evening = records(1, tag: "e", x: 900)
-        profile.addArrangement(named: "Вечер", records: evening, at: t0.addingTimeInterval(60))
+        profile.addArrangement(named: "Вечер", records: records(1, tag: "e", x: 900), at: t0)
         var document = WindowsDocument()
         document.profiles["set-A"] = profile
-        let data = try JSONStore<WindowsDocument>.makeEncoder().encode(document)
-        let old = try JSONStore<WindowsDocument>.makeDecoder().decode(OldDocument.self, from: data)
-        #expect(old.profiles["set-A"]?.pinned == evening)
-        #expect(old.profiles["set-A"]?.pinnedAt == t0.addingTimeInterval(60))
+        try store.save(document)
+        let data = try Data(contentsOf: store.url)
+        #expect(try !Self.oldBuildMayWrite(data), "прежняя сборка: только чтение")
+    }
+
+    @Test("Переход 1 → 2: файл схемы 1 читается (его «закреплённое» — «Расстановка 1»), а записывается уже схема 2 с расстановками")
+    func schemaOneMigratesToTwo() throws {
+        let dir = TempDir()
+        let store = WindowsStore(url: dir.file("windows.json"))
+        let pinned = records(2, tag: "p")
+        let old = OldDocument(schemaVersion: 1, profiles: ["set-A": OldProfile(fingerprint: "set-A", pinned: pinned, pinnedAt: t0, lastGood: [])])
+        try JSONStore<WindowsDocument>.makeEncoder().encode(old).write(to: store.url)
+        #expect(try Self.oldBuildMayWrite(Data(contentsOf: store.url)), "пока новая сборка ничего не записала — файл прежней схемы")
+        let loaded = store.load()
+        guard case .loaded(let document) = loaded else {
+            Issue.record("файл схемы 1 не прочитан: \(loaded)")
+            return
+        }
+        #expect(loaded.isWritable)
+        #expect(document.profile(for: "set-A")?.arrangements.map(\.name) == ["Расстановка 1"])
+        try store.save(document)
+        let data = try Data(contentsOf: store.url)
+        let written = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(written["schemaVersion"] as? Int == 2)
+        let profile = try #require((written["profiles"] as? [String: Any])?["set-A"] as? [String: Any])
+        #expect((profile["arrangements"] as? [Any])?.count == 1 && profile["pinned"] == nil, "расстановки вместо прежнего «закреплённого»")
+        #expect(store.load().document == document, "и читается обратно тем же")
     }
 
     @Test("Файл, поправленный руками: выбранной нет среди расстановок — выбрана первая; пустые расстановки отброшены")
