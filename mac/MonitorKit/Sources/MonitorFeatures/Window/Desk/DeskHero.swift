@@ -49,7 +49,7 @@ struct DeskStatusRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let action = presentation.callToAction, !action.isCoveredByMainButtons {
-                    // «Открыть журнал», «Открыть «Права»»: то, что не решается кнопками «Запомнить» и «Вернуть».
+                    // «Открыть «Права»», «Перезапустить PANO»: то, что не решается кнопками «Запомнить» и «Вернуть».
                     CallToActionLink(title: action.title, tone: presentation.tone.palette) { model.perform(action.command) }
                 }
             }

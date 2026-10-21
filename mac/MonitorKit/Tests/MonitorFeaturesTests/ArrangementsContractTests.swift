@@ -21,6 +21,7 @@ struct ArrangementsContractTests {
     @Test("«Запомнить как новую» добавляет расстановку и делает её выбранной; выбор, переименование, удаление — как обещано")
     func fakeFollowsContract() async {
         let windows = FakeWindowControl()
+        #expect(await windows.saveNewArrangement(named: String(repeating: "а", count: 41)) == .refused("имя длиннее 40 знаков"))
         #expect(await windows.saveNewArrangement(named: "Вечер").isSuccess)
         var info = await windows.profileInfo()[0]
         #expect(info.arrangements.map(\.name) == ["Работа", "Монтаж", "Вечер"])
@@ -52,7 +53,7 @@ struct DisplayModeContractTests {
     func fixture() {
         for (slot, options) in MonitorFixtures.modeOptions() {
             #expect(options.filter(\.isCurrent).count == 1, "\(slot)")
-            #expect(options.filter(\.isNative).count == 1, "\(slot)")
+            #expect(options.filter(\.isDefault).count == 1, "\(slot)")
             #expect(Set(options.map { "\($0.width)x\($0.height)" }).count == options.count, "\(slot): один размер — один вариант")
             #expect(options.map(\.width) == options.map(\.width).sorted(by: >), "\(slot): от большего к меньшему")
         }

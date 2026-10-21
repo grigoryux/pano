@@ -70,21 +70,18 @@ enum DisplayTexts {
     /// Пока идёт смена разрешения, другие действия с раскладкой ждут.
     static let modeChangeBusy = "идёт смена разрешения — подождите несколько секунд и повторите"
 
-    /// Итог «Поставить разрешение» словами для окна.
+    /// Итог «Поставить разрешение» словами для окна. Удача — без своего текста, если добавить нечего: окно само скажет «экран:
+    /// разрешение · запомнено»; текст удачи — только добавка к этому (соседи переставлены, macOS расставила по-своему).
     static func modeResult(_ report: ModeChangeReport) -> ActionResult {
         let size = report.to.map { RussianText.size($0.width, $0.height) } ?? "это разрешение"
-        let place = RussianText.onScreen(report.slot)
         let kept = "запомненная раскладка осталась прежней"
         switch report.outcome {
         case .applied:
-            let neighbours = report.moved.isEmpty ? "" : " Соседние экраны переставлены вплотную."
-            return .done(count: 1 + report.moved.count, message: "Разрешение \(size) \(place) поставлено и запомнено в раскладке.\(neighbours)")
+            return .done(count: 1 + report.moved.count, message: report.moved.isEmpty ? nil : "соседние экраны переставлены вплотную")
         case .alreadyCurrent:
             return .nothingToDo
         case .positionsDiffer:
-            return .done(
-                count: 1,
-                message: "Разрешение \(size) \(place) поставлено и запомнено, но macOS расставила экраны по-своему — «Вернуть» поставит их как запомнено")
+            return .done(count: 1, message: "macOS расставила экраны по-своему — «Вернуть» поставит их как запомнено")
         case .refused(let refusal):
             return .refused(refusalText(refusal))
         case .rejected(let stayed, let failure):

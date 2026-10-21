@@ -189,12 +189,12 @@ public struct ScreenCard: View {
         }
     }
 
-    /// «2048 × 1280 · родное», «1280 × 800 · Retina».
+    /// «2048×1280», «1280×800 · Retina · по умолчанию» — размер тем же видом, что в подписи карточки.
     static func modeTitle(_ option: DisplayModeOption) -> String {
-        let size = "\(option.width) × \(option.height)"
-        if option.isNative { return size + " · родное" }
-        if option.isHiDPI { return size + " · Retina" }
-        return size
+        var title = RussianText.size(option.width, option.height)
+        if option.isHiDPI { title += " · Retina" }
+        if option.isDefault { title += " · по умолчанию" }
+        return title
     }
 
     /// «левая · 2048 × 1280», «правая · ждём».

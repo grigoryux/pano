@@ -135,7 +135,7 @@ enum RuntimeSmoke {
         check("холст: у внешних экранов есть имена из паспорта", canvas.monitors.filter { !$0.isBuiltIn }.allSatisfy { !$0.name.isEmpty })
 
         // 2а. Разрешения (только чтение, каталоги режимов системы): у каждого подключённого экрана есть варианты — без повторов, от большего
-        // к меньшему, ровно одно «сейчас» и ровно одно «родное» (у договора окна это «по умолчанию» системы). Печатаются числа.
+        // к меньшему, ровно одно «сейчас» и ровно одно «по умолчанию» (флаг системы). Печатаются числа.
         func modeText(_ option: DisplayModeOption?) -> String {
             guard let option else { return "—" }
             return "\(option.width)×\(option.height)\(option.isHiDPI ? " чёткий" : "")\(option.hz.map { " \(String(format: "%g", $0)) Гц" } ?? "")"
@@ -143,13 +143,13 @@ enum RuntimeSmoke {
         for monitor in canvas.monitors where monitor.presence == .active {
             let options = await displayAdapter.modeOptions(for: monitor.slot)
             let current = options.filter(\.isCurrent)
-            let native = options.filter(\.isNative)
+            let byDefault = options.filter(\.isDefault)
             let ordered = Set(options.map(\.id)).count == options.count
                 && zip(options, options.dropFirst()).allSatisfy { ($0.width, $0.height) > ($1.width, $1.height) }
             let matchesScreen = current.first.map { CGSize(width: $0.width, height: $0.height) == monitor.bounds.size } ?? false
-            check("разрешения «\(monitor.slot)»: варианты без повторов от большего к меньшему, одно «сейчас» (как на экране) и одно родное",
-                  !options.isEmpty && ordered && current.count == 1 && native.count == 1 && matchesScreen,
-                  "вариантов \(options.count), чётких \(options.filter(\.isHiDPI).count), сейчас \(modeText(current.first)), родное \(modeText(native.first))")
+            check("разрешения «\(monitor.slot)»: варианты без повторов от большего к меньшему, одно «сейчас» (как на экране) и одно «по умолчанию»",
+                  !options.isEmpty && ordered && current.count == 1 && byDefault.count == 1 && matchesScreen,
+                  "вариантов \(options.count), чётких \(options.filter(\.isHiDPI).count), сейчас \(modeText(current.first)), по умолчанию \(modeText(byDefault.first))")
         }
 
         // 2б. Рабочие столы ДО сохранения раскладки (как при первом запуске: набор незнакомый, не подтверждён): окно всё равно видит

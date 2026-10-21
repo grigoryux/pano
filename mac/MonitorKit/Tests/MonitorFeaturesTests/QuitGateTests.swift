@@ -3,14 +3,16 @@ import Testing
 @testable import MonitorFeatures
 
 @MainActor
-@Suite("Выход посреди проверки записи откладывается до её итога", .timeLimit(.minutes(1)))
+@Suite("Выход посреди проверки записи или смены разрешения откладывается до итога", .timeLimit(.minutes(1)))
 struct QuitGateTests {
-    @Test("Пока идёт проверка записи, выходить нельзя; другие действия выход не держат")
+    @Test("Пока идёт проверка записи или смена разрешения, выходить нельзя; другие действия выход не держат")
     func mustWaitOnlyForWriteCheck() {
         let rig = ModelRig()
         #expect(!QuitGate.mustWait(rig.model))
         rig.model.activity = .checkingWrite
         #expect(QuitGate.mustWait(rig.model))
+        rig.model.activity = .settingMode
+        #expect(QuitGate.mustWait(rig.model), "смена разрешения сама откатывает файл и экраны в конце — бросать её нельзя")
         rig.model.activity = .savingLayout
         #expect(!QuitGate.mustWait(rig.model), "сохранение раскладки выход не держит")
         rig.model.activity = nil

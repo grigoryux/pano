@@ -136,13 +136,14 @@ struct ArrangementsWindowTests {
         await window.settle(300)
         let popup = try #require(await window.nativeControl(NSPopUpButton.self, in: "resolution.левая"))
         #expect(window.isReachable(popup))
-        let index = try #require(popup.itemTitles.firstIndex(of: "2560 × 1600"), "\(popup.itemTitles)")
+        #expect(popup.itemTitles.contains("1280×800 · Retina · по умолчанию"), "\(popup.itemTitles)")
+        let index = try #require(popup.itemTitles.firstIndex(of: "2560×1600"), "\(popup.itemTitles)")
         // Пункт системного списка — его собственным действием (как при выборе мышью; цикл слежения меню не запускается).
         let menu = try #require(popup.menu)
         menu.performActionForItem(at: index)
         #expect(await eventually { setModeCalls(rig) == [.setMode("L-2560", MonitorFixtures.left)] })
         await rig.model.waitForActions()
-        #expect(rig.model.banner?.text == "TriFold-L: 2560 × 1600", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · запомнено", "\(rig.model.banner as Any)")
         #expect(rig.model.modeOptions[MonitorFixtures.left]?.first(where: \.isCurrent)?.id == "L-2560", "список перечитан: новое — «сейчас»")
         #expect(setModeCalls(rig).count == 1)
     }

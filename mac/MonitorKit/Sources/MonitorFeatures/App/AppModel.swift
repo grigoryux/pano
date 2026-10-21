@@ -3,7 +3,7 @@ import MonitorCore
 import Observation
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Модель приложения: склеивает службы (экраны, окна, право, вход при загрузке, журнал, настройки), выводит общее
+// Модель приложения: склеивает службы (экраны, окна, право, вход при загрузке, настройки), выводит общее
 // состояние (`RestoreStatus`), хранит выбранную панель и чек-лист прав. Вид только читает её и по нажатию просит
 // сделать (`perform`); из `body` службы не вызываются никогда.
 //
@@ -56,7 +56,6 @@ public final class AppModel {
     public internal(set) var isProbingPermission = false
     public internal(set) var canvas: MonitorsCanvasModel = .empty
     public internal(set) var profiles: [ProfileRow] = []
-    /// Последние события журнала, старые первыми.
     public internal(set) var login = LoginItemState(enabled: false)
     public internal(set) var settings = AppSettingsValues()
     public internal(set) var installedUpdate: InstalledUpdate?
@@ -288,7 +287,7 @@ public final class AppModel {
         desksWatchPush = nil
     }
 
-    /// Первичная загрузка: настройки уходят слою экранов, проверяется право, читаются экраны, профили, журнал.
+    /// Первичная загрузка: настройки уходят слою экранов, проверяется право, читаются экраны и профили.
     func bootstrap() async {
         pushAutoRestore()
         pushTuning()

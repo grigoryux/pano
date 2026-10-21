@@ -86,11 +86,11 @@ enum ActionMessages {
         }
     }
 
-    /// Итог смены разрешения: «TriFold-L: 2560 × 1600».
+    /// Итог смены разрешения: «TriFold-L: 2560×1600 · запомнено» (и добавка службы, если есть: «соседние экраны переставлены вплотную»).
     static func modeSet(_ result: ActionResult, screen: String, option: DisplayModeOption?) -> (text: String, tone: StatusTone) {
-        let size = option.map { "\($0.width) × \($0.height)" } ?? "новое разрешение"
+        let size = option.map { RussianText.size($0.width, $0.height) } ?? "новое разрешение"
         switch result.kind {
-        case .done: return ("\(screen): \(size)", .good)
+        case .done: return ("\(screen): \(size) · запомнено" + (result.message.map { " · " + $0 } ?? ""), .good)
         case .nothingToDo: return ("\(screen): уже \(size)", .neutral)
         case .refused: return ("\(screen): разрешение не изменено — " + (result.message ?? "сейчас нельзя"), .attention)
         case .failed: return ("\(screen): разрешение не изменено — " + (result.message ?? "не удалось"), .bad)

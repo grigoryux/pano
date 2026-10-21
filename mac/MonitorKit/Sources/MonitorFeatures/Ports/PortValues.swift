@@ -775,17 +775,18 @@ public struct DisplayModeOption: Sendable, Equatable, Hashable, Identifiable {
     public var hz: Double?
     /// Стоит сейчас.
     public var isCurrent: Bool
-    /// Родное разрешение панели («по умолчанию» у системы).
-    public var isNative: Bool
+    /// «По умолчанию» у системы: так экран стоит, пока владелец не выбрал другое (у панелей TriFold — чёткий 1280×800, у встроенного —
+    /// чёткий 1728×1117; это НЕ пиксели панели без растяжения). Ровно один вариант у экрана.
+    public var isDefault: Bool
 
-    public init(id: String, width: Int, height: Int, isHiDPI: Bool = false, hz: Double? = nil, isCurrent: Bool = false, isNative: Bool = false) {
+    public init(id: String, width: Int, height: Int, isHiDPI: Bool = false, hz: Double? = nil, isCurrent: Bool = false, isDefault: Bool = false) {
         self.id = id
         self.width = width
         self.height = height
         self.isHiDPI = isHiDPI
         self.hz = hz
         self.isCurrent = isCurrent
-        self.isNative = isNative
+        self.isDefault = isDefault
     }
 }
 

@@ -43,7 +43,7 @@ struct DisplayModeAdapterTests {
         let options = await h.adapter.modeOptions(for: "правая")
         #expect(options.map(\.id) == ["2560x1600", "1920x1200", "1280x800", "1024x640"])
         #expect(options.filter(\.isCurrent).map(\.id) == ["2560x1600"])
-        #expect(options.filter(\.isNative).map(\.id) == ["1280x800"])
+        #expect(options.filter(\.isDefault).map(\.id) == ["1280x800"])
         #expect(options.first { $0.id == "1280x800" }?.isHiDPI == true, "из двух 1280×800 — чёткий")
         #expect(options.allSatisfy { $0.hz == 60 })
         #expect(options.first == DisplayModeOption(id: "2560x1600", width: 2560, height: 1600, hz: 60, isCurrent: true))
@@ -69,7 +69,7 @@ struct DisplayModeAdapterTests {
         let h = await harness()
         let result = await h.call { await h.adapter.setMode("1920x1200", for: "правая") }
         #expect(result.kind == .done, "\(result)")
-        #expect(result.message == "Разрешение 1920×1200 на правой поставлено и запомнено в раскладке.", "\(result.message ?? "—")")
+        #expect(result.message == nil, "соседей не двигали — добавить к «экран: разрешение · запомнено» нечего: \(result.message ?? "—")")
         let canvas = await h.adapter.currentMonitors()
         #expect(canvas.monitor(for: "правая")?.bounds == CGRect(x: 2056, y: -1021, width: 1920, height: 1200))
         let saved = await h.store.current().profiles.first?.layouts.first { $0.slot == "правая" }
@@ -151,11 +151,12 @@ struct DisplayModeTextsTests {
     @Test("Поставлено с соседями; экраны встали не так; отказы — словами с названием кнопки")
     func otherOutcomes() {
         let applied = DisplayTexts.modeResult(ModeChangeReport(slot: "ноутбук", to: ModeSpec(width: 1728, height: 1117, pixelWidth: 3456, pixelHeight: 2234, hz: 120), outcome: .applied, moved: ["правая"], wrote: true))
-        #expect(applied == .done(count: 2, message: "Разрешение 1728×1117 на ноутбуке поставлено и запомнено в раскладке. Соседние экраны переставлены вплотную."))
+        #expect(applied == .done(count: 2, message: "соседние экраны переставлены вплотную"))
         let positions = DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .positionsDiffer, wrote: true))
         #expect(positions.kind == .done && positions.message?.contains("«Вернуть»") == true)
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.differs))).message?.contains("«Вернуть»") == true)
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.noProfile))).message?.contains("«Запомнить»") == true)
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .alreadyCurrent)) == .nothingToDo)
+        #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .applied, wrote: true)) == .done(count: 1))
     }
 }

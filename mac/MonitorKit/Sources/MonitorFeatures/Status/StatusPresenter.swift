@@ -50,7 +50,7 @@ public struct StatusCallToAction: Sendable, Equatable {
 
 public extension StatusCallToAction {
     /// «Запомнить» и «Вернуть» (главные кнопки окна и панели) уже делают то, что обещает призыв «Сохранить» / «Применить сейчас»;
-    /// остальное (открыть «Права», журнал) показывается отдельной строкой.
+    /// остальное (открыть «Права», перезапустить, повторить) показывается отдельной строкой.
     var isCoveredByMainButtons: Bool {
         switch command {
         case .saveLayout, .applyLayout, .remember, .restore: true
@@ -164,7 +164,7 @@ public enum StatusPresenter {
         case .paused:
             return StatusPresentation(
                 title: "Само не возвращаю",
-                subtitle: "Программа лишь записывает в журнал, что сделала бы. Включите «Возвращать само», когда проверите",
+                subtitle: "Без «Вернуть» ничего не двигаю. Включите «Возвращать само», когда проверите",
                 compact: "Выключено",
                 symbol: "pause.circle.fill",
                 tone: .neutral,

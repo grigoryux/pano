@@ -115,7 +115,7 @@ struct ToolbarAccessButton: View {
     }
 }
 
-/// Значок панели справа: «Профили», «Журнал», «Настройки». Повторное нажатие закрывает панель.
+/// Значок панели справа: «Расстановки», «Настройки». Повторное нажатие закрывает панель.
 struct ToolbarPaneButton: View {
     let model: AppModel
     let pane: Pane

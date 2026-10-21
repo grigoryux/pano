@@ -338,11 +338,12 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     }
 
     /// Новая расстановка — у первого набора списка (у заготовок он текущий), выбранной становится она. Пустое имя — «Расстановка N»
-    /// с первым свободным N (как у слоя окон).
+    /// с первым свободным N, имя длиннее 40 знаков — отказ (как у слоя окон).
     public func saveNewArrangement(named name: String) async -> ActionResult {
         record(.saveNewArrangement(name))
         let result = arrangementResult
         guard result.isSuccess else { return result }
+        guard name.trimmingCharacters(in: .whitespacesAndNewlines).count <= 40 else { return .refused("имя длиннее 40 знаков") }
         config.withLock { config in
             guard !config.info.isEmpty else { return }
             let id = "new-\(config.nextArrangement)"
@@ -507,6 +508,4 @@ public final class FakeLoginItem: LoginItemControlling {
         refreshCount += 1
     }
 }
-
-// MARK: - Журнал
 

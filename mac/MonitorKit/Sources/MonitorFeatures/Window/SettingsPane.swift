@@ -17,7 +17,7 @@ struct SettingsPane: View {
             RowGroup {
                 toggleRow(
                     title: "Возвращать само",
-                    subtitle: "После сна и переподключения. Когда выключено, программа только записывает в журнал, что сделала бы, — так удобно проверить её в первые дни.",
+                    subtitle: "После сна и переподключения экраны и окна встают на свои места сами. Когда выключено, без «Вернуть» ничего не двигается — так удобно проверить программу в первые дни.",
                     isOn: Binding(get: { model.settings.autoRestore }, set: { model.perform(.setAutoRestore($0)) }),
                     testID: "settings.autoRestore",
                     enabled: model.availability.autoRestore
@@ -107,7 +107,7 @@ struct SettingsPane: View {
                 }
             }
             HStack(alignment: .center, spacing: 12) {
-                HintLine(text: "Пороги уточняет журнал настоящих переподключений. Изменение действует со следующего ожидания.")
+                HintLine(text: "Изменение действует со следующего ожидания.")
                 Spacer(minLength: 8)
                 Button("Сбросить") { model.resetTuning() }
                     .buttonStyle(.bordered)

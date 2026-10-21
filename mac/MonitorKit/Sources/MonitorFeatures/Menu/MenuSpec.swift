@@ -194,7 +194,7 @@ public struct MenuSpec: Equatable, Sendable {
     public enum Item: Equatable, Sendable, Identifiable {
         /// Состояние: значок, заголовок, пояснение, смысл цвета.
         case status(title: String, subtitle: String?, symbol: String, tone: StatusTone)
-        /// Что сделать, когда это не «Запомнить» и не «Вернуть»: открыть «Права» или журнал.
+        /// Что сделать, когда это не «Запомнить» и не «Вернуть»: открыть «Права», перезапустить, повторить.
         case callToAction(MenuCommand)
         /// Что программа сделала последним: «Последнее действие: Раскладка запомнена · 15:42».
         case lastAction(title: String, symbol: String, tone: StatusTone)
@@ -234,7 +234,7 @@ public struct MenuSpec: Equatable, Sendable {
         return nil
     }
 
-    /// Призыв, не закрытый главными кнопками (открыть «Права», журнал).
+    /// Призыв, не закрытый главными кнопками (открыть «Права», перезапустить, повторить).
     public var callToAction: MenuCommand? {
         for case .callToAction(let command) in items { return command }
         return nil

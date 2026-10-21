@@ -246,17 +246,18 @@ public enum MonitorFixtures {
         ]
     }
 
-    /// Разрешения экранов, как их отдаёт система владельца (замер 21.10.2026, без частот 50/48 Гц): панели TriFold-L/M — родное
-    /// 2048 × 1280, правая — 2560 × 1600, встроенный — чёткий 2056 × 1329.
+    /// Разрешения экранов, как их отдаёт система владельца (замер 21.10.2026, сокращённо): сейчас у панелей TriFold-L/M — 2048×1280,
+    /// у правой — 2560×1600, у встроенного — чёткий 2056×1329; «по умолчанию» у системы — чёткий 1280×800 у панелей и чёткий
+    /// 1728×1117 у встроенного.
     public static func modeOptions() -> [SlotID: [DisplayModeOption]] {
         func panel(_ prefix: String) -> [DisplayModeOption] {
             [
                 DisplayModeOption(id: "\(prefix)-2560", width: 2560, height: 1600, hz: 60),
-                DisplayModeOption(id: "\(prefix)-2048", width: 2048, height: 1280, hz: 60, isCurrent: true, isNative: true),
+                DisplayModeOption(id: "\(prefix)-2048", width: 2048, height: 1280, hz: 60, isCurrent: true),
                 DisplayModeOption(id: "\(prefix)-1920", width: 1920, height: 1200, hz: 60),
                 DisplayModeOption(id: "\(prefix)-1920x1080", width: 1920, height: 1080, hz: 60),
                 DisplayModeOption(id: "\(prefix)-1600", width: 1600, height: 1000, hz: 60),
-                DisplayModeOption(id: "\(prefix)-1280r", width: 1280, height: 800, isHiDPI: true, hz: 60),
+                DisplayModeOption(id: "\(prefix)-1280r", width: 1280, height: 800, isHiDPI: true, hz: 60, isDefault: true),
                 DisplayModeOption(id: "\(prefix)-1024r", width: 1024, height: 640, isHiDPI: true, hz: 60),
             ]
         }
@@ -264,15 +265,15 @@ public enum MonitorFixtures {
             left: panel("L"),
             middle: panel("M"),
             right: [
-                DisplayModeOption(id: "R-2560", width: 2560, height: 1600, hz: 60, isCurrent: true, isNative: true),
+                DisplayModeOption(id: "R-2560", width: 2560, height: 1600, hz: 60, isCurrent: true),
                 DisplayModeOption(id: "R-2560x1440", width: 2560, height: 1440, hz: 60),
                 DisplayModeOption(id: "R-1920", width: 1920, height: 1200, hz: 60),
-                DisplayModeOption(id: "R-1280r", width: 1280, height: 800, isHiDPI: true, hz: 60),
+                DisplayModeOption(id: "R-1280r", width: 1280, height: 800, isHiDPI: true, hz: 60, isDefault: true),
             ],
             laptop: [
                 DisplayModeOption(id: "B-3456", width: 3456, height: 2234, hz: 120),
-                DisplayModeOption(id: "B-2056r", width: 2056, height: 1329, isHiDPI: true, hz: 120, isCurrent: true, isNative: true),
-                DisplayModeOption(id: "B-1728r", width: 1728, height: 1117, isHiDPI: true, hz: 120),
+                DisplayModeOption(id: "B-2056r", width: 2056, height: 1329, isHiDPI: true, hz: 120, isCurrent: true),
+                DisplayModeOption(id: "B-1728r", width: 1728, height: 1117, isHiDPI: true, hz: 120, isDefault: true),
                 DisplayModeOption(id: "B-1496r", width: 1496, height: 967, isHiDPI: true, hz: 120),
                 DisplayModeOption(id: "B-1312r", width: 1312, height: 848, isHiDPI: true, hz: 120),
             ],

@@ -120,7 +120,8 @@ struct StatusPresenterTests {
         #expect(incomplete.glyph.badge == .text("3/4") && incomplete.tone == .attention)
         #expect(present(.paused).title == "Само не возвращаю")
         #expect(present(.paused).tone == .neutral)
-        #expect(present(.paused).subtitle?.contains("записывает в журнал") == true, "объясняет режим тени")
+        #expect(present(.paused).subtitle?.hasPrefix("Без «Вернуть» ничего не двигаю") == true, "объясняет режим тени")
+        #expect(present(.paused).subtitle?.contains("журнал") == false, "журнала владелец не видит — в подписи его нет")
         #expect(present(.paused).glyph.badge == .symbol("pause.fill"))
     }
 
