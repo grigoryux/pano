@@ -33,13 +33,16 @@ struct ArrangementsContractTests {
         #expect(await windows.renameArrangement("arr-edit", to: "Видео").isSuccess)
         #expect(await windows.profileInfo()[0].activeArrangement?.name == "Видео")
 
+        #expect(await windows.selectArrangement("arr-edit") == .nothingToDo, "уже выбрана — менять нечего")
+        #expect(await windows.renameArrangement("arr-edit", to: "   ") == .refused("имя пустое"))
+
         #expect(await windows.deleteArrangement("arr-edit").isSuccess)
         info = await windows.profileInfo()[0]
         #expect(!info.arrangements.contains { $0.id == "arr-edit" })
-        #expect(info.activeArrangement != nil, "удалили выбранную — выбрана соседняя")
-        #expect(windows.calls.suffix(4) == [
-            .saveNewArrangement("Вечер"), .selectArrangement("arr-edit"), .renameArrangement("arr-edit", "Видео"), .deleteArrangement("arr-edit"),
-        ])
+        #expect(info.activeArrangement?.name == "Работа", "удалили выбранную — выбрана предыдущая")
+        #expect(await windows.deleteArrangement("arr-work").isSuccess)
+        #expect(await windows.profileInfo()[0].activeArrangement?.name == "Вечер", "у первой предыдущей нет — выбрана следующая")
+        #expect(windows.calls.contains(.saveNewArrangement("Вечер")) && windows.calls.contains(.renameArrangement("arr-edit", "Видео")))
     }
 }
 

@@ -11,6 +11,10 @@ public final class StateBroadcast<Element: Sendable>: Sendable {
     }
 
     private let storage: Mutex<Storage>
+    /// Очередь рассылки: значения уходят подписчикам в порядке `emit`, но не под `storage`. `yield` будит ждущего подписчика под
+    /// замком его задачи, а отмена подписчика под тем же замком зовёт `onTermination`, которому нужен `storage`: рассылка под
+    /// `storage` и отмена ждали бы друг друга вечно (поймано зависшим прогоном гейта 21.10.2026). Этот замок отмена не берёт.
+    private let delivery = Mutex(())
 
     public init(_ initial: Element) {
         storage = Mutex(Storage(current: initial))
@@ -19,9 +23,12 @@ public final class StateBroadcast<Element: Sendable>: Sendable {
     public var current: Element { storage.withLock { $0.current } }
 
     public func emit(_ value: Element) {
-        storage.withLock { storage in
-            storage.current = value
-            for continuation in storage.continuations.values { continuation.yield(value) }
+        delivery.withLock { _ in
+            let subscribers = storage.withLock { storage in
+                storage.current = value
+                return Array(storage.continuations.values)
+            }
+            for continuation in subscribers { continuation.yield(value) }
         }
     }
 
@@ -30,6 +37,7 @@ public final class StateBroadcast<Element: Sendable>: Sendable {
         let id = UUID()
         storage.withLock { storage in
             storage.continuations[id] = continuation
+            // Под замком можно: поток только что создан, его никто не ждёт, будить некого. Зато текущее не обгонит новое из `emit`.
             continuation.yield(storage.current)
         }
         continuation.onTermination = { [weak self] _ in

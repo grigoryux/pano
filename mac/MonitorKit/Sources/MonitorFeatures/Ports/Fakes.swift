@@ -337,7 +337,8 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         set { config.withLock { $0.arrangementResult = newValue } }
     }
 
-    /// Новая расстановка — у первого набора списка (у заготовок он текущий), выбранной становится она.
+    /// Новая расстановка — у первого набора списка (у заготовок он текущий), выбранной становится она. Пустое имя — «Расстановка N»
+    /// с первым свободным N (как у слоя окон).
     public func saveNewArrangement(named name: String) async -> ActionResult {
         record(.saveNewArrangement(name))
         let result = arrangementResult
@@ -346,16 +347,28 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
             guard !config.info.isEmpty else { return }
             let id = "new-\(config.nextArrangement)"
             config.nextArrangement += 1
+            var title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if title.isEmpty {
+                let taken = Set(config.info[0].arrangements.map(\.name))
+                var number = config.info[0].arrangements.count + 1
+                while taken.contains("Расстановка \(number)") { number += 1 }
+                title = "Расстановка \(number)"
+            }
             for index in config.info[0].arrangements.indices { config.info[0].arrangements[index].isActive = false }
-            config.info[0].arrangements.append(ArrangementInfo(id: id, name: name, windows: 9, desktops: 4, savedAt: nil, isActive: true))
+            config.info[0].arrangements.append(ArrangementInfo(id: id, name: title, windows: 9, desktops: 4, savedAt: nil, isActive: true))
         }
         return result
     }
 
+    /// Выбор: уже выбранная — «менять нечего» (как у слоя окон).
     public func selectArrangement(_ id: String) async -> ActionResult {
         record(.selectArrangement(id))
         let result = arrangementResult
         guard result.isSuccess else { return result }
+        let alreadyActive = config.withLock { config in
+            config.info.contains { $0.arrangements.contains { $0.id == id && $0.isActive } }
+        }
+        if alreadyActive { return .nothingToDo }
         config.withLock { config in
             for set in config.info.indices where config.info[set].arrangements.contains(where: { $0.id == id }) {
                 for index in config.info[set].arrangements.indices {
@@ -366,21 +379,29 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         return result
     }
 
+    /// Переименование, как у слоя окон: пробелы по краям обрезаются; пустое или длиннее 40 знаков — отказ; то же имя — «менять нечего».
     public func renameArrangement(_ id: String, to name: String) async -> ActionResult {
         record(.renameArrangement(id, name))
         let result = arrangementResult
         guard result.isSuccess else { return result }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return .refused("имя пустое") }
+        guard title.count <= 40 else { return .refused("имя длиннее 40 знаков") }
+        let same = config.withLock { config in
+            config.info.contains { $0.arrangements.contains { $0.id == id && $0.name == title } }
+        }
+        if same { return .nothingToDo }
         config.withLock { config in
             for set in config.info.indices {
                 for index in config.info[set].arrangements.indices where config.info[set].arrangements[index].id == id {
-                    config.info[set].arrangements[index].name = name
+                    config.info[set].arrangements[index].name = title
                 }
             }
         }
         return result
     }
 
-    /// Удаление: выбранной становится соседняя (первая оставшаяся), как обещает договор.
+    /// Удаление, как у слоя окон: удалили выбранную — выбранной становится предыдущая, у первой — следующая.
     public func deleteArrangement(_ id: String) async -> ActionResult {
         record(.deleteArrangement(id))
         let result = arrangementResult
@@ -390,7 +411,10 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
                 guard let index = config.info[set].arrangements.firstIndex(where: { $0.id == id }) else { continue }
                 let wasActive = config.info[set].arrangements[index].isActive
                 config.info[set].arrangements.remove(at: index)
-                if wasActive, !config.info[set].arrangements.isEmpty { config.info[set].arrangements[0].isActive = true }
+                let remaining = config.info[set].arrangements
+                if wasActive, !remaining.isEmpty {
+                    config.info[set].arrangements[max(index - 1, 0)].isActive = true
+                }
             }
         }
         return result

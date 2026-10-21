@@ -2,6 +2,7 @@ import AppKit
 import Darwin
 import Foundation
 import MonitorCore
+import Synchronization
 import Testing
 @testable import MonitorFeatures
 
@@ -365,3 +366,50 @@ struct FakesTests {
         await gate.wait()
     }
 }
+
+@Suite("Рассылка состояний", .timeLimit(.minutes(1)))
+struct StateBroadcastTests {
+    /// Подписчиков, которые ждут следующего значения, отменяют с одной нити, пока другая рассылает. Прежде рассылка будила их под
+    /// своим замком, а отмена (под замком задачи подписчика) ждала этот же замок в `onTermination`: обе нити вставали навсегда
+    /// (поймано зависшим прогоном гейта 21.10.2026). Гонка идёт на нитях вне пула задач: встанет — тест провалится по сроку, а не
+    /// повиснет под замком гейта.
+    @Test("Отмена подписки посреди рассылки ничего не вешает")
+    func cancelDuringEmit() async {
+        final class Flags: Sendable {
+            let received = Mutex(0)
+            let rounds = Mutex(0)
+        }
+        let flags = Flags()
+        let total = 200
+        Thread.detachNewThread {
+            for _ in 0..<total {
+                let broadcast = StateBroadcast(0)
+                let subscribers = 32
+                flags.received.withLock { $0 = 0 }
+                let tasks = (0..<subscribers).map { _ in
+                    Task.detached {
+                        for await _ in broadcast.stream() { flags.received.withLock { $0 += 1 } }
+                    }
+                }
+                // Каждый получил текущее значение и снова ждёт следующего.
+                while flags.received.withLock({ $0 }) < subscribers { usleep(50) }
+                usleep(200)
+                DispatchQueue.concurrentPerform(iterations: 2) { side in
+                    if side == 0 {
+                        for value in 1...40 { broadcast.emit(value) }
+                    } else {
+                        for task in tasks { task.cancel() }
+                    }
+                }
+                flags.rounds.withLock { $0 += 1 }
+            }
+        }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while flags.rounds.withLock({ $0 }) < total, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        let rounds = flags.rounds.withLock { $0 }
+        #expect(rounds == total, "рассылка и отмена подписки ждут друг друга: прошло \(rounds) кругов из \(total)")
+    }
+}
+
