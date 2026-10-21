@@ -881,10 +881,14 @@ public struct LoginItemState: Sendable, Equatable {
     public var enabled: Bool
     /// Почему не получилось — человеческим текстом.
     public var problem: String?
+    /// macOS ждёт, пока владелец разрешит запуск при входе в «Системных настройках → Основные → Объекты входа»: окно показывает
+    /// кнопку, которая открывает этот раздел.
+    public var needsApproval: Bool
 
-    public init(enabled: Bool, problem: String? = nil) {
+    public init(enabled: Bool, problem: String? = nil, needsApproval: Bool = false) {
         self.enabled = enabled
         self.problem = problem
+        self.needsApproval = needsApproval
     }
 }
 

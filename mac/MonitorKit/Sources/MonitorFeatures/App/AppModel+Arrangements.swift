@@ -197,24 +197,66 @@ extension AppModel {
 
     // MARK: Разрешение экрана
 
-    /// Менять разрешение можно на подтверждённом полном наборе, который стоит как запомнено: новая раскладка набора строится из
-    /// запомненной, и слой экранов иначе откажет. Иначе список погашен, а почему — в подсказке (`modeUnavailableReason`).
-    public var canSetMode: Bool { modeUnavailableReason == nil }
+    /// Менять разрешение можно на подтверждённом полном наборе, который стоит как запомнено: новое положение мониторов набора строится
+    /// из запомненного, и слой экранов иначе откажет. Иначе список погашен, а почему — подсказкой (`modeUnavailableReason`) и короткой
+    /// строкой под списком (`modeUnavailableShortReason`).
+    public var canSetMode: Bool { modeLock == nil }
 
     /// Почему список разрешений погашен; `nil` — можно выбирать.
     public var modeUnavailableReason: String? {
-        guard availability.saveLayout else { return layoutHint ?? "Экраны ещё меняются — подождите несколько секунд" }
-        guard displayState.hasProfile else { return "Сначала «Запомнить»: разрешение запоминается в раскладке этих мониторов" }
-        guard displayState.setIsComplete else { return "Подключены не все мониторы набора — подождите, пока подключатся все" }
+        guard let lock = modeLock else { return nil }
+        switch lock {
+        case .displaysBusy, .assembling, .layerDown: return layoutHint ?? "Мониторы ещё меняются — подождите несколько секунд"
+        case .waitingForMonitors: return "Подключены не все мониторы набора — подождите, пока подключатся все"
+        case .nothingSaved: return "Сначала «Запомнить»: разрешение запоминается вместе с положением этих мониторов"
+        case .differs: return "Мониторы стоят не так, как запомнено: сначала «Вернуть» (или «Запомнить», если так и надо)"
+        case .notConfirmed: return "Положение мониторов не удалось подтвердить: сначала «Вернуть»"
+        }
+    }
+
+    /// То же коротко — видимой строкой под погашенным списком: «Сначала «Запомнить»», «Ждём все мониторы».
+    public var modeUnavailableShortReason: String? {
+        guard let lock = modeLock else { return nil }
+        switch lock {
+        case .displaysBusy: return "Мониторы меняются…"
+        case .assembling, .waitingForMonitors: return "Ждём все мониторы"
+        case .layerDown: return "Сейчас недоступно"
+        case .nothingSaved: return "Сначала «Запомнить»"
+        case .differs, .notConfirmed: return "Сначала «Вернуть»"
+        }
+    }
+
+    /// Почему разрешение сейчас не поставить — одно решение для подсказки и для короткой строки.
+    enum ModeLock: Equatable {
+        /// Мониторы меняются или их положение пишется.
+        case displaysBusy
+        /// Набор собирается: ждём недостающий монитор.
+        case assembling
+        /// Часть программы, что следит за мониторами, не работает.
+        case layerDown
+        /// Подключены не все мониторы набора.
+        case waitingForMonitors
+        /// Для набора ничего не запомнено.
+        case nothingSaved
+        /// Мониторы стоят не так, как запомнено.
+        case differs
+        /// Положение мониторов не подтвердилось.
+        case notConfirmed
+    }
+
+    var modeLock: ModeLock? {
+        guard availability.saveLayout else {
+            guard displayState.status.isBusy else { return .layerDown }
+            if case .assembling = displayState.status { return .assembling }
+            return .displaysBusy
+        }
+        guard displayState.hasProfile else { return .nothingSaved }
+        guard displayState.setIsComplete else { return .waitingForMonitors }
         switch displayState.status {
-        case .idle, .applied:
-            return nil
-        case .differs:
-            return "Экраны стоят не так, как запомнено: сначала «Вернуть» (или «Запомнить», если так и надо)"
-        case .degraded:
-            return "Раскладку экранов не удалось подтвердить: сначала «Вернуть»"
-        default:
-            return "Экраны ещё меняются — подождите несколько секунд"
+        case .idle, .applied: return nil
+        case .differs: return .differs
+        case .degraded: return .notConfirmed
+        default: return .displaysBusy
         }
     }
 

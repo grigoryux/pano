@@ -134,6 +134,20 @@ public protocol LoginItemControlling: AnyObject {
     func set(_ on: Bool)
     /// Перечитать у системы: владелец мог переключить в Системных настройках.
     func refresh()
+    /// Открыть «Системные настройки → Основные → Объекты входа» (только по нажатию владельца): там разрешают запуск при входе.
+    func openSettings()
+}
+
+public extension LoginItemControlling {
+    func openSettings() {
+        NSWorkspace.shared.open(LoginItemLinks.settings)
+    }
+}
+
+/// Ссылки на системные настройки входа.
+public enum LoginItemLinks {
+    /// Системные настройки → Основные → Объекты входа.
+    public static let settings = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!
 }
 
 /// Где хранятся настройки окна (автовосстановление, паузы).

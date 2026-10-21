@@ -31,7 +31,7 @@ public struct MenuPopover: View {
             MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...112, padding: 3, compact: true)
             ArrangementChips(model: model, compact: true)
             VStack(spacing: 6) {
-                HeroButtons(model: model, expands: true, includesUndo: false)
+                HeroButtons(model: model, expands: true)
                 if let undo = spec.command(.undo) { quietRow(undo) }
             }
             hairline
@@ -98,7 +98,7 @@ public struct MenuPopover: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let action = callToAction {
-                    CallToActionLink(title: action.title, tone: status.tone.palette) { perform(action.command) }
+                    CallToActionLink(title: action.title) { perform(action.command) }
                 }
             }
         }
@@ -172,26 +172,44 @@ public struct MenuPopover: View {
         Rectangle().fill(Palette.hairline).frame(height: 1)
     }
 
-    /// Что программа сделала последним: значок по смыслу, текст до двух строк целиком (числа не отрываются от слов), время справа.
-    /// Без приставки «Последнее действие:» — это видно по месту и значку (приставка нужна строке системного меню).
+    /// Что программа сделала последним: значок по смыслу, текст до двух строк (числа не отрываются от слов), время справа. Влезает в
+    /// две строки — целиком; нет — обрезан по границе слова с «…» так, чтобы уместиться в две (раньше резался на 72 знаках, даже когда
+    /// вторая строка была почти пуста). Без приставки «Последнее действие:» — это видно по месту и значку (она нужна строке
+    /// системного меню).
     private func lastActionLine(_ last: (title: String, symbol: String, tone: StatusTone), action: LastAction) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: Self.lastActionSpacing) {
             Image(systemName: last.symbol)
                 .font(.system(size: 11))
                 .foregroundStyle(last.tone.palette)
-            Text(RussianText.keepingNumbersWithWords(action.clippedText))
+                .frame(width: Self.lastActionIconWidth)
+            Text(Self.lastActionText(action.text))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(RussianText.clock(action.at, timeZone: model.timeZone))
                 .font(Typo.number(11))
                 .foregroundStyle(.tertiary)
+                .lineLimit(1)
+                .frame(width: Self.lastActionTimeWidth, alignment: .trailing)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(last.title)
         .registerFrame("popover.lastAction")
+    }
+
+    static let lastActionSpacing: CGFloat = 6
+    static let lastActionIconWidth: CGFloat = 14
+    static let lastActionTimeWidth: CGFloat = 36
+    /// Ширина текста строки «Последнее действие»: панель без полей, значок, время и два промежутка.
+    static var lastActionTextWidth: CGFloat {
+        width - 32 - lastActionIconWidth - lastActionTimeWidth - lastActionSpacing * 2
+    }
+
+    /// Текст строки «Последнее действие» для двух строк панели.
+    static func lastActionText(_ text: String) -> String {
+        LastActionFit.text(RussianText.keepingNumbersWithWords(text), width: lastActionTextWidth, font: .systemFont(ofSize: 11))
     }
 
     private func relaunchRow(_ command: MenuCommand) -> some View {
@@ -258,5 +276,42 @@ public struct MenuBarLabel: View {
             .accessibilityLabel(presentation.help)
             .task { registerOpener() }
             .onAppear { registerOpener() }
+    }
+}
+
+/// Текст в заданное число строк заданной ширины: целиком, если влезает, иначе — самое длинное начало по границе слова с «…».
+/// Меряет тем же шрифтом системной вёрсткой текста; ширина берётся чуть меньше настоящей, чтобы строка в окне не разошлась с мерой.
+enum LastActionFit {
+    static func text(_ full: String, width: CGFloat, font: NSFont, lines: Int = 2) -> String {
+        let measured = max(1, width - 4)
+        guard lineCount(full, width: measured, font: font) > lines else { return full }
+        var words = full.components(separatedBy: " ")
+        let tail = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "—–-,;:·("))
+        while words.count > 1 {
+            words.removeLast()
+            let candidate = words.joined(separator: " ").trimmingCharacters(in: tail) + "…"
+            if lineCount(candidate, width: measured, font: font) <= lines { return candidate }
+        }
+        // Одно слово длиннее двух строк — режет сама строка (`lineLimit`).
+        return full
+    }
+
+    /// Сколько строк займёт текст при этой ширине.
+    static func lineCount(_ text: String, width: CGFloat, font: NSFont) -> Int {
+        let storage = NSTextStorage(string: text, attributes: [.font: font])
+        let layout = NSLayoutManager()
+        storage.addLayoutManager(layout)
+        let container = NSTextContainer(size: CGSize(width: width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.addTextContainer(container)
+        var count = 0
+        var index = 0
+        while index < layout.numberOfGlyphs {
+            var range = NSRange()
+            layout.lineFragmentRect(forGlyphAt: index, effectiveRange: &range)
+            count += 1
+            index = max(index + 1, NSMaxRange(range))
+        }
+        return max(count, 1)
     }
 }

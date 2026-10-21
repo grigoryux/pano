@@ -41,6 +41,23 @@ struct ArrangementsWindowTests {
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1, "нажатие на выбранную ничего не делает")
     }
 
+    @Test("В конце строки расстановок тихо сказано, сколько окон в выбранной; выбрали другую — подпись про неё")
+    func summaryOfActive() async throws {
+        let rig = ModelRig()
+        await rig.start()
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle(400)
+        let summary = try #require(await window.frame("arrangement.summary"), "подпись в строке расстановок")
+        let new = try #require(await window.frame("arrangement.new"))
+        #expect(summary.minX >= new.maxX, "подпись — в конце строки, после «Запомнить как новую»")
+        #expect(ArrangementChips.summary(try #require(rig.model.activeArrangement)) == "9 окон на 4 столах")
+        #expect(await window.click("arrangement.arr-edit"))
+        await rig.model.waitForActions()
+        #expect(ArrangementChips.summary(try #require(rig.model.activeArrangement)) == "6 окон на 2 столах", "подпись — о выбранной")
+        #expect(await window.frame("arrangement.summary") != nil)
+    }
+
     @Test("«Запомнить» при нескольких расстановках называет обновлённую по имени")
     func rememberNamesArrangement() async {
         let rig = ModelRig()
@@ -139,6 +156,7 @@ struct ArrangementsWindowTests {
         await window.settle(300)
         let popup = try #require(await window.nativeControl(NSPopUpButton.self, in: "resolution.левая"))
         #expect(window.isReachable(popup))
+        #expect(window.frames.frame("resolution.reason.левая") == nil, "список доступен — строки причины под ним нет")
         #expect(popup.itemTitles.contains("1280×800 · Retina · по умолчанию"), "\(popup.itemTitles)")
         let index = try #require(popup.itemTitles.firstIndex(of: "2560×1600"), "\(popup.itemTitles)")
         // Пункт системного списка — его собственным действием (как при выборе мышью; цикл слежения меню не запускается).

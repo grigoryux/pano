@@ -2,10 +2,10 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель «Настройки» — открывается справа (сцены `Settings` нет). Сверху два переключателя, которые нужны всем: запуск при входе и
-// «Возвращать само», затем «Стекло окна». Всё остальное (отдельные действия, проверка записи, паузы ожидания) спрятано под «Для тонкой
-// настройки»: открывать это нужно редко. Переключатель и ползунок — системные (`PanoSwitchStyle`, `PanoSlider`), кнопки — системные;
-// шаговик — свой (`ValueStepper`): системный стоит на AppKit и не рисуется на листе.
+// Панель «Настройки» — открывается справа (сцены `Settings` нет). Сверху два переключателя, которые нужны всем: «Возвращать само» и
+// запуск при входе (macOS ждёт разрешения — кнопка «Открыть «Объекты входа»»), затем «Стекло окна». Всё остальное (отдельные шаги,
+// проверка мониторов, паузы ожидания) спрятано под «Дополнительно»: открывать это нужно редко. Переключатель, ползунок и списки —
+// системные (`PanoSwitchStyle`, `PanoSlider`, `PanoPopUp`: на листе вместо них рисованные копии), кнопки — системные.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct SettingsPane: View {
@@ -33,7 +33,9 @@ struct SettingsPane: View {
             if !model.availability.autoRestore {
                 HintLine(text: ActionHints.autoRestoreUnavailable, symbol: "info.circle")
             }
-            if let problem = model.login.problem {
+            if model.login.needsApproval {
+                loginApproval
+            } else if let problem = model.login.problem {
                 HintLine(text: problem, symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
             }
 
@@ -43,8 +45,8 @@ struct SettingsPane: View {
 
             RowGroup {
                 FoldRow(
-                    title: "Для тонкой настройки",
-                    subtitle: "Отдельные действия, проверка записи, паузы ожидания",
+                    title: "Дополнительно",
+                    subtitle: "Отдельные шаги, проверка мониторов, паузы",
                     isOpen: Binding(get: { model.settingsAdvancedOpen }, set: { model.settingsAdvancedOpen = $0 })
                 )
                 .registerFrame("settings.advanced")
@@ -68,19 +70,31 @@ struct SettingsPane: View {
         }
     }
 
-    /// То, что нужно редко: раскрывается по «Для тонкой настройки».
+    /// macOS ждёт, пока владелец разрешит запуск при входе в «Системных настройках»: вместо пути словами — кнопка, которая открывает
+    /// нужный раздел (по нажатию; PANO фокус не берёт). Разрешили — строка уходит сама.
+    private var loginApproval: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HintLine(text: "Осталось разрешить: включите \(model.appName) в «Объектах входа».", symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
+            Button("Открыть «Объекты входа»") { model.openLoginItemsSettings() }
+                .buttonStyle(.bordered)
+                .help("Открыть «Системные настройки → Основные → Объекты входа»")
+                .registerFrame("settings.loginItems.open")
+        }
+    }
+
+    /// То, что нужно редко: раскрывается по «Дополнительно».
     @ViewBuilder
     private var advancedBlock: some View {
-        section("Отдельные действия") {
+        section("Отдельные шаги") {
             RowGroup {
-                ForEach(Array(Self.advanced.enumerated()), id: \.element.command) { index, item in
+                ForEach(Array(Self.steps.enumerated()), id: \.element.title) { index, step in
                     if index > 0 { GroupDivider(inset: 14) }
-                    advancedRow(item)
+                    stepRow(step)
                 }
             }
             HintLine(text: "«Запомнить» и «Вернуть» на главной странице делают оба шага сразу. Здесь — по одному, если нужно только одно.")
         }
-        section("Проверить, слушается ли macOS") {
+        section("Проверка мониторов") {
             RowGroup {
                 ForEach(Array(WriteCheck.allCases.enumerated()), id: \.element) { index, check in
                     if index > 0 { GroupDivider(inset: 14) }
@@ -88,7 +102,7 @@ struct SettingsPane: View {
                 }
             }
             if model.activity == .checkingWrite {
-                HintLine(text: "Идёт проверка: экраны сдвинулись и сами встанут на место, около 25 секунд. Ничего не нажимайте.", symbol: "hourglass", tone: Palette.blue)
+                HintLine(text: "Идёт проверка: мониторы сдвинулись и сами встанут на место, около 25 секунд. Ничего не нажимайте.", symbol: "hourglass", tone: Palette.blue)
             } else if let last = model.lastWriteCheck {
                 writeCheckResult(last)
             }
@@ -117,42 +131,52 @@ struct SettingsPane: View {
         }
     }
 
-    // MARK: Отдельные действия
+    // MARK: Отдельные шаги
 
-    private struct Advanced {
-        let command: AppCommand
+    /// Строка отдельного шага: что (мониторы или окна) и две кнопки — запомнить только это или вернуть только это.
+    private struct Step {
         let title: String
-        /// Значок — ЧТО (экраны или окна), глагол на кнопке — что сделать с ним.
+        /// Значок — ЧТО (мониторы или окна), глагол на кнопке — что сделать с ним.
         let symbol: String
-        let verb: String
-        let activity: Activity
+        let save: (command: AppCommand, activity: Activity)
+        let restore: (command: AppCommand, activity: Activity)
     }
 
-    private static let advanced: [Advanced] = [
-        Advanced(command: .saveLayout, title: SaveButtonTitles.layout, symbol: PanoIcon.externalDisplay, verb: "Запомнить", activity: .savingLayout),
-        Advanced(command: .saveWindows, title: SaveButtonTitles.windows, symbol: PanoIcon.window, verb: "Запомнить", activity: .savingWindows),
-        Advanced(command: .applyLayout, title: "Вернуть только экраны", symbol: PanoIcon.externalDisplay, verb: "Вернуть", activity: .applyingLayout),
-        Advanced(command: .applyWindows, title: "Вернуть только окна", symbol: PanoIcon.window, verb: "Вернуть", activity: .applyingWindows),
+    private static let steps: [Step] = [
+        Step(title: "Только мониторы", symbol: PanoIcon.externalDisplay,
+             save: (.saveLayout, .savingLayout), restore: (.applyLayout, .applyingLayout)),
+        Step(title: "Только окна", symbol: PanoIcon.window,
+             save: (.saveWindows, .savingWindows), restore: (.applyWindows, .applyingWindows)),
     ]
 
-    private func advancedRow(_ item: Advanced) -> some View {
-        let busy = model.activity == item.activity
-        let enabled = model.availability.isEnabled(item.command) && (model.activity == nil || busy)
-        return HStack(spacing: 12) {
-            Image(systemName: busy ? "ellipsis" : item.symbol)
+    private func stepRow(_ step: Step) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: step.symbol)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(.secondary)
                 .frame(width: 20)
-            Text(busy ? item.activity.title : item.title)
+                .accessibilityHidden(true)
+            Text(step.title)
                 .font(Typo.row)
+                .lineLimit(1)
             Spacer(minLength: 8)
-            Button(item.verb) { model.perform(item.command) }
-                .buttonStyle(.bordered)
-                .disabled(!enabled)
-                .registerFrame("settings.advanced.\(item.command.testName)")
+            stepButton("Запомнить", step.save, help: "\(step.title): запомнить, как стоят сейчас")
+            stepButton("Вернуть", step.restore, help: "\(step.title): вернуть, как запомнено")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func stepButton(_ verb: String, _ step: (command: AppCommand, activity: Activity), help: String) -> some View {
+        let busy = model.activity == step.activity
+        let enabled = model.availability.isEnabled(step.command) && (model.activity == nil || busy)
+        return Button(busy ? step.activity.title : verb) { model.perform(step.command) }
+            .buttonStyle(.bordered)
+            .fixedSize()
+            .disabled(!enabled)
+            .help(help)
+            .registerFrame("settings.advanced.\(step.command.testName)")
     }
 
     // MARK: Части
@@ -172,7 +196,8 @@ struct SettingsPane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Стекло окна")
                     .font(Typo.row)
-                Text("Сквозь окно виден рабочий стол. Левее — плотнее и читаемее, правее — прозрачнее.")
+                // Что левее и что правее — сказано подписями у самого ползунка.
+                Text("Сквозь окно виден рабочий стол.")
                     .font(Typo.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -239,7 +264,7 @@ struct SettingsPane: View {
                     // «Отмена» стоит на правом краю — ровно там, где была «Проверить…» (и не уже её): быстрый двойной щелчок по прежней
                     // кнопке попадает в безопасную, а «Начать» левее. К тому же модель молча игнорирует «Начать» первые 0,7 с после вопроса.
                     // Кнопки не сжимаются (иначе «Отмена» стала бы уже «Проверить…»): тесниться — тексту вопроса.
-                    Text("Экраны сдвинутся. Начать?")
+                    Text("Мониторы сдвинутся. Начать?")
                         .font(Typo.caption.weight(.semibold))
                         .foregroundStyle(Palette.orangeText)
                         .lineLimit(1)
@@ -284,6 +309,9 @@ struct SettingsPane: View {
             tone: ok ? Palette.green : Palette.red)
     }
 
+    // MARK: Паузы ожидания
+
+    /// Пауза — системным списком готовых значений (как в «Системных настройках»), а не самодельным «− 3 с +».
     private func tuningRow(_ field: RestoreTuning.Field) -> some View {
         let value = model.settings.tuning.value(field)
         return HStack(alignment: .center, spacing: 12) {
@@ -296,17 +324,28 @@ struct SettingsPane: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            ValueStepper(
-                RussianText.elapsed(value),
-                canDecrease: value > field.range.lowerBound,
-                canIncrease: value < field.range.upperBound,
-                decrease: { model.adjustTuning(field, by: -1) },
-                increase: { model.adjustTuning(field, by: 1) }
+            PanoPopUp(
+                items: Self.tuningChoices(field, current: value).map { .init(id: $0, title: RussianText.elapsed($0)) },
+                selection: value,
+                accessibilityLabel: field.title,
+                onSelect: { seconds in model.setTuning(field, to: seconds) }
             )
             .registerFrame("settings.tuning.\(field)")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .accessibilityElement(children: .contain)
+    }
+
+    /// Готовые значения пауз, секунды.
+    static let tuningPresets = [1, 2, 3, 5, 6, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300]
+
+    /// Что предложить в списке паузы: готовые значения в пределах поля (и кратные его шагу), значение по умолчанию и нынешнее —
+    /// даже если его нет среди готовых (его могли поставить раньше или вписать в файл настроек).
+    static func tuningChoices(_ field: RestoreTuning.Field, current: Int) -> [Int] {
+        var values = Set(tuningPresets.filter { field.range.contains($0) && $0 % field.step == 0 })
+        values.insert(RestoreTuning.standard.value(field))
+        values.insert(current)
+        return values.sorted()
     }
 }

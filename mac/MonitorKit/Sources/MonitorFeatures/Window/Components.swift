@@ -128,18 +128,17 @@ struct HintLine: View {
     }
 }
 
-/// Призыв под состоянием — небольшая системная кнопка («Открыть «Права»», «Перезапустить PANO»), как в macOS, а не ссылка со
-/// стрелкой. Для того, что не решается кнопками «Запомнить» и «Вернуть».
+/// Призыв под состоянием — синяя системная кнопка обычного размера («Открыть «Права»», «Перезапустить PANO»): в сбое это главное
+/// действие, и маленькая серая кнопка его прятала (проверка дизайна 21.10.2026). Для того, что не решается кнопками «Запомнить» и
+/// «Вернуть»; тогда они не заметные, и синий на странице один.
 struct CallToActionLink: View {
     let title: String
-    let tone: Tone
     let action: () -> Void
 
     var body: some View {
         Button(title, action: action)
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .padding(.top, 4)
+            .buttonStyle(.borderedProminent)
+            .padding(.top, 6)
             .registerFrame("status.callToAction")
     }
 }
@@ -183,9 +182,11 @@ struct FoldRow: View {
 
 /// Сообщение об итоге действия: плывёт снизу окна и исчезает само. Итог, который нужно дочитать (`sticky`, провал проверки записи),
 /// не исчезает, пока владелец не закроет его крестиком. Текст не обрезается: до 6 строк (в провале ~200 знаков с советом).
+/// `placeholder` — невидимая копия того же размера внизу страницы (место под сообщение): без кнопки и без рамки для тестов.
 struct BannerToast: View {
     let banner: Banner
     var onDismiss: (() -> Void)?
+    var placeholder = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -196,7 +197,9 @@ struct BannerToast: View {
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(6)
                 .fixedSize(horizontal: false, vertical: true)
-            if banner.sticky, let onDismiss {
+            if banner.sticky, placeholder {
+                Color.clear.frame(width: 22, height: 22)
+            } else if banner.sticky, let onDismiss {
                 Button(action: onDismiss) {
                     Image(systemName: PanoIcon.close)
                         .font(.system(size: 14))

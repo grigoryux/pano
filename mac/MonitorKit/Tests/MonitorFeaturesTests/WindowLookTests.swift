@@ -119,6 +119,7 @@ struct BrandAndIconsTests {
         #expect(Set(meaningful).count == meaningful.count, "повторы: \(meaningful)")
         #expect(PanoIcon.restore != PanoIcon.undo, "«Вернуть» и «Отменить» — разные стрелки")
         #expect(Pane.profiles.symbol != "display.2", "«Профили» не путаются со значком строки меню")
+        #expect(PanoIcon.monitorSet != PanoIcon.profiles, "у наборов мониторов свой знак, не как у расстановок окон")
         for symbol in PanoIcon.all {
             #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "нет в SF Symbols: \(symbol)")
         }

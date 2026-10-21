@@ -73,6 +73,9 @@ public struct MainWindow: View {
             }
         }
         .background(StaticWindowGlass(amount: model.settings.windowGlass))
+        // Рисованное окно — один слой: тень, которую макет листа кладёт на окно, падает от окна целиком, а не от каждой плитки, окна
+        // на плитке и карточки (без этого `.shadow` снаружи давал каждому из них широкую мягкую тень — «градиентные полосы» на листах).
+        .compositingGroup()
     }
 
     private var inspectorShown: Binding<Bool> {

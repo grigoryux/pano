@@ -23,6 +23,8 @@ public struct PopoverMock<Content: View>: View {
         content
             .background(shape.fill(scheme == .dark ? Color(hex: 0x26282D).opacity(0.92) : Color(hex: 0xF4F5F7).opacity(0.90)))
             .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 1))
+            // Один слой: тень — от панели целиком, а не от каждой плитки и кнопки внутри неё.
+            .compositingGroup()
             .shadow(color: .black.opacity(scheme == .dark ? 0.45 : 0.20), radius: 18, y: 8)
     }
 }

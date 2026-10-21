@@ -62,7 +62,9 @@ enum ToolbarChrome {
 
 // MARK: - Кнопки шапки
 
-/// «Права»: знак Универсального доступа. Нужен доступ — оранжевая кнопка с подписью «Нужен доступ».
+/// «Права»: знак Универсального доступа. Нужен доступ — обычная кнопка шапки с подписью «Нужен доступ», значок и текст оранжевые
+/// (тёмный оранжевый в светлой теме, светлый — в тёмной: контраст с подложкой ≥ 4,5:1). Белое на оранжевом (`.borderedProminent`
+/// с оранжевым оттенком) читалось плохо: 2,0:1 в тёмной теме и 2,8:1 в светлой (проверка дизайна 21.10.2026).
 struct ToolbarAccessButton: View {
     let model: AppModel
     let chrome: ToolbarChrome
@@ -76,11 +78,8 @@ struct ToolbarAccessButton: View {
         case .system:
             if attention {
                 Button { model.togglePane(.permissions) } label: {
-                    Label("Нужен доступ", systemImage: PanoIcon.access)
-                        .labelStyle(.titleAndIcon)
+                    AccessAttentionLabel()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.orange)
                 .help(help)
             } else {
                 Toggle(isOn: Binding(get: { selected }, set: { _ in model.togglePane(.permissions) })) {
@@ -92,13 +91,11 @@ struct ToolbarAccessButton: View {
         case .drawn:
             Button { model.togglePane(.permissions) } label: {
                 if attention {
-                    Label("Нужен доступ", systemImage: PanoIcon.access)
-                        .labelStyle(.titleAndIcon)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                    AccessAttentionLabel()
                         .padding(.horizontal, 14)
                         .frame(height: 34)
-                        .background(Capsule().fill(Palette.orange))
+                        .drawnToolbarGlass(selected: selected)
+                        .contentShape(Capsule())
                 } else {
                     Image(systemName: PanoIcon.access)
                         .font(.system(size: 15, weight: .regular))
@@ -112,6 +109,22 @@ struct ToolbarAccessButton: View {
             .accessibilityLabel(help)
             .registerFrame("toolbar.access")
         }
+    }
+}
+
+/// «Нужен доступ»: значок и текст оранжевым для текста (`Palette.orangeText`) — цвет стоит у самих значка и текста, поэтому стиль
+/// кнопки шапки его не перекрашивает.
+struct AccessAttentionLabel: View {
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: PanoIcon.access)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.orangeText)
+            Text("Нужен доступ")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Palette.orangeText)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

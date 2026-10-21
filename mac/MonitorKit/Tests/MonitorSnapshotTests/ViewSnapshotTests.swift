@@ -213,6 +213,48 @@ struct ViewSnapshotTests {
         }
     }
 
+    // MARK: Шапка
+
+    @Test("«Нужен доступ» в шапке: оранжевые значок и текст на подложке кнопки (а не белое на оранжевом) — контраст не ниже 4,5:1 в обеих темах")
+    func accessButtonContrast() throws {
+        func luminance(_ color: (r: Int, g: Int, b: Int)) -> Double {
+            func channel(_ value: Int) -> Double {
+                let x = Double(value) / 255
+                return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
+        }
+        for scheme in [ColorScheme.light, .dark] {
+            let model = AppModel.showcase { $0.permission = .notGranted }
+            let view = ZStack(alignment: .leading) {
+                StaticWindowGlass(amount: WindowGlassRule.standard)
+                ToolbarAccessButton(model: model, chrome: .drawn)
+                    .fixedSize()
+                    .padding(.leading, 20)
+            }
+            let output = try #require(SnapshotRenderer.render(view, width: 240, height: 60, scale: 2, colorScheme: scheme))
+            let pixels = try #require(Pixels(output.image))
+            // Подложка кнопки — в её левом поле до значка, посередине по высоте.
+            let background = pixels.rgb(2 * 26, 2 * 30)
+            // Цвет надписи — самый «оранжевый» пиксель (края букв смешаны с подложкой и бледнее).
+            var text = background
+            var best = Int.min
+            for y in 0..<pixels.height {
+                for x in 0..<pixels.width {
+                    let color = pixels.rgb(x, y)
+                    if color.r - color.b > best {
+                        best = color.r - color.b
+                        text = color
+                    }
+                }
+            }
+            #expect(best > 120, "\(scheme): надпись оранжевая: \(text)")
+            let (first, second) = (luminance(text), luminance(background))
+            let ratio = (max(first, second) + 0.05) / (min(first, second) + 0.05)
+            #expect(ratio >= 4.5, "\(scheme): контраст \(ratio) — текст \(text), подложка \(background)")
+        }
+    }
+
     // MARK: Сообщение об итоге
 
     @Test("Итог провала не обрезается двумя строками: тост с длинным текстом выше тоста в две строки; у залипшего есть крестик")

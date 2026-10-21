@@ -3,10 +3,11 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель «Расстановки»: сверху — расстановки окон подключённого набора мониторов (выбранная отмечена; «Включить», «Переименовать»,
-// «Удалить», «Запомнить как новую»), ниже — наборы мониторов (раскладка экранов и окна каждого набора, удаление набора). Удаление
-// просит подтверждения прямо в строке («Удалить? Удалить · Отмена»): системный лист к окну, стоящему за экраном, прикрепляться
-// не должен. «Отмена» встаёт на место кнопки, вызвавшей вопрос: двойной щелчок не удаляет.
+// Панель «Расстановки»: сверху — расстановки окон подключённого набора мониторов (выбранная — «Выбрана»; «Включить», «Переименовать»,
+// «Удалить», «Запомнить как новую»), ниже — наборы мониторов (положение мониторов и окна каждого набора, удаление набора). Удаление
+// просит подтверждения прямо в строке: вопрос обычного размера встаёт вместо строки подробностей, а под ним «Удалить · Отмена».
+// Системный лист к окну, стоящему за экраном, прикрепляться не должен. «Отмена» встаёт на место кнопки, вызвавшей вопрос, и строка
+// при этом не меняет высоту: двойной щелчок не удаляет.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ProfilesPane: View {
@@ -24,7 +25,7 @@ struct ProfilesPane: View {
                 } else {
                     RowGroup {
                         ForEach(Array(model.arrangements.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { GroupDivider(inset: 44) }
+                            if index > 0 { GroupDivider(inset: 14) }
                             ArrangementRowView(item: item, model: model)
                         }
                     }
@@ -38,7 +39,7 @@ struct ProfilesPane: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(model.activity != nil || !model.canSaveNewArrangement)
-                .help("Запомнить, как стоят экраны и окна сейчас, отдельной расстановкой — она станет выбранной")
+                .help("Запомнить, как стоят мониторы и окна сейчас, отдельной расстановкой — она станет выбранной")
                 .registerFrame("arrangements.new")
             }
             if model.profiles.isEmpty {
@@ -85,10 +86,74 @@ struct ProfilesPane: View {
             .padding(.vertical, 10)
         }
     }
+
+    /// Мониторы набора слева направо, ноутбук последним — как карточки экранов на странице. Где стоит каждый, видно по холсту, если
+    /// все мониторы набора на нём есть (подключены или ждут пунктиром); иначе — по месту из имени: левая, средняя, правая, …, ноутбук.
+    static func ordered(_ screens: [DisplayProfileSummary.Screen], on canvas: [CanvasMonitor]) -> [DisplayProfileSummary.Screen] {
+        let bySlot = Dictionary(canvas.map { ($0.slot, $0) }, uniquingKeysWith: { first, _ in first })
+        if !screens.isEmpty, screens.allSatisfy({ bySlot[$0.slot] != nil }) {
+            return ScreenCards.ordered(screens.compactMap { bySlot[$0.slot] }).compactMap { monitor in
+                screens.first { $0.slot == monitor.slot }
+            }
+        }
+        func rank(_ slot: SlotID) -> Int {
+            let base = slot.rawValue.split(separator: " ").first.map(String.init) ?? slot.rawValue
+            return switch base {
+            case "левая": 0
+            case "средняя": 1
+            case "правая": 2
+            case "ноутбук": 4
+            default: 3
+            }
+        }
+        return screens.enumerated()
+            .sorted { (rank($0.element.slot), $0.offset) < (rank($1.element.slot), $1.offset) }
+            .map(\.element)
+    }
 }
 
-/// Строка расстановки: отметка выбранной, имя (или поле имени), сколько окон на скольких столах и когда запомнена; справа —
-/// «Выбрана» или «Включить»; ниже — «Переименовать» и «Удалить» (или вопрос удаления / кнопки имени).
+/// Подробности строки и вопрос удаления — на одном месте: вопрос встаёт вместо подробностей, а высота места заранее взята по большему
+/// из двух. Поэтому кнопки под ним (и «Отмена» на месте корзины) с появлением вопроса не сдвигаются ни на точку, и шрифт вопроса не
+/// приходится сжимать, как когда он теснился в строке кнопок.
+private struct DetailsOrQuestion<Details: View>: View {
+    let asking: Bool
+    let question: Text
+    let frameID: String
+    @ViewBuilder let details: Details
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            details
+                .opacity(asking ? 0 : 1)
+                .accessibilityHidden(asking)
+            question
+                .font(Typo.row)
+                .foregroundStyle(Palette.redText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(asking ? 1 : 0)
+                .accessibilityHidden(!asking)
+                .modifier(RegisterWhen(active: asking, id: frameID))
+        }
+    }
+}
+
+/// Рамка для тестов — только пока вид на самом деле показан.
+private struct RegisterWhen: ViewModifier {
+    let active: Bool
+    let id: String
+
+    func body(content: Content) -> some View {
+        if active {
+            content.registerFrame(id)
+        } else {
+            content
+        }
+    }
+}
+
+/// Строка расстановки: имя (или поле имени), сколько окон на скольких столах и когда запомнена (или вопрос удаления); справа —
+/// «Выбрана» или «Включить»; ниже — «Переименовать» и «Удалить» (или «Удалить · Отмена» вопроса / кнопки имени).
 private struct ArrangementRowView: View {
     let item: ArrangementInfo
     let model: AppModel
@@ -100,7 +165,6 @@ private struct ArrangementRowView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
-                marker
                 if renaming {
                     PanoTextField(
                         text: Binding(get: { model.arrangementDraft }, set: { model.arrangementDraft = $0 }),
@@ -110,10 +174,14 @@ private struct ArrangementRowView: View {
                         Text(item.name)
                             .font(Typo.row)
                             .lineLimit(1)
-                        Text(details)
-                            .font(Typo.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        DetailsOrQuestion(
+                            asking: asking, question: Text("Удалить расстановку «\(item.name)»?"), frameID: "arrangement.question"
+                        ) {
+                            Text(details)
+                                .font(Typo.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 8)
                     if item.isActive {
@@ -137,20 +205,6 @@ private struct ArrangementRowView: View {
         .registerFrame("arrangement.row.\(item.id)")
     }
 
-    private var marker: some View {
-        ZStack {
-            Circle().fill(item.isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.clear))
-            Circle().strokeBorder(item.isActive ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.25)), lineWidth: 1.5)
-            if item.isActive {
-                Image(systemName: "checkmark")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(Color.white)
-            }
-        }
-        .frame(width: 20, height: 20)
-        .accessibilityHidden(true)
-    }
-
     /// «9 окон на 4 столах · сегодня в 15:30».
     private var details: String {
         var text = ArrangementChips.summary(item)
@@ -161,14 +215,9 @@ private struct ArrangementRowView: View {
     @ViewBuilder
     private var controls: some View {
         HStack(spacing: 8) {
+            Spacer(minLength: 0)
             if asking {
-                // Вопрос слева, кнопки справа; «Отмена» — на правом краю, где была корзина (двойной щелчок по корзине не удалит).
-                Text("Удалить расстановку «\(item.name)»?")
-                    .font(Typo.caption.weight(.semibold))
-                    .foregroundStyle(Palette.redText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer(minLength: 8)
+                // Вопрос — выше, на месте подробностей. «Отмена» — на правом краю, где была корзина (двойной щелчок по корзине не удалит).
                 Button("Удалить", role: .destructive) { model.confirmArrangementDeletionTapped() }
                     .buttonStyle(.borderedProminent)
                     .tint(Color.red)
@@ -183,7 +232,6 @@ private struct ArrangementRowView: View {
                 .keyboardShortcut(.cancelAction)  // Esc снимает вопрос, а не закрывает панель
                 .registerFrame("arrangement.cancelDelete")
             } else if renaming {
-                Spacer(minLength: 0)
                 Button("Сохранить") { model.commitRenameTapped() }
                     .buttonStyle(.borderedProminent)
                     .fixedSize()
@@ -196,7 +244,6 @@ private struct ArrangementRowView: View {
                 .keyboardShortcut(.cancelAction)  // Esc в поле отменяет имя, а не закрывает панель
                 .registerFrame("arrangement.cancelName")
             } else {
-                Spacer(minLength: 0)
                 Button("Переименовать") { model.beginRename(item.id) }
                     .buttonStyle(.bordered)
                     .fixedSize()
@@ -223,12 +270,15 @@ private struct ProfileRowView: View {
     let model: AppModel
     @Environment(\.timeZone) private var timeZone
 
+    private var asking: Bool { model.pendingDeletion == row.id }
+
     var body: some View {
         // Боковая панель узкая (430 pt): сведения о наборе — сверху на всю ширину, кнопки удаления — отдельной строкой снизу у правого края. Рядом они
         // сжимали бы друг друга: «Удалить» превращалась в столбик букв, а «Отмена» уезжала с места корзины.
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: PanoIcon.profiles)
+                // Два монитора: набор мониторов (знак расстановок окон — у самих расстановок).
+                Image(systemName: PanoIcon.monitorSet)
                     .font(.system(size: 18, weight: .regular))
                     .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(row.isCurrent ? AnyShapeStyle(Palette.green) : AnyShapeStyle(.secondary))
@@ -243,20 +293,29 @@ private struct ProfileRowView: View {
                         }
                     }
                     FlowLayout(spacing: 6, lineSpacing: 4) {
-                        ForEach(row.screens, id: \.slot) { screen in
+                        ForEach(ProfilesPane.ordered(row.screens, on: model.canvas.monitors), id: \.slot) { screen in
+                            // Имя не переносится внутри капсулы: целиком уходит на следующую строку.
                             Text(screen.name)
                                 .font(Typo.caption.weight(.medium))
+                                .lineLimit(1)
+                                .fixedSize()
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
                                 .background(Capsule().fill(Palette.chip))
                         }
                     }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(row.layoutLine(now: model.now, timeZone: timeZone))
-                        Text(row.windowsLine(now: model.now, timeZone: timeZone))
+                    DetailsOrQuestion(
+                        asking: asking,
+                        question: Text("\(Text("Удалить набор?").fontWeight(.semibold)) Сотрутся положение мониторов и все расстановки окон этого набора"),
+                        frameID: "profile.question"
+                    ) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(row.layoutLine(now: model.now, timeZone: timeZone))
+                            Text(row.windowsLine(now: model.now, timeZone: timeZone))
+                        }
+                        .font(Typo.caption)
+                        .foregroundStyle(.secondary)
                     }
-                    .font(Typo.caption)
-                    .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -270,15 +329,10 @@ private struct ProfileRowView: View {
     @ViewBuilder
     private var deleteControls: some View {
         HStack(spacing: 8) {
-            if model.pendingDeletion == row.id {
-                // Вопрос слева, кнопки справа. «Отмена» — на правом краю, ровно где была корзина (и не уже её): двойной щелчок по корзине
-                // не удалит профиль, а «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса).
-                Text(row.windows.map { $0.arrangements.count > 1 } == true ? "Удалить набор и его расстановки?" : "Удалить набор мониторов?")
-                    .font(Typo.caption.weight(.semibold))
-                    .foregroundStyle(Palette.redText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                Spacer(minLength: 8)
+            Spacer(minLength: 0)
+            if asking {
+                // Вопрос — выше, на месте подробностей. «Отмена» — на правом краю, ровно где была корзина (и не уже её): двойной щелчок
+                // по корзине не удалит набор, а «Удалить» левее (модель ещё и молча игнорирует его первые 0,7 с после вопроса).
                 Button("Удалить", role: .destructive) { model.confirmDeletionTapped() }
                     .buttonStyle(.borderedProminent)
                     .tint(Color.red)
@@ -293,7 +347,6 @@ private struct ProfileRowView: View {
                 .keyboardShortcut(.cancelAction)  // Esc снимает вопрос, а не закрывает панель
                 .registerFrame("profile.cancel")
             } else {
-                Spacer(minLength: 0)
                 Button {
                     model.requestDeletion(of: row.id)
                 } label: {
@@ -304,7 +357,7 @@ private struct ProfileRowView: View {
                 .buttonStyle(.bordered)
                 .fixedSize()
                 .disabled(model.activity != nil || !model.availability.deleteProfile)
-                .help("Удалить набор: сотрутся раскладка экранов и все расстановки окон этого набора")
+                .help("Удалить набор: сотрутся положение мониторов и все расстановки окон этого набора")
                 .registerFrame("profile.delete.\(row.id)")
             }
         }

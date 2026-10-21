@@ -20,6 +20,8 @@ public struct FloatingGlass: ViewModifier {
             content
                 .background(shape.fill(scheme == .dark ? Color(hex: 0x2C2D31).opacity(0.96) : Color.white.opacity(0.94)))
                 .overlay(shape.strokeBorder(scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 1))
+                // Один слой: тень — от плашки целиком, а не от значка и каждой строки текста.
+                .compositingGroup()
                 .shadow(color: .black.opacity(scheme == .dark ? 0.40 : 0.14), radius: 14, y: 5)
         } else {
             content.glassEffect(.regular, in: shape)

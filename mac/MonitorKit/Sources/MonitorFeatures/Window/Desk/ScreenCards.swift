@@ -3,12 +3,13 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Карточки экранов: имя, место и размер; яркость (системный ползунок с солнцами, как в «Системных настройках → Дисплеи»); рабочие
+// Карточки экранов: имя, место и как монитор подключён («левая · напрямую», «правая · через DisplayLink»); яркость (системный
+// ползунок с солнцами, серый — это уровень, а не выбор); разрешение (системный список; погашен — короткая причина под ним); рабочие
 // столы ЭТОГО экрана по порядку Mission Control — у каждого экрана macOS свои столы — со значками приложений из системы.
 // Открытый стол отмечен, строка стола показывает его окна на плитке экрана (повторное нажатие — вернуться к открытому).
 // Яркость — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может (они не отвечают на
-// команды, правая идёт через DisplayLink). Монитор, который работает через DisplayLink, помечен у имени: наведите — пояснение,
-// что это значит (после сна приходит позже, разрешения — от драйвера); пропал, а драйвер выключен — карточка так и говорит.
+// команды, правая идёт через DisplayLink). У монитора через DisplayLink видно, что это значит для человека: после сна он приходит
+// позже (полное пояснение — при наведении); пропал, а DisplayLink Manager выключен — карточка так и говорит.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ScreenCards: View {
@@ -111,6 +112,9 @@ public struct ScreenCard: View {
                         resolution
                     }
                     DesktopList(model: model, slot: monitor.slot, desktops: desktops)
+                    if monitor.link == .displayLink {
+                        displayLinkLine
+                    }
                 } else {
                     remembered
                 }
@@ -126,21 +130,35 @@ public struct ScreenCard: View {
                 .foregroundStyle(monitor.isGhost ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
                 .frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(monitor.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    if monitor.link == .displayLink {
-                        DisplayLinkBadge(slot: monitor.slot)
-                    }
-                }
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                Text(monitor.name)
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                caption
             }
             Spacer(minLength: 0)
+        }
+    }
+
+    /// Что «через DisplayLink» значит для человека — словами, а не меткой у имени; подробно — при наведении. Внизу карточки, чтобы
+    /// ползунки и списки соседних карточек ряда стояли на одной высоте.
+    private var displayLinkLine: some View {
+        HintLine(text: "После сна появляется на несколько секунд позже — PANO его дожидается", symbol: "info.circle")
+            .help(Self.displayLinkNote)
+            .registerFrame("monitor.displayLinkNote.\(monitor.slot.rawValue)")
+    }
+
+    /// Подпись под именем: место и как подключён. Рамка для тестов — только у подписи, где сказано, как подключён.
+    @ViewBuilder
+    private var caption: some View {
+        let text = Text(Self.caption(for: monitor, showsSize: (model.modeOptions[monitor.slot] ?? []).isEmpty))
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        if Self.linkWords(for: monitor) != nil {
+            text.registerFrame("monitor.link.\(monitor.slot.rawValue)")
+        } else {
+            text
         }
     }
 
@@ -171,39 +189,50 @@ public struct ScreenCard: View {
         }
     }
 
-    /// Разрешение: системный список (на листе — рисованная копия). Выбор ставит разрешение и сразу запоминает его в раскладке
-    /// набора — иначе «Возвращать само» вернуло бы прежнее.
+    /// Разрешение: системный список (на листе — рисованная копия). Выбор ставит разрешение и сразу запоминает его вместе с положением
+    /// мониторов набора — иначе «Возвращать само» вернуло бы прежнее. Погашен — под ним коротко почему (полностью — при наведении).
     @ViewBuilder
     private var resolution: some View {
         let options = model.modeOptions[monitor.slot] ?? []
         if !options.isEmpty {
-            // Значок и список под ползунком яркости, по тому же левому краю (подпись «Разрешение» в узкой карточке сжималась бы в
-            // столбик букв; что это за список, говорят значок, подсказка и озвучка).
-            HStack(spacing: 8) {
-                Image(systemName: PanoIcon.resolution)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 14)
-                    .accessibilityHidden(true)
-                PanoPopUp(
-                    items: options.map { .init(id: $0.id, title: Self.modeTitle($0)) },
-                    selection: options.first(where: \.isCurrent)?.id,
-                    accessibilityLabel: "Разрешение экрана \(monitor.name)",
-                    onSelect: { id in model.perform(.setMode(monitor.slot, id)) }
-                )
-                .disabled(model.activity != nil || !model.canSetMode)
-                // Погашен — подсказка говорит почему (слой экранов всё равно отказал бы, а список отскакивал бы назад).
-                .help(model.modeUnavailableReason ?? (monitor.link == .displayLink
-                    ? "Разрешения этого монитора даёт драйвер DisplayLink — список у него свой. Выбранное сразу запомнится для этих мониторов"
-                    : "Разрешение экрана: выбранное сразу запомнится для этих мониторов"))
-                .registerFrame("resolution.\(monitor.slot.rawValue)")
-                if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
-                    Text(Activity.settingMode.title)
+            VStack(alignment: .leading, spacing: 3) {
+                // Значок и список под ползунком яркости, по тому же левому краю (подпись «Разрешение» в узкой карточке сжималась бы в
+                // столбик букв; что это за список, говорят значок, подсказка и озвучка).
+                HStack(spacing: 8) {
+                    Image(systemName: PanoIcon.resolution)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 14)
+                        .accessibilityHidden(true)
+                    PanoPopUp(
+                        items: options.map { .init(id: $0.id, title: Self.modeTitle($0)) },
+                        selection: options.first(where: \.isCurrent)?.id,
+                        accessibilityLabel: "Разрешение экрана \(monitor.name)",
+                        onSelect: { id in model.perform(.setMode(monitor.slot, id)) }
+                    )
+                    .disabled(model.activity != nil || !model.canSetMode)
+                    // Погашен — подсказка говорит почему (слой экранов всё равно отказал бы, а список отскакивал бы назад).
+                    .help(model.modeUnavailableReason ?? (monitor.link == .displayLink
+                        ? "Разрешения этого монитора даёт DisplayLink Manager — список у него свой. Выбранное сразу запомнится для этих мониторов"
+                        : "Разрешение экрана: выбранное сразу запомнится для этих мониторов"))
+                    .registerFrame("resolution.\(monitor.slot.rawValue)")
+                    if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
+                        Text(Activity.settingMode.title)
+                            .font(Typo.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                if let reason = model.modeUnavailableShortReason {
+                    Text(reason)
                         .font(Typo.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 22)
+                        .help(model.modeUnavailableReason ?? reason)
+                        .registerFrame("resolution.reason.\(monitor.slot.rawValue)")
                 }
-                Spacer(minLength: 0)
             }
         }
     }
@@ -216,20 +245,38 @@ public struct ScreenCard: View {
         return title
     }
 
-    /// «левая · 2048 × 1280», «правая · ждём».
-    private var subtitle: String {
-        let state: String = switch monitor.presence {
-        case .active: RussianText.size(Int(monitor.bounds.width.rounded()), Int(monitor.bounds.height.rounded()))
-        case .inactive: "выключен"
-        case .ghost(let waiting): waiting == nil ? "не подключён" : "ждём"
+    /// Подпись под именем: «левая · напрямую», «правая · через DisplayLink», у встроенного — только место («ноутбук»), у
+    /// неподключённого — «правая · ждём» / «правая · не подключён». Размер — только когда списка разрешений нет (`showsSize`):
+    /// иначе он уже виден в списке.
+    static func caption(for monitor: CanvasMonitor, showsSize: Bool) -> String {
+        var parts = [monitor.slot.rawValue]
+        switch monitor.presence {
+        case .active:
+            if let link = linkWords(for: monitor) { parts.append(link) }
+            if showsSize { parts.append(RussianText.size(Int(monitor.bounds.width.rounded()), Int(monitor.bounds.height.rounded()))) }
+        case .inactive:
+            parts.append("выключен")
+        case .ghost(let waiting):
+            parts.append(waiting == nil ? "не подключён" : "ждём")
         }
-        return "\(monitor.slot.rawValue) · \(state)"
+        return parts.joined(separator: " · ")
+    }
+
+    /// Как подключён — словами («напрямую», «через DisplayLink»); `nil` — не говорим: встроенный, не подключён, неизвестно.
+    static func linkWords(for monitor: CanvasMonitor) -> String? {
+        guard monitor.presence == .active, !monitor.isBuiltIn else { return nil }
+        switch monitor.link {
+        case .direct: return "напрямую"
+        case .displayLink: return "через DisplayLink"
+        case .otherDriver: return "через драйвер"
+        case .unknown: return nil
+        }
     }
 
     static let dimmingNote = "Яркость здесь — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может"
 
-    /// Что значит «работает через DisplayLink» — подсказка у метки рядом с именем монитора.
-    static let displayLinkNote = "Работает через DisplayLink: картинку сжимает и передаёт по USB драйвер DisplayLink Manager. После сна такой монитор появляется на несколько секунд позже остальных — PANO его дожидается. Разрешения — из списка драйвера, яркость — затемнением картинки."
+    /// Что значит «работает через DisplayLink» — подсказка у строки о следствии на карточке монитора.
+    static let displayLinkNote = "Работает через DisplayLink: картинку сжимает и передаёт по USB программа DisplayLink Manager. После сна такой монитор появляется на несколько секунд позже остальных — PANO его дожидается. Разрешения — из списка DisplayLink Manager, яркость — затемнением картинки."
 
     /// Только у подключённого экрана: затемнять нечего, а ползунок, который нельзя двинуть, — лишний шум.
     private var brightness: some View {
@@ -244,6 +291,8 @@ public struct ScreenCard: View {
                 in: Double(AppModel.minimumBrightness)...100,
                 step: Double(DimmingRules.step),
                 showsSuns: true,
+                // Серый, как в панели из строки меню: это уровень, а не выбор, и синий здесь спорил бы с главной кнопкой страницы.
+                tint: Color.secondary,
                 accessibilityLabel: "Яркость экрана \(monitor.name)",
                 valueText: { "\(Int($0.rounded())) процентов" },
                 onEditingChanged: { editing in
@@ -430,9 +479,10 @@ struct AppIconRow: View {
     var body: some View {
         if apps.isEmpty {
             if !empty.isEmpty {
+                // Обычным второстепенным цветом: третичный на подложке карточки почти не читался (1,9:1).
                 Text(empty)
                     .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
         } else {
             HStack(spacing: 3) {
@@ -449,24 +499,5 @@ struct AppIconRow: View {
             // Ряд не сжимается: иначе соседняя подпись «открыт» отнимала ширину, и «+2» сжималось в ноль (замер на живом столе).
             .fixedSize()
         }
-    }
-}
-
-/// Метка «DisplayLink» у имени монитора: ровная капсула без рамки (как метки в «Системных настройках»), пояснение — при наведении.
-struct DisplayLinkBadge: View {
-    let slot: SlotID
-
-    var body: some View {
-        Text("DisplayLink")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1.5)
-            .background(Capsule().fill(Palette.chip))
-            .help(ScreenCard.displayLinkNote)
-            .accessibilityLabel("Работает через DisplayLink")
-            .registerFrame("monitor.displayLink.\(slot.rawValue)")
     }
 }

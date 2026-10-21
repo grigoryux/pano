@@ -4,26 +4,30 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Верх страницы: состояние словами и две главные кнопки — «Запомнить» и «Вернуть» (системные крупные; заметная — та, что сейчас
-// главная). Ниже — стол на подложке: экраны с окнами открытого стола, внизу «Возвращать само», сколько экранов подключено и «Что
-// изменится». Всё остальное (отдельные шаги) — в «Настройках → Для тонкой настройки».
+// главная). Кнопки всегда в правом верхнем углу: пояснение переносится в левой колонке, а «Отменить» — тихой строкой под
+// кнопками, не сдвигая их. Ниже — стол на подложке: экраны с окнами открытого стола, внизу «Возвращать само», сколько экранов
+// подключено и «Что изменится». Всё остальное (отдельные шаги) — в «Настройках → Дополнительно».
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// Состояние и главные кнопки — одной строкой (в узком окне кнопки уходят под текст).
+/// Состояние и главные кнопки одной строкой. Кнопки — в правом верхнем углу при любой длине пояснения (колонка кнопок не
+/// сжимается, пояснение переносится слева); «Отменить» — тихой строкой под ними. Раньше `ViewThatFits` выбирал «всё в строку или
+/// всё столбиком», и при длинном пояснении кнопки уезжали под текст к левому краю (проверка дизайна 21.10.2026).
 struct DeskStatusRow: View {
     let model: AppModel
 
     var body: some View {
         let presentation = model.presentation
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 16) {
-                status(presentation)
-                Spacer(minLength: 12)
+        HStack(alignment: .top, spacing: 16) {
+            status(presentation)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .registerFrame("status.text")
+            VStack(alignment: .trailing, spacing: 4) {
                 HeroButtons(model: model)
+                if model.availability.undo || model.activity == .undoing {
+                    UndoLink(model: model)
+                }
             }
-            VStack(alignment: .leading, spacing: 12) {
-                status(presentation)
-                HeroButtons(model: model)
-            }
+            .fixedSize()
         }
     }
 
@@ -45,17 +49,24 @@ struct DeskStatusRow: View {
                     Text(subtitle)
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(4)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let action = presentation.callToAction, !action.isCoveredByMainButtons {
+                if let action = callToAction(presentation) {
                     // «Открыть «Права»», «Перезапустить PANO»: то, что не решается кнопками «Запомнить» и «Вернуть».
-                    CallToActionLink(title: action.title, tone: presentation.tone.palette) { model.perform(action.command) }
+                    CallToActionLink(title: action.title) { model.perform(action.command) }
                 }
             }
             .motion(Motion.number, value: presentation.title)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Призыв под состоянием — кроме того, что делают главные кнопки, и кроме «Открыть «Права»», когда «Права» уже открыты справа.
+    private func callToAction(_ presentation: StatusPresentation) -> StatusCallToAction? {
+        guard let action = presentation.callToAction, !action.isCoveredByMainButtons else { return nil }
+        if case .openWindow(.permissions) = action.command, model.selectedPane == .permissions { return nil }
+        return action
     }
 }
 
@@ -82,19 +93,15 @@ struct DeskPlate: View {
 
 // MARK: - Действия
 
-/// «Запомнить», «Вернуть», «Отменить»: системные кнопки у состояния. В панели из строки меню кнопки делят ширину поровну, а
-/// «Отменить» — отдельной строкой ниже (`includesUndo: false`).
+/// «Запомнить» и «Вернуть»: системные кнопки у состояния. В панели из строки меню кнопки делят ширину поровну. «Отменить» — не здесь:
+/// тихой строкой под кнопками (`UndoLink` на странице, своя строка в панели), чтобы её появление не сдвигало главные.
 struct HeroButtons: View {
     let model: AppModel
     var expands = false
-    var includesUndo = true
 
     var body: some View {
         let status = model.status
         HStack(alignment: .center, spacing: 10) {
-            if includesUndo, model.availability.undo || model.activity == .undoing {
-                HeroButton(model: model, command: .undo, title: "Отменить", symbol: PanoIcon.undo, activity: .undoing, expands: expands)
-            }
             HeroButton(
                 model: model, command: .remember, title: "Запомнить", symbol: PanoIcon.remember, activity: .remembering,
                 prominent: rememberIsMain(status), expands: expands
@@ -164,38 +171,73 @@ struct HeroButton: View {
             ?? "Запомнить, как стоят экраны и окна сейчас — на всех столах"
         case .restore: model.activeArrangementNameIfMany.map { "Вернуть экраны и окна, как в расстановке «\($0)»" }
             ?? "Вернуть экраны и окна, как запомнено"
-        case .undo: "Отменить последний возврат окон"
         default: title
         }
     }
 }
 
-/// Низ стола: переключатель «Возвращать само», сколько экранов подключено, «Что изменится» и пояснения.
+/// «Отменить последний возврат» на странице: тихая строка-ссылка под главными кнопками (как в панели из строки меню), пока есть что
+/// отменять. Главные кнопки при её появлении не двигаются.
+struct UndoLink: View {
+    let model: AppModel
+
+    var body: some View {
+        let busy = model.activity == .undoing
+        Button {
+            model.perform(.undo)
+        } label: {
+            Label(busy ? Activity.undoing.title : "Отменить последний возврат", systemImage: busy ? PanoIcon.busy : PanoIcon.undo)
+                .labelStyle(.titleAndIcon)
+                .font(.system(size: 12))
+                .lineLimit(1)
+        }
+        .buttonStyle(QuietLinkButtonStyle())
+        .disabled(!model.availability.undo || (model.activity != nil && !busy))
+        .help("Отменить последний возврат окон")
+        .registerFrame("action.undo")
+    }
+}
+
+/// Низ стола: переключатель «Возвращать само», сколько экранов подключено, «Что изменится» и пояснения. Пока ждём монитор (или набор
+/// неполный), «3 из 4 экранов» и подсказку о погашенных кнопках не повторяем: это уже сказано заголовком состояния.
 struct DeskFooter: View {
     let model: AppModel
 
     var body: some View {
+        let waiting = Self.statusSaysWaiting(model.status)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
                 AutoRestoreSwitch(model: model)
                 Spacer(minLength: 8)
-                if !model.canvas.monitors.isEmpty, model.canvas.connectedCount < model.canvas.monitors.count {
+                if !waiting, !model.canvas.monitors.isEmpty, model.canvas.connectedCount < model.canvas.monitors.count {
                     Text(RussianText.screensOutOf(model.canvas.connectedCount, model.canvas.monitors.count))
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .accessibilityLabel("Подключено \(RussianText.screensOutOf(model.canvas.connectedCount, model.canvas.monitors.count))")
+                        .registerFrame("desk.screensCount")
                 }
                 PreviewToggle(model: model)
             }
-            if let hint = hint() {
+            if !waiting, let hint = hint() {
                 HintLine(text: hint)
+                    .registerFrame("desk.hint")
             }
             let misplaced = model.canvas.desks.misplacedOnOpenDesktops
             if misplaced > 0 {
                 // Окна в оранжевой рамке: сохранённое место этих окон другое, чем нынешнее (только открытые столы — до окон
-                // неоткрытого «Вернуть» не дотянется).
-                HintLine(text: Self.misplacedHint(misplaced, preview: model.preview != nil), symbol: "circle.fill", tone: Palette.orange)
+                // неоткрытого «Вернуть» не дотянется). Значок — та же рамка, что на столе (точка читалась как индикатор записи), в
+                // «Что изменится» — пунктирная, как место, куда встанет окно.
+                let preview = model.preview != nil
+                HintLine(text: Self.misplacedHint(misplaced, preview: preview), symbol: preview ? "square.dashed" : "square", tone: Palette.orange)
             }
+        }
+    }
+
+    /// Заголовок состояния уже говорит, кого ждём и сколько подключено: «Ждём TriFold-R · 7 с», «Подключено 3 из 4 экранов».
+    static func statusSaysWaiting(_ status: RestoreStatus) -> Bool {
+        switch status {
+        case .assembling, .incompleteSet: true
+        default: false
         }
     }
 

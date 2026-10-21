@@ -51,6 +51,22 @@ struct ArrangementsReviewTests {
         #expect(none.allSatisfy { !$0.isCurrent }, "ни один не подходит — текущего нет")
     }
 
+    @Test("Мониторы набора в «Расстановках» — слева направо, ноутбук последним: по холсту, а без него — по месту из имени")
+    func setScreensOrder() throws {
+        let screens = try #require(MonitorFixtures.profiles().first).screens
+        #expect(screens.first?.name == "Встроенный дисплей", "слой экранов отдаёт ноутбук первым")
+        let expected = ["TriFold-L", "TriFold-M", "TriFold-R", "Встроенный дисплей"]
+        #expect(ProfilesPane.ordered(screens, on: MonitorFixtures.monitors()).map(\.name) == expected, "по холсту")
+        #expect(ProfilesPane.ordered(screens, on: []).map(\.name) == expected, "без холста — по месту из имени")
+        var swapped = MonitorFixtures.monitors()
+        swapped[0].bounds.origin.x = 8
+        swapped[1].bounds.origin.x = -2040
+        #expect(ProfilesPane.ordered(screens, on: swapped).map(\.name) == ["TriFold-M", "TriFold-L", "TriFold-R", "Встроенный дисплей"],
+                "средняя стоит левее левой — так и показано")
+        let trio = MonitorFixtures.profiles()[1].screens
+        #expect(ProfilesPane.ordered(trio, on: MonitorFixtures.monitors()).map(\.name) == ["TriFold-L", "TriFold-M", "Встроенный дисплей"])
+    }
+
     // MARK: Когда погашено
 
     @Test("Список разрешений погашен, когда слой экранов всё равно откажет; подсказка говорит, что сделать")
@@ -68,6 +84,22 @@ struct ArrangementsReviewTests {
         #expect(await reason(DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false)) != nil)
         #expect(await reason(DisplayLayerState(status: .settling(since: MonitorFixtures.referenceNow), hasProfile: true, setIsComplete: true)) != nil)
 
+        // Коротко — видимой строкой под погашенным списком.
+        func short(_ state: DisplayLayerState) async -> String? {
+            let rig = ModelRig(display: state)
+            await rig.start()
+            defer { rig.model.stop() }
+            return rig.model.modeUnavailableShortReason
+        }
+        let now = MonitorFixtures.referenceNow
+        #expect(await short(DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true)) == nil)
+        #expect(await short(DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true)) == "Сначала «Вернуть»")
+        #expect(await short(DisplayLayerState(status: .degraded(reason: "macOS вернула своё"), hasProfile: true, setIsComplete: true)) == "Сначала «Вернуть»")
+        #expect(await short(DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)) == "Сначала «Запомнить»")
+        #expect(await short(DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false)) == "Ждём все мониторы")
+        #expect(await short(DisplayLayerState(status: .assembling(have: 3, want: 4, since: now), hasProfile: true, setIsComplete: false)) == "Ждём все мониторы")
+        #expect(await short(DisplayLayerState(status: .settling(since: now), hasProfile: true, setIsComplete: true)) == "Мониторы меняются…")
+
         // В окне: экраны стоят не так — системный список погашен, выбор до службы не доходит.
         let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
         await rig.start()
@@ -78,6 +110,9 @@ struct ArrangementsReviewTests {
         await window.settle(300)
         let popup = try #require(await window.nativeControl(NSPopUpButton.self, in: "resolution.левая"))
         #expect(!popup.isEnabled, "экраны стоят не так — список погашен")
+        let reasonLine = try #require(await window.frame("resolution.reason.левая"), "под погашенным списком — короткая причина")
+        let list = try #require(await window.frame("resolution.левая"))
+        #expect(reasonLine.minY >= list.maxY - 1, "причина — под списком: \(reasonLine) против \(list)")
         await rig.model.run(.setMode(MonitorFixtures.left, "L-2560"))
         #expect(!rig.displays.calls.contains { if case .setMode = $0 { true } else { false } })
     }
@@ -201,6 +236,9 @@ struct ArrangementsReviewTests {
         #expect(abs(cancel.midY - trash.midY) < 2, "и по высоте")
         #expect(cancel.contains(spot) && !confirm.contains(spot), "в точке первого щелчка теперь «Отмена»")
         #expect(confirm.maxX <= cancel.minX, "«Удалить» левее «Отмены»")
+        let question = try #require(await window.frame("arrangement.question"), "вопрос встал вместо строки подробностей")
+        #expect(question.maxY <= cancel.minY, "вопрос — над кнопками, а не втиснут в их строку: \(question) против \(cancel)")
+        #expect(question.height >= 14, "вопрос обычного размера, не сжат: \(question.height)")
         window.click(at: spot)
         #expect(await eventually { rig.model.pendingArrangementDeletion == nil }, "двойной щелчок отменил вопрос")
         await rig.model.waitForActions()

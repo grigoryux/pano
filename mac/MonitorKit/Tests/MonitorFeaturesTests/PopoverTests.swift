@@ -46,21 +46,22 @@ struct PopoverTests {
         #expect(await eventually { quits.value == 1 })
     }
 
-    @Test("Капсулы расстановок в панели: другая включается одним нажатием, «Новая» запоминает новую расстановку")
+    @Test("Капсулы расстановок в панели — только переключение: другая включается одним нажатием; «Новой» и подписи с числом окон здесь нет")
     func arrangementChips() async {
         let rig = ModelRig()
         await rig.start()
         let window = popover(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
+        #expect(await window.frame("arrangement.arr-work") != nil)
+        #expect(window.frames.frame("arrangement.new") == nil, "«Запомнить как новую» — в окне, а не в панели")
+        #expect(window.frames.frame("arrangement.summary") == nil)
         #expect(await window.click("arrangement.arr-edit"))
         #expect(await eventually { rig.windows.calls.contains(.selectArrangement("arr-edit")) })
         await rig.model.waitForActions()
         #expect(rig.model.activeArrangement?.name == "Монтаж")
-        #expect(await window.click("arrangement.new"))
-        #expect(await eventually { rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } } })
-        await rig.model.waitForActions()
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
+        #expect(!rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } })
     }
 
     @Test("«Запомнить» и «Вернуть» в панели доходят до служб; «Отменить последний возврат» — тихой строкой, пока есть что отменять")
@@ -113,6 +114,34 @@ struct PopoverTests {
         slider.sendAction(slider.action, to: slider.target)
         #expect(await eventually { rig.model.brightness(for: MonitorFixtures.right) == 65 }, "середина 30…100 % — 65 %")
         #expect(rig.model.brightness(for: MonitorFixtures.left) == 100, "соседний экран не тронут")
+    }
+
+    @Test("«Последнее действие» — до двух строк: короткое целиком, длинное обрезано по границе слова и умещается в две строки")
+    func lastActionFitsTwoLines() async throws {
+        let short = "Расстановка запомнена · 4 экрана · 9 окон"
+        #expect(MenuPopover.lastActionText(short) == RussianText.keepingNumbersWithWords(short), "влезает — целиком")
+        let long = "Имя одного из экранов ещё не пришло от системы — подождите несколько секунд и нажмите «Запомнить» ещё раз, когда появятся все мониторы"
+        let source = RussianText.keepingNumbersWithWords(long)
+        let fitted = MenuPopover.lastActionText(long)
+        #expect(fitted.hasSuffix("…"), "не влезло — с многоточием: \(fitted)")
+        let kept = String(fitted.dropLast())
+        #expect(source.hasPrefix(kept), "начало текста без изменений")
+        let next = source[source.index(source.startIndex, offsetBy: kept.count)]
+        #expect(next == " " || ",;:—–-·(".contains(next), "обрезано по границе слова, а не на полуслове: «\(kept)» + «\(next)»")
+        #expect(kept.count > 72, "две строки вмещают больше прежних 72 знаков: \(kept.count)")
+        let font = NSFont.systemFont(ofSize: 11)
+        #expect(LastActionFit.lineCount(fitted, width: MenuPopover.lastActionTextWidth - 4, font: font) <= 2)
+        #expect(LastActionFit.lineCount(source, width: MenuPopover.lastActionTextWidth - 4, font: font) > 2, "исходный текст правда длиннее")
+
+        let rig = ModelRig()
+        await rig.start()
+        let window = popover(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle()
+        rig.model.show((long, .attention))
+        await window.settle(300)
+        let line = try #require(await window.frame("popover.lastAction"))
+        #expect(line.height > 20 && line.height < 34, "в две строки: \(line.height)")
     }
 
     @Test("Последнее действие видно в панели строкой, даже когда окна нет")

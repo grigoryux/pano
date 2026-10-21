@@ -11,7 +11,8 @@ public final class LiveLoginItem: LoginItemControlling {
     public private(set) var state: LoginItemState
 
     public init() {
-        state = LoginItemState(enabled: SMAppService.mainApp.status == .enabled)
+        let status = SMAppService.mainApp.status
+        state = LoginItemState(enabled: status == .enabled, needsApproval: status == .requiresApproval)
     }
 
     public func set(_ on: Bool) {
@@ -22,14 +23,16 @@ public final class LiveLoginItem: LoginItemControlling {
         } catch {
             problem = "Не получилось: \(error.localizedDescription)"
         }
-        if service.status == .requiresApproval {
-            problem = "Осталось разрешить: Системные настройки → Основные → Объекты входа."
-        }
-        state = LoginItemState(enabled: service.status == .enabled, problem: problem)
+        // Ждёт разрешения владельца в «Объектах входа» — окно покажет кнопку, которая открывает этот раздел (`openSettings`).
+        let needsApproval = service.status == .requiresApproval
+        state = LoginItemState(enabled: service.status == .enabled, problem: needsApproval ? nil : problem, needsApproval: needsApproval)
     }
 
     public func refresh() {
-        let enabled = SMAppService.mainApp.status == .enabled
-        state = LoginItemState(enabled: enabled, problem: enabled ? nil : state.problem)
+        let status = SMAppService.mainApp.status
+        let enabled = status == .enabled
+        let needsApproval = status == .requiresApproval
+        // Прежняя ошибка остаётся, пока запуск при входе не заработал; «ждёт разрешения» — по тому, что говорит система сейчас.
+        state = LoginItemState(enabled: enabled, problem: enabled || needsApproval ? nil : state.problem, needsApproval: needsApproval)
     }
 }

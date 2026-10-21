@@ -512,8 +512,12 @@ public final class FakeLoginItem: LoginItemControlling {
     public private(set) var state: LoginItemState
     public private(set) var setCalls: [Bool] = []
     public private(set) var refreshCount = 0
+    /// Сколько раз открывали «Объекты входа» (только по нажатию владельца).
+    public private(set) var settingsOpenCount = 0
     /// Если задано, `set` не получается и показывает этот текст.
     public var failure: String?
+    /// Как у настоящей системы, когда запуск при входе ещё не разрешён: `set(true)` оставляет «ждёт разрешения».
+    public var requiresApproval = false
 
     public init(enabled: Bool = false) {
         state = LoginItemState(enabled: enabled)
@@ -523,6 +527,8 @@ public final class FakeLoginItem: LoginItemControlling {
         setCalls.append(on)
         if let failure {
             state = LoginItemState(enabled: state.enabled, problem: failure)
+        } else if on, requiresApproval {
+            state = LoginItemState(enabled: false, needsApproval: true)
         } else {
             state = LoginItemState(enabled: on)
         }
@@ -530,6 +536,16 @@ public final class FakeLoginItem: LoginItemControlling {
 
     public func refresh() {
         refreshCount += 1
+    }
+
+    public func openSettings() {
+        settingsOpenCount += 1
+    }
+
+    /// Владелец разрешил запуск при входе в «Системных настройках»: при следующем `refresh` программа это увидит.
+    public func approve() {
+        requiresApproval = false
+        if state.needsApproval { state = LoginItemState(enabled: true) }
     }
 }
 

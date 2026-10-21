@@ -236,6 +236,8 @@ enum DeskTones {
     static let window = Tone(0xF7F7F9, dark: 0x454A54)
     static let windowTitle = Tone(light: Color.black.opacity(0.06), dark: Color.white.opacity(0.07))
     static let windowEdge = Tone(light: Color.black.opacity(0.17), dark: Color.white.opacity(0.11))
+    /// Тень окна на плитке — короткая (радиус 1 pt): широкая мягкая в светлой теме читалась как градиентная полоса.
+    static let windowShadow = Color.black.opacity(0.16)
     static let label = Tone(light: Color.white.opacity(0.82), dark: Color.black.opacity(0.42))
 }
 
@@ -299,7 +301,9 @@ private struct MiniWindow: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let titleHeight = min(max(rect.height * 0.09, 2), 6)
         ZStack(alignment: .topLeading) {
+            // Короткая тень у самой плашки (не у значка): окно чуть приподнято над экраном, но не размыто по нему полосой.
             shape.fill(DeskTones.window)
+                .shadow(color: DeskTones.windowShadow, radius: 1, y: 0.5)
             Rectangle()
                 .fill(DeskTones.windowTitle)
                 .frame(height: titleHeight)
@@ -321,7 +325,7 @@ private struct MiniWindow: View {
     }
 }
 
-/// Поверх окон: имя экрана, номер показанного стола, примечание («ждём · 7 с») и затемнение.
+/// Поверх окон: имя экрана, номер показанного стола (когда это не открытый), примечание («ждём · 7 с») и затемнение.
 private struct ScreenOverlay: View {
     let monitor: CanvasMonitor
     let rect: CGRect
@@ -385,11 +389,11 @@ private struct ScreenOverlay: View {
     private var note: (text: String, tone: AnyShapeStyle)? {
         switch monitor.presence {
         case .active:
-            guard !compact, let desktops, desktops.desktops.count > 1,
+            // Стол называется, только когда плитка показывает НЕоткрытый (номер цветом акцента, как выбранное; оранжевый на столе —
+            // только «не на своём месте»). Открытый и так отмечен в полоске столов под плиткой — «· стол 1» на каждой плитке был повтором.
+            guard !compact, viewingOther, let desktops, desktops.desktops.count > 1,
                   let shown = desktops.desktops.first(where: { $0.id == shownDesktop }) else { return nil }
-            // Показан неоткрытый стол — номер цветом акцента, как выбранное (оранжевый на столе — только «не на своём месте»).
-            let name = DesktopNames.short(shown)
-            return viewingOther ? ("· \(name)", AnyShapeStyle(Color.accentColor)) : ("· \(name)", AnyShapeStyle(.secondary))
+            return ("· \(DesktopNames.short(shown))", AnyShapeStyle(Color.accentColor))
         case .inactive:
             return (compact ? "выкл." : "выключен", AnyShapeStyle(Palette.neutral))
         case .ghost(let waiting):

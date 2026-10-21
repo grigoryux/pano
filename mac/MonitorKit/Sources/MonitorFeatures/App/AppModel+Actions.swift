@@ -520,6 +520,22 @@ extension AppModel {
         login = loginItem.state
     }
 
+    /// «Открыть «Объекты входа»» (только по нажатию владельца): macOS ждёт, пока владелец разрешит запуск при входе. Пока он там
+    /// переключает, программа раз в 2 с (до 2 минут) перечитывает состояние у системы — строка с кнопкой уходит сама, как только
+    /// разрешение выдано. Фокус программа не берёт: «Системные настройки» открывает система.
+    public func openLoginItemsSettings() {
+        loginItem.openSettings()
+        background { model in
+            for _ in 0..<60 {
+                do { try await model.time.sleep(.seconds(2)) } catch { return }
+                guard !Task.isCancelled else { return }
+                model.loginItem.refresh()
+                model.login = model.loginItem.state
+                if !model.login.needsApproval { return }
+            }
+        }
+    }
+
     // MARK: Выходы к владельцу
 
     /// Открыть окно (на заданной панели). Вызывается только из нажатия владельца (меню или кнопка) и при повторном
