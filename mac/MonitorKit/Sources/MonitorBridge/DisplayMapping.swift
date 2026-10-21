@@ -177,6 +177,17 @@ enum DisplayMapping {
         }
     }
 
+    // MARK: Разрешение
+
+    /// Вариант разрешения для окна. «Родное» в договоре окна — это «по умолчанию» у системы (флаг kDisplayModeDefaultFlag; договор так
+    /// и описывает поле): замер 21.10.2026 — у панелей TriFold это чёткий 1280×800, у встроенного — чёткий 1728×1117. Пиксели панели
+    /// без растяжения (2560×1600 у панелей, 3456×2234 у встроенного) — другой вариант, отдельной пометки у него в договоре нет.
+    static func option(_ choice: ModeChoice) -> DisplayModeOption {
+        DisplayModeOption(
+            id: choice.id, width: choice.spec.width, height: choice.spec.height, isHiDPI: choice.spec.isHiDPI,
+            hz: choice.spec.hz > 0 ? choice.spec.hz : nil, isCurrent: choice.isCurrent, isNative: choice.isDefault)
+    }
+
     // MARK: Профили
 
     static func summaries(snapshot: DisplaySnapshot?, document: LayoutDocument) -> [DisplayProfileSummary] {

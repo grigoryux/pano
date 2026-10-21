@@ -144,7 +144,10 @@ public enum ApplyPlanner {
     /// Режим с тем же размером в точках и пикселях и частотой ±0,5 Гц; иначе ближайший по логическому размеру
     /// (с пометкой «замена»); иначе nil.
     static func pickMode(wanted: ModeSpec, from available: [ModeSpec]) -> (ModeSpec, substituted: Bool)? {
-        if let exact = available.first(where: { wanted.isClose(to: $0) }) { return (exact, false) }
+        // 59,94 и 60 Гц оба «близки» к 60: берётся ближайший по частоте, а не первый в каталоге (выбор владельца — точный режим).
+        let close = available.filter { wanted.isClose(to: $0) }
+        let exact = wanted.hz > 0 ? close.min { abs($0.hz - wanted.hz) < abs($1.hz - wanted.hz) } : close.first
+        if let exact { return (exact, false) }
         let sameKind = available.filter { $0.isHiDPI == wanted.isHiDPI }
         let nearest = sameKind.min {
             abs($0.width - wanted.width) + abs($0.height - wanted.height) < abs($1.width - wanted.width) + abs($1.height - wanted.height)

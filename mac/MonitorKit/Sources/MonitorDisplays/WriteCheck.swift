@@ -134,6 +134,10 @@ extension DisplayCoordinator {
         guard !checking, !checkPlanning else {
             return WriteCheckReport(kind: kind, outcome: .failed(.precondition("проверка уже идёт")), runtimeIDsChanged: false, elapsedMs: 0)
         }
+        // Смена разрешения сама пишет раскладку и ждёт итога: проверка посреди неё сдвинула бы экраны, которые и так меняют размер.
+        guard !modeChanging else {
+            return WriteCheckReport(kind: kind, outcome: .failed(.precondition("идёт смена разрешения")), runtimeIDsChanged: false, elapsedMs: 0)
+        }
         let started = clock.now
         func elapsedMs() -> Int {
             let d = started.duration(to: clock.now)

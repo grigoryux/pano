@@ -35,6 +35,9 @@ public struct StabilizerConfig: Sendable, Equatable {
     public var disturbanceWindow: Duration = .seconds(10)
     /// Как часто смотрим набор, пока он «деградировал» (колбэки могут молчать, а экран прийти).
     public var degradedPollInterval: Duration = .seconds(5)
+    /// Смена разрешения записана, а экран ещё не такой, как выбрано (панель DisplayLink может пересоздать себя и принять режим не сразу):
+    /// сколько ещё смотрим по факту, прежде чем сказать «не приняла» и вернуть раскладку как была.
+    public var modeSettle: Duration = .seconds(10)
 
     public init() {}
 }
@@ -204,7 +207,7 @@ public enum Stabilizer {
             context.state.forceApply = true
             if context.state.phase != .applying && context.state.phase != .verifying {
                 context.state.phase = .idle
-                context.beginCollecting()
+                context.beginCollecting(byOwner: true)
             }
         case .applyNowWithdrawn:
             context.state.forceApply = false
@@ -292,13 +295,15 @@ public enum Stabilizer {
             }
         }
 
-        mutating func beginCollecting() {
+        /// - Parameter byOwner: сбор начат нажатием владельца («Применить сейчас», смена разрешения): это не помеха системы, и пауза перед
+        ///   записью из-за него не растёт — иначе владелец, пробующий разрешения одно за другим, ждал бы 3 → 6 → 12 → 30 с.
+        mutating func beginCollecting(byOwner: Bool = false) {
             if state.phase == .collecting {
                 state.lastChangeAt = now
                 return
             }
             if let last = state.lastDisturbanceAt, now - last > .seconds(300) { state.disturbances = 0 }
-            if let verified = state.lastVerifiedAt, now - verified <= config.disturbanceWindow {
+            if !byOwner, let verified = state.lastVerifiedAt, now - verified <= config.disturbanceWindow {
                 state.disturbances += 1
                 state.lastDisturbanceAt = now
             }
@@ -445,7 +450,9 @@ public enum Stabilizer {
             let current = now
             let window = config.applyRateWindow
             state.applyTimes.removeAll { current - $0 > window }
-            if state.applyTimes.count >= config.maxAppliesPerWindow {
+            // Предохранитель — против автоматики, которая воюет с системой. Нажатие владельца (`forceApply`) им не ограничено, но его записи
+            // в счёт идут: автоматика сразу после череды нажатий по-прежнему ограничена.
+            if !state.forceApply, state.applyTimes.count >= config.maxAppliesPerWindow {
                 degrade("rate_limited", status: .failed(.rateLimited))
                 return
             }

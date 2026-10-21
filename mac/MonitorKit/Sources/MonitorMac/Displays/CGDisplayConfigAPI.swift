@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import IOKit.graphics
 import MonitorDisplays
 
 /// Настоящий API настройки экранов: CoreGraphics. ЕДИНСТВЕННОЕ место, где программа меняет конфигурацию экранов
@@ -66,12 +67,16 @@ enum LiveModes {
         ModeSpec(width: mode.width, height: mode.height, pixelWidth: mode.pixelWidth, pixelHeight: mode.pixelHeight, hz: mode.refreshRate)
     }
 
+    /// Режим, который поставит запись: тот же размер в точках и пикселях, частота — ближайшая к нужной (у встроенного рядом стоят
+    /// 60 и 59,94 Гц, обе «близки» к 60 — берётся точная, а не первая в списке).
     static func find(runtimeID: UInt32, matching wanted: ModeSpec) -> CGDisplayMode? {
-        all(for: runtimeID).first { spec($0).isClose(to: wanted) }
+        let close = all(for: runtimeID).filter { spec($0).isClose(to: wanted) }
+        guard wanted.hz > 0 else { return close.first }
+        return close.min { abs($0.refreshRate - wanted.hz) < abs($1.refreshRate - wanted.hz) }
     }
 }
 
-/// Каталог режимов для планировщика: только чтение.
+/// Каталог режимов для планировщика и для выбора разрешения владельцем: только чтение.
 public struct CGModeCatalog: ModeCatalog {
     public init() {}
 
@@ -79,6 +84,26 @@ public struct CGModeCatalog: ModeCatalog {
         var seen: [ModeSpec] = []
         for mode in LiveModes.all(for: runtimeID).map(LiveModes.spec) where !seen.contains(mode) {
             seen.append(mode)
+        }
+        return seen
+    }
+
+    /// Режимы с пометками системы из флагов IOKit режима (`CGDisplayModeGetIOFlags`): «по умолчанию» (`kDisplayModeDefaultFlag`) и
+    /// «родной» (`kDisplayModeNativeFlag`). Одинаковые режимы (система отдаёт дубли) сливаются, пометки складываются.
+    public func catalog(for runtimeID: UInt32) async -> [CatalogMode] {
+        var seen: [CatalogMode] = []
+        for mode in LiveModes.all(for: runtimeID) {
+            let flags = mode.ioFlags
+            let entry = CatalogMode(
+                spec: LiveModes.spec(mode),
+                isDefault: flags & UInt32(kDisplayModeDefaultFlag) != 0,
+                isNative: flags & UInt32(kDisplayModeNativeFlag) != 0)
+            if let index = seen.firstIndex(where: { $0.spec == entry.spec }) {
+                seen[index].isDefault = seen[index].isDefault || entry.isDefault
+                seen[index].isNative = seen[index].isNative || entry.isNative
+            } else {
+                seen.append(entry)
+            }
         }
         return seen
     }

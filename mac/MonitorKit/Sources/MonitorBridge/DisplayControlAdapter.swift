@@ -174,6 +174,8 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         // Во время проверки записи экраны сдвинуты нарочно: снимок попал бы в раскладку как «так надо». Окно сюда не пускает (идёт
         // действие), но защита не должна держаться только на окне.
         if await coordinator.isChecking { return .refused("идёт проверка записи — подождите, пока она закончится") }
+        // Смена разрешения сама переписывает раскладку и ждёт итога: снимок посреди неё записал бы экраны наполовину сменившими размер.
+        if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
         // Посреди сборки набора, записи или проверки сохранить нельзя: в раскладку попал бы наполовину собранный набор. Окно такие
         // моменты не пропускает, но состояние «файл повреждён» подменяет статус слоя, и окно перестаёт видеть, что слой занят.
         switch await coordinator.currentState.phase {
@@ -227,6 +229,8 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     }
 
     public func deleteProfile(_ id: String) async -> ActionResult {
+        // Посреди смены разрешения раскладка набора переписана и, если система не примет, вернётся прежней: удалять её сейчас нельзя.
+        if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
         let document = await store.current()
         guard let profile = document.profiles.first(where: { $0.fingerprint == id }) else { return .nothingToDo }
         do {
@@ -244,6 +248,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     /// Живая проверка записи: что именно сдвигать, выбирается по подключённым экранам (обмен двух панелей одного размера или
     /// сдвиг крайней правой). Экраны на несколько секунд меняются — вызывать только по нажатию владельца, после подтверждения.
     public func checkWrite(_ check: WriteCheck) async -> ActionResult {
+        if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
         let snapshot = await probe.snapshot()
         let document = await store.current()
         switch WriteCheckChoice.kind(for: check, snapshot: snapshot, document: document) {
@@ -274,18 +279,29 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         ]
     }
 
-    // MARK: Разрешение (договор; слой экранов подключает исполнитель разрешения)
+    // MARK: Разрешение
 
-    public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] { [] }
-    public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult { .failed("выбор разрешения пока не подключён") }
+    /// Варианты разрешения подключённого экрана — только чтение. Место ищется так же, как на холсте (назначенное владельцем или
+    /// предложенное по имени), поэтому варианты есть и у набора, раскладка которого ещё не запомнена; поставить их можно только на
+    /// подтверждённом наборе (`setMode`).
+    public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] {
+        let snapshot = await probe.snapshot()
+        let document = await store.current()
+        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document)
+        guard let display = snapshot.active.first(where: { slots[$0.runtimeID] == slot }) else { return [] }
+        return await coordinator.modeChoices(for: display).map(DisplayMapping.option)
+    }
+
+    /// Поставить разрешение по нажатию владельца: слой экранов записывает его в раскладку набора, применяет и проверяет по факту
+    /// (`DisplayCoordinator.changeMode`); здесь — только перевод итога в слова.
+    public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult {
+        let report = await coordinator.changeMode(of: slot, to: optionID)
+        await refresh()
+        return DisplayTexts.modeResult(report)
+    }
 
     static func storeProblem(_ error: any Error) -> String {
         guard let error = error as? LayoutStore.StoreError else { return String(describing: error) }
-        switch error {
-        case .readOnly: return "файл раскладок записан более новой версией программы"
-        case .noDisplays: return "нет активных экранов"
-        case .unknownProfile: return "такой раскладки нет"
-        case .io: return "не удалось записать файл раскладок"
-        }
+        return DisplayTexts.storeProblem(error)
     }
 }

@@ -13,6 +13,8 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
         var main: UInt32?
         var commits: [ApplyPlan] = []
         var failNext = 0
+        /// Каталоги режимов с пометками системы (по номерам экранов); нет — режимов нет.
+        var catalogs: [UInt32: [CatalogMode]] = [:]
     }
 
     private let state: Mutex<Inner>
@@ -25,13 +27,27 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
         state.withLock { Screens.snapshot($0.displays, main: $0.main) }
     }
 
-    func modes(for runtimeID: UInt32) async -> [ModeSpec] { [] }
+    func modes(for runtimeID: UInt32) async -> [ModeSpec] {
+        state.withLock { ($0.catalogs[runtimeID] ?? []).map(\.spec) }
+    }
+
+    func catalog(for runtimeID: UInt32) async -> [CatalogMode] {
+        state.withLock { $0.catalogs[runtimeID] ?? [] }
+    }
+
+    func setCatalog(_ catalog: [CatalogMode], for id: UInt32) { state.withLock { $0.catalogs[id] = catalog } }
 
     func commit(_ plan: ApplyPlan) async -> Result<Void, ApplyFailure> {
         state.withLock { inner in
             if inner.failNext > 0 {
                 inner.failNext -= 1
                 return .failure(.cg(step: "origin:левая", code: 1001))
+            }
+            for step in plan.modeSteps {
+                if let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) {
+                    inner.displays[index].mode = step.to
+                    inner.displays[index].bounds.size = CGSize(width: step.to.width, height: step.to.height)
+                }
             }
             for step in plan.originSteps {
                 if let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) {

@@ -74,9 +74,18 @@ public protocol LayoutApplier: Sendable {
     func commit(_ plan: ApplyPlan) async -> Result<Void, ApplyFailure>
 }
 
-/// Какие режимы есть у экрана (для подбора режима из профиля).
+/// Какие режимы есть у экрана (для подбора режима из профиля и для выбора разрешения владельцем). Только чтение.
 public protocol ModeCatalog: Sendable {
     func modes(for runtimeID: UInt32) async -> [ModeSpec]
+    /// Те же режимы с пометками системы («по умолчанию», «родной»): из них строятся варианты разрешения (`ModeChoices`).
+    func catalog(for runtimeID: UInt32) async -> [CatalogMode]
+}
+
+extension ModeCatalog {
+    /// Каталог без пометок системы: «по умолчанию» тогда выбирается по размеру (`ModeChoices`).
+    public func catalog(for runtimeID: UInt32) async -> [CatalogMode] {
+        await modes(for: runtimeID).map { CatalogMode(spec: $0) }
+    }
 }
 
 // MARK: - Допустимость расстановки

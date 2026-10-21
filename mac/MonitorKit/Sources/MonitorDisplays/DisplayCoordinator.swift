@@ -34,6 +34,10 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     var checking = false
     /// Проверка записи строит план (до заморозки): вторую в это время не начинаем.
     var checkPlanning = false
+    /// Идёт смена разрешения по выбору владельца (`changeMode`): вторую, проверку записи и «Сохранить» в это время не начинаем.
+    var modeChanging = false
+    /// Сколько раз система приняла запись (без ошибки). По нему смена разрешения знает, писала ли она что-нибудь вообще.
+    private(set) var successfulCommits = 0
     /// Кто ждёт итога «Применить сейчас» (`applyNowAndWait`) и таймеры их сроков.
     private var applyWaiters: [UUID: CheckedContinuation<DisplayLayerStatus, Never>] = [:]
     private var applyWaiterTimers: [UUID: Task<Void, Never>] = [:]
@@ -148,6 +152,25 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
         }
     }
 
+    /// Раскладка набора уже переписана (смена разрешения или её откат): тот же путь, что «Применить сейчас», но новый документ стабилизатор
+    /// получает в том же шаге актора, что и просьбу. Через «раскладки изменились» он сначала оценил бы набор по-новому без записи (в тени —
+    /// «стоят не так» и лишнее подтверждение для окон), и только потом начал бы применение.
+    func applyDocumentAndWait(_ document: LayoutDocument, timeout: Duration) async -> DisplayLayerStatus {
+        guard !stopped else { return .failed(.precondition("координатор остановлен")) }
+        guard !checking else { return .failed(.precondition("идёт проверка записи")) }
+        state.document = document
+        state.autoApply = document.autoApply && !document.isReadOnly
+        return await applyNowAndWait(timeout: timeout)
+    }
+
+    /// Кто-то ждёт итога «Применить сейчас» или просьба ещё в силе: идёт применение по нажатию владельца.
+    var applyRequested: Bool { !applyWaiters.isEmpty || state.forceApply }
+
+    var isStopped: Bool { stopped }
+
+    /// Идёт смена разрешения по выбору владельца: экраны вот-вот сменят размер, снимать их как раскладку нельзя.
+    public var isChangingMode: Bool { modeChanging }
+
     /// Срок ожидания вышел: ожидающий получает «не дождалась», а просьба снимается вместе с ним (если больше никто не ждёт). Цикл
     /// дальше идёт как обычно: при выключенном автоприменении он ничего не запишет, а владелец, увидев «не дождалась», нажмёт снова.
     private func expireApplyWaiter(_ id: UUID) {
@@ -230,7 +253,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
             let applier = self.applier
             Task { [weak self] in
                 let result = await applier.commit(plan)
-                await self?.handleAsync(.applyFinished(result))
+                await self?.commitFinished(result)
             }
         case .publish(let phase):
             phaseContinuation.yield(phase)
@@ -250,5 +273,10 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
 
     private func handleAsync(_ event: StabilizerEvent) {
         handle(event)
+    }
+
+    private func commitFinished(_ result: Result<Void, ApplyFailure>) {
+        if case .success = result { successfulCommits += 1 }
+        handle(.applyFinished(result))
     }
 }

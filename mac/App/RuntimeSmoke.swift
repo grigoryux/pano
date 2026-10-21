@@ -134,6 +134,24 @@ enum RuntimeSmoke {
         }
         check("холст: у внешних экранов есть имена из паспорта", canvas.monitors.filter { !$0.isBuiltIn }.allSatisfy { !$0.name.isEmpty })
 
+        // 2а. Разрешения (только чтение, каталоги режимов системы): у каждого подключённого экрана есть варианты — без повторов, от большего
+        // к меньшему, ровно одно «сейчас» и ровно одно «родное» (у договора окна это «по умолчанию» системы). Печатаются числа.
+        func modeText(_ option: DisplayModeOption?) -> String {
+            guard let option else { return "—" }
+            return "\(option.width)×\(option.height)\(option.isHiDPI ? " чёткий" : "")\(option.hz.map { " \(String(format: "%g", $0)) Гц" } ?? "")"
+        }
+        for monitor in canvas.monitors where monitor.presence == .active {
+            let options = await displayAdapter.modeOptions(for: monitor.slot)
+            let current = options.filter(\.isCurrent)
+            let native = options.filter(\.isNative)
+            let ordered = Set(options.map(\.id)).count == options.count
+                && zip(options, options.dropFirst()).allSatisfy { ($0.width, $0.height) > ($1.width, $1.height) }
+            let matchesScreen = current.first.map { CGSize(width: $0.width, height: $0.height) == monitor.bounds.size } ?? false
+            check("разрешения «\(monitor.slot)»: варианты без повторов от большего к меньшему, одно «сейчас» (как на экране) и одно родное",
+                  !options.isEmpty && ordered && current.count == 1 && native.count == 1 && matchesScreen,
+                  "вариантов \(options.count), чётких \(options.filter(\.isHiDPI).count), сейчас \(modeText(current.first)), родное \(modeText(native.first))")
+        }
+
         // 2б. Рабочие столы ДО сохранения раскладки (как при первом запуске: набор незнакомый, не подтверждён): окно всё равно видит
         // столы подключённых экранов — на тех же местах, что плитки холста. Только показ; печатаются числа.
         await windowAdapter.setDesksWatched(true)
@@ -273,6 +291,26 @@ enum RuntimeSmoke {
         check("столы в окне программы: точный источник, у каждого подключённого экрана столы и открытый", throughWindow,
               "экранов \(connected.count), со столами \(withDesktops); окон для холста \(canvasWindows), на открытых столах \(openApps)")
         await windowAdapter.setDesksWatched(false)
+
+        // 6а. Смена разрешения доходит до записи на настоящих каталогах (выбранный вариант → режим системы → план одной транзакцией), запись
+        // отказана применителем самопроверки («запрещена»), и запомненная (временная) раскладка возвращается прежней. Экраны не меняются.
+        if displayState.value?.status == .idle,
+           let target = canvas.monitors.first(where: { $0.presence == .active && !$0.isBuiltIn }) ?? canvas.monitors.first(where: { $0.presence == .active }),
+           let option = await displayAdapter.modeOptions(for: target.slot).first(where: { !$0.isCurrent }) {
+            let before = await store.current().profiles
+            let started = Date()
+            let result = await displayAdapter.setMode(option.id, for: target.slot)
+            let after = await store.current().profiles
+            let refusedWrite = result.kind == .failed && result.message?.contains("запрещена") == true
+            check("разрешение «\(target.slot)» \(modeText(option)): дошло до записи, запись отказана, раскладка прежняя",
+                  refusedWrite && after.map(\.layouts) == before.map(\.layouts),
+                  "\(result.kind), \(String(format: "%.1f", Date().timeIntervalSince(started))) с\(refusedWrite ? "" : ": \(result.message ?? "")")")
+            let calmAgain = await wait(25) { displayState.value?.status == .idle }
+            check("слой экранов после отказанной смены разрешения снова «всё на месте»", calmAgain,
+                  "\(displayState.value.map { "\($0.status)" } ?? "нет состояния")")
+        } else {
+            print("        смена разрешения не проверена: экраны меняются или выбрать нечего")
+        }
 
         // 7. Проверка записи: какие панели выбраны на настоящем наборе — видно по отказу применителя («запрещена»); пока панелей
         // нужного вида нет, проверка отказывает ещё до записи. Экраны не двигаются в обоих случаях.

@@ -31,6 +31,15 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
         var revertTo: [ObservedDisplay]?
         var revertsLeft = 0
         var modes: [UInt32: [ModeSpec]] = [:]
+        /// Каталоги с пометками системы (для выбора разрешения); нет — из `modes` без пометок.
+        var catalogs: [UInt32: [CatalogMode]] = [:]
+        /// Панели, которые режим не принимают: запись проходит без ошибки, положения ставятся, а режим остаётся прежним.
+        var rejectModesOf: Set<UInt32> = []
+        /// После смены режима панель пересоздаётся (как DisplayLink): пропадает на время и возвращается с новым номером.
+        var recreate: [UInt32: (newID: UInt32, hiddenFor: Duration)] = [:]
+        var hidden: (display: ObservedDisplay, until: Duration)?
+        /// Что сделать в момент записи (до неё): например, прочитать файл раскладок.
+        var onCommit: (@Sendable (ApplyPlan) -> Void)?
         var snapshotCalls = 0
     }
 
@@ -43,18 +52,28 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
     }
 
     func snapshot() async -> DisplaySnapshot {
-        state.withLock { inner in
+        let now = clock.now.offset
+        return state.withLock { inner in
             inner.snapshotCalls += 1
+            if let hidden = inner.hidden, now >= hidden.until {
+                inner.displays.append(hidden.display)
+                inner.hidden = nil
+            }
             return DisplaySnapshot(capturedAt: Date(timeIntervalSince1970: 1_760_000_000), displays: inner.displays, mainID: inner.mainID)
         }
     }
 
     func modes(for runtimeID: UInt32) async -> [ModeSpec] {
-        state.withLock { $0.modes[runtimeID] ?? [] }
+        state.withLock { $0.modes[runtimeID] ?? $0.catalogs[runtimeID]?.map(\.spec) ?? [] }
+    }
+
+    func catalog(for runtimeID: UInt32) async -> [CatalogMode] {
+        state.withLock { $0.catalogs[runtimeID] ?? ($0.modes[runtimeID] ?? []).map { CatalogMode(spec: $0) } }
     }
 
     func commit(_ plan: ApplyPlan) async -> Result<Void, ApplyFailure> {
         let now = clock.now.offset
+        state.withLock { $0.onCommit }?(plan)
         return state.withLock { inner -> Result<Void, ApplyFailure> in
             inner.commitAttempts += 1
             if inner.failNextWithCG > 0 {
@@ -65,7 +84,7 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
             for step in plan.originSteps where !known.contains(step.runtimeID) {
                 return .failure(.cg(step: "origin:#\(step.runtimeID)", code: 1001))
             }
-            for step in plan.modeSteps {
+            for step in plan.modeSteps where !inner.rejectModesOf.contains(step.runtimeID) {
                 if let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) {
                     inner.displays[index].mode = step.to
                     inner.displays[index].bounds.size = CGSize(width: step.to.width, height: step.to.height)
@@ -79,6 +98,14 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
             inner.commits.append(plan)
             inner.commitTimes.append(now)
             inner.mainID = inner.displays.first { $0.bounds.origin == .zero }?.runtimeID
+            for step in plan.modeSteps {
+                guard let (newID, hiddenFor) = inner.recreate[step.runtimeID],
+                      let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) else { continue }
+                var display = inner.displays.remove(at: index)
+                display.runtimeID = newID
+                inner.hidden = (display, now + hiddenFor)
+                inner.recreate[step.runtimeID] = nil
+            }
             if inner.revertsLeft > 0, let back = inner.revertTo {
                 inner.revertsLeft -= 1
                 inner.displays = back  // macOS вернула своё до того, как мы успели проверить
@@ -105,6 +132,12 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
     }
 
     func setModes(_ modes: [ModeSpec], for id: UInt32) { state.withLock { $0.modes[id] = modes } }
+    func setCatalog(_ catalog: [CatalogMode], for id: UInt32) { state.withLock { $0.catalogs[id] = catalog } }
+    func rejectModes(of id: UInt32) { state.withLock { _ = $0.rejectModesOf.insert(id) } }
+    func recreateAfterModeChange(of id: UInt32, newID: UInt32, hiddenFor: Duration) {
+        state.withLock { $0.recreate[id] = (newID, hiddenFor) }
+    }
+    func onCommit(_ hook: @escaping @Sendable (ApplyPlan) -> Void) { state.withLock { $0.onCommit = hook } }
 
     var commits: [ApplyPlan] { state.withLock { $0.commits } }
     var commitAttempts: Int { state.withLock { $0.commitAttempts } }

@@ -24,6 +24,8 @@ public actor LayoutStore {
         case readOnly
         case noDisplays
         case unknownProfile
+        /// Раскладку успели изменить другим действием между чтением и записью: чужую правку не затираем.
+        case conflict
         case io(String)
     }
 
@@ -189,6 +191,21 @@ public actor LayoutStore {
         updated.profiles.removeAll { $0.id == id }
         try persist(updated)
         sink.record(LogEvent("layout.deleted", ["profiles": .int(updated.profiles.count)], at: now()))
+    }
+
+    /// Заменить раскладку набора (владелец выбрал экрану другое разрешение — и откат, если система его не приняла). Только если в
+    /// файле сейчас та же раскладка, что прочитал вызывающий (`expected`, сравниваются экраны и их положения): правка, пришедшая между
+    /// чтением и записью, не затирается (`StoreError.conflict`).
+    public func replace(_ profile: DisplayProfile, expecting expected: DisplayProfile) throws {
+        try ensureWritable()
+        var updated = document
+        guard let index = updated.profiles.firstIndex(where: { $0.id == expected.id }) else { throw StoreError.unknownProfile }
+        let stored = updated.profiles[index]
+        guard stored.fingerprint == expected.fingerprint, stored.layouts == expected.layouts, profile.id == expected.id else {
+            throw StoreError.conflict
+        }
+        updated.profiles[index] = profile
+        try persist(updated)
     }
 
     public func setAutoApply(_ enabled: Bool) throws {

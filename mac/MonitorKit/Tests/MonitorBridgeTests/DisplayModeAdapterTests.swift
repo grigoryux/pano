@@ -1,0 +1,161 @@
+import CoreGraphics
+import Foundation
+@testable import MonitorBridge
+import MonitorCore
+import MonitorDisplays
+import MonitorFeatures
+import Testing
+
+// Разрешение экрана для окна: варианты на карточке экрана и «Поставить» — на настоящих координаторе и хранилище, подставной мир и
+// ручные часы. Проверяется то, что видит и нажимает владелец: варианты, итог словами, раскладка набора, холст.
+
+@Suite("Слой экранов для окна: разрешение экрана", .timeLimit(.minutes(1)))
+struct DisplayModeAdapterTests {
+    private static func mode(_ width: Int, _ height: Int, px: (Int, Int)? = nil, hz: Double = 60) -> ModeSpec {
+        ModeSpec(width: width, height: height, pixelWidth: px?.0 ?? width, pixelHeight: px?.1 ?? height, hz: hz)
+    }
+
+    /// Часть каталога правой панели (замер 21.10.2026): родная 2560×1600, «по умолчанию» у системы — чёткий 1280×800.
+    private static let rightCatalog: [CatalogMode] = [
+        CatalogMode(spec: mode(1024, 640)),
+        CatalogMode(spec: mode(1280, 800)),
+        CatalogMode(spec: mode(1280, 800, px: (2560, 1600)), isDefault: true, isNative: true),
+        CatalogMode(spec: mode(1920, 1200)),
+        CatalogMode(spec: mode(2560, 1600), isNative: true),
+    ]
+
+    private func harness(saved: Bool = true, displays: [ObservedDisplay] = Screens.good()) async -> BridgeHarness {
+        let h = BridgeHarness(displays: displays)
+        h.world.setCatalog(Self.rightCatalog, for: 10)
+        await h.start()
+        await h.drive(12)
+        if saved {
+            let result = await h.call { await h.adapter.saveCurrentLayout() }
+            #expect(result.kind == .done, "\(result)")
+            await h.drive(8)
+        }
+        return h
+    }
+
+    @Test("Варианты правой: по одному на размер, от большего к меньшему; «сейчас» — 2560×1600, «родное» — «по умолчанию» системы, чёткий 1280×800")
+    func optionsForSlot() async {
+        let h = await harness()
+        let options = await h.adapter.modeOptions(for: "правая")
+        #expect(options.map(\.id) == ["2560x1600", "1920x1200", "1280x800", "1024x640"])
+        #expect(options.filter(\.isCurrent).map(\.id) == ["2560x1600"])
+        #expect(options.filter(\.isNative).map(\.id) == ["1280x800"])
+        #expect(options.first { $0.id == "1280x800" }?.isHiDPI == true, "из двух 1280×800 — чёткий")
+        #expect(options.allSatisfy { $0.hz == 60 })
+        #expect(options.first == DisplayModeOption(id: "2560x1600", width: 2560, height: 1600, hz: 60, isCurrent: true))
+        #expect(await h.adapter.modeOptions(for: "телевизор").isEmpty, "чужого места нет — вариантов нет")
+    }
+
+    @Test("Варианты есть и до «Запомнить» (место предложено по имени, как на холсте); экран без режимов у системы — пусто")
+    func optionsBeforeSaving() async {
+        let h = await harness(saved: false)
+        #expect(await h.adapter.modeOptions(for: "правая").count == 4)
+        #expect(await h.adapter.modeOptions(for: "левая").map(\.id) == ["2048x1280"], "каталога нет — только то, что стоит сейчас")
+    }
+
+    @Test("Призрак (экрана нет): вариантов нет")
+    func optionsForGhost() async {
+        let h = await harness()
+        h.world.set([Screens.builtin(), Screens.left(), Screens.middle()])
+        #expect(await h.adapter.modeOptions(for: "правая").isEmpty)
+    }
+
+    @Test("«Поставить»: «готово» словами, раскладка набора с новым разрешением, на холсте новый размер, окно видит «применено»")
+    func setModeThroughAdapter() async throws {
+        let h = await harness()
+        let result = await h.call { await h.adapter.setMode("1920x1200", for: "правая") }
+        #expect(result.kind == .done, "\(result)")
+        #expect(result.message == "Разрешение 1920×1200 на правой поставлено и запомнено в раскладке.", "\(result.message ?? "—")")
+        let canvas = await h.adapter.currentMonitors()
+        #expect(canvas.monitor(for: "правая")?.bounds == CGRect(x: 2056, y: -1021, width: 1920, height: 1200))
+        let saved = await h.store.current().profiles.first?.layouts.first { $0.slot == "правая" }
+        #expect(saved?.mode == Self.mode(1920, 1200))
+        await h.drive(1)
+        guard case .applied? = h.last?.status else {
+            Issue.record("окно должно видеть «применено»: \(h.last as Any)")
+            return
+        }
+        #expect(await h.adapter.modeOptions(for: "правая").filter(\.isCurrent).map(\.id) == ["1920x1200"])
+        #expect(await h.adapter.previewDiff()?.isEmpty == true, "«Что изменится» после смены — пусто")
+    }
+
+    @Test("То же разрешение — «менять нечего»; раскладка не запомнена или экраны стоят не так — отказ словами, ничего не записано")
+    func refusalsInWords() async {
+        let same = await harness()
+        #expect(await same.call { await same.adapter.setMode("2560x1600", for: "правая") } == .nothingToDo)
+
+        let fresh = await harness(saved: false)
+        let unsaved = await fresh.adapter.setMode("1920x1200", for: "правая")
+        #expect(unsaved.kind == .refused && unsaved.message?.contains("«Запомнить»") == true, "\(unsaved)")
+
+        let h = await harness()
+        h.world.set(Screens.swapped())
+        await h.reconfigure()
+        await h.drive(10)
+        let differs = await h.adapter.setMode("1920x1200", for: "правая")
+        #expect(differs.kind == .refused && differs.message?.contains("«Вернуть»") == true, "\(differs)")
+        #expect(h.world.commits.isEmpty)
+    }
+
+    @Test("Пока разрешение меняется, «Сохранить», «Удалить» и «Проверка записи» отказывают словами")
+    func otherActionsWaitForModeChange() async throws {
+        let h = await harness()
+        let change = Task { await h.adapter.setMode("1920x1200", for: "правая") }
+        await h.settle()
+        #expect(await h.coordinator.isChangingMode)
+        #expect(await h.adapter.saveCurrentLayout() == .refused(DisplayTexts.modeChangeBusy))
+        let id = try #require(await h.adapter.profiles().first?.id)
+        #expect(await h.adapter.deleteProfile(id) == .refused(DisplayTexts.modeChangeBusy))
+        #expect(await h.adapter.checkWrite(.nudgeRightmost) == .refused(DisplayTexts.modeChangeBusy))
+        await h.drive(30)
+        #expect(await change.value.kind == .done)
+        #expect(await h.adapter.profiles().count == 1, "раскладка не удалена")
+    }
+
+    @Test("Система отказала на записи: «не поставлено» с причиной (а не «панель не приняла»), раскладка набора прежняя")
+    func failureInWords() async {
+        let h = await harness()
+        let before = await h.store.current().profiles
+        h.world.failNextCommits(2)
+        let result = await h.call { await h.adapter.setMode("1920x1200", for: "правая") }
+        #expect(result.kind == .failed, "\(result)")
+        #expect(result.message?.hasPrefix("разрешение 1920×1200 не поставлено: система отказала на записи") == true, "записи не было — панель и не спрашивали: \(result.message ?? "—")")
+        #expect(result.message?.hasSuffix("запомненная раскладка осталась прежней") == true, "\(result.message ?? "—")")
+        #expect(await h.store.current().profiles.map(\.layouts) == before.map(\.layouts))
+    }
+}
+
+@Suite("Тексты итога смены разрешения")
+struct DisplayModeTextsTests {
+    private let wanted = ModeSpec(width: 1920, height: 1200, pixelWidth: 1920, pixelHeight: 1200, hz: 60)
+    private let stayed = ModeSpec(width: 2560, height: 1600, pixelWidth: 2560, pixelHeight: 1600, hz: 60)
+
+    @Test("Запись была, а режим остался прежним — «панель не приняла», с тем, что на ней сейчас")
+    func rejectedAfterWrite() {
+        let report = ModeChangeReport(slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: .overriddenByMacOS), rolledBack: true, wrote: true)
+        #expect(DisplayTexts.modeResult(report) == .failed(
+            "панель не приняла 1920×1200: macOS вернула свою раскладку — на ней 2560×1600, запомненная раскладка осталась прежней"))
+    }
+
+    @Test("Записи не было («слишком часто») — «не поставлено» с причиной, без слов про панель")
+    func notWritten() {
+        let report = ModeChangeReport(slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: .rateLimited), rolledBack: true)
+        #expect(DisplayTexts.modeResult(report) == .failed(
+            "разрешение 1920×1200 не поставлено: слишком много применений за короткое время — пауза — запомненная раскладка осталась прежней"))
+    }
+
+    @Test("Поставлено с соседями; экраны встали не так; отказы — словами с названием кнопки")
+    func otherOutcomes() {
+        let applied = DisplayTexts.modeResult(ModeChangeReport(slot: "ноутбук", to: ModeSpec(width: 1728, height: 1117, pixelWidth: 3456, pixelHeight: 2234, hz: 120), outcome: .applied, moved: ["правая"], wrote: true))
+        #expect(applied == .done(count: 2, message: "Разрешение 1728×1117 на ноутбуке поставлено и запомнено в раскладке. Соседние экраны переставлены вплотную."))
+        let positions = DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .positionsDiffer, wrote: true))
+        #expect(positions.kind == .done && positions.message?.contains("«Вернуть»") == true)
+        #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.differs))).message?.contains("«Вернуть»") == true)
+        #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.noProfile))).message?.contains("«Запомнить»") == true)
+        #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .alreadyCurrent)) == .nothingToDo)
+    }
+}
