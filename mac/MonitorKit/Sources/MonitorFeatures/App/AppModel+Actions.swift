@@ -144,13 +144,15 @@ extension AppModel {
 
     /// «Запомнить»: раскладка экранов, затем окна набора (если есть право). Одно сообщение об итоге обоих.
     func remember() async {
+        // Какую расстановку обновит «Запомнить» — выбранную; когда их больше одной, итог называет её по имени.
+        let arrangement = arrangements.count > 1 ? activeArrangement?.name : nil
         let layout = await displays.saveCurrentLayout()
         var windowsResult: ActionResult?
         if layout.isSuccess, permission == .granted {
             await waitUntilDisplaysCalm()
             windowsResult = await windows.saveWindows(pinned: true)
         }
-        show(ActionMessages.remembered(layout: layout, windows: windowsResult, permission: permission))
+        show(ActionMessages.remembered(layout: layout, windows: windowsResult, permission: permission, arrangement: arrangement))
         if layout.isSuccess { preview = nil }
         await reloadProfiles()
         await reloadCanvas()

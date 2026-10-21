@@ -40,6 +40,15 @@ struct ArrangementsWindowTests {
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1, "нажатие на выбранную ничего не делает")
     }
 
+    @Test("«Запомнить» при нескольких расстановках называет обновлённую по имени")
+    func rememberNamesArrangement() async {
+        let rig = ModelRig()
+        await rig.start()
+        await rig.model.run(.remember)
+        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
+        rig.model.stop()
+    }
+
     @Test("«Запомнить как новую»: экраны, затем окна новой расстановкой «Расстановка 3»; она становится выбранной")
     func newChipSavesArrangement() async {
         let rig = ModelRig()

@@ -68,6 +68,11 @@ public enum Activity: Sendable, Equatable {
 
 /// Тексты итогов действий. Если служба прислала свой текст — берём его, иначе составляем обычную фразу.
 enum ActionMessages {
+    /// «Расстановка запомнена» или «Расстановка «Работа» запомнена» — когда расстановок несколько, видно, какая обновлена.
+    static func rememberedTitle(_ arrangement: String?) -> String {
+        arrangement.map { "Расстановка «\($0)» запомнена" } ?? "Расстановка запомнена"
+    }
+
     /// Итог «Запомнить как новую».
     static func arrangementSaved(_ result: ActionResult, name: String) -> (text: String, tone: StatusTone) {
         switch result.kind {
@@ -155,7 +160,10 @@ enum ActionMessages {
     }
 
     /// Итог «Запомнить»: раскладка экранов и окна одним сообщением.
-    static func remembered(layout: ActionResult, windows: ActionResult?, permission: PermissionState) -> (text: String, tone: StatusTone) {
+    /// - Parameter arrangement: какая расстановка обновлена (выбранная до нажатия); `nil` — первая, у неё имени ещё нет.
+    static func remembered(
+        layout: ActionResult, windows: ActionResult?, permission: PermissionState, arrangement: String? = nil
+    ) -> (text: String, tone: StatusTone) {
         guard layout.isSuccess else { return text(for: layout, subject: .layout) }
         let screens = layout.count.map { RussianText.screens($0) }
         guard let windows else {
@@ -166,9 +174,9 @@ enum ActionMessages {
         switch windows.kind {
         case .done:
             let parts = [screens, windows.count.map { RussianText.windows($0) }].compactMap { $0 }
-            return ("Расстановка запомнена" + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")), .good)
+            return (Self.rememberedTitle(arrangement) + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")), .good)
         case .nothingToDo:
-            return ("Расстановка запомнена" + (screens.map { " · \($0)" } ?? ""), .good)
+            return (Self.rememberedTitle(arrangement) + (screens.map { " · \($0)" } ?? ""), .good)
         case .refused, .failed:
             let reason = windows.message.map { StatusPresenter.capitalized($0) } ?? "окна не записались"
             return ("Экраны запомнены" + (screens.map { " · \($0)" } ?? "") + ", а окна нет: " + reason.lowercasedFirst, .attention)

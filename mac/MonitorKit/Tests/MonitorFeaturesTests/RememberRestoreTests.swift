@@ -11,16 +11,16 @@ import Testing
 struct RememberRestoreTests {
     // MARK: Запомнить
 
-    @Test("«Запомнить»: сначала раскладка экранов, затем окна (закрепляются), одно сообщение «Расстановка запомнена · 4 экрана · 9 окон»")
+    @Test("«Запомнить»: сначала раскладка экранов, затем окна (закрепляются), одно сообщение «Расстановка «Работа» запомнена · 4 экрана · 9 окон»")
     func rememberSavesLayoutThenWindows() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.windows.calls == [.saveWindows(pinned: true)])
-        #expect(rig.model.banner?.text == "Расстановка запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
-        #expect(rig.model.lastAction?.text == "Расстановка запомнена · 4 экрана · 9 окон", "в меню — то же сообщение")
+        #expect(rig.model.lastAction?.text == "Расстановка «Работа» запомнена · 4 экрана · 9 окон", "в меню — то же сообщение")
         #expect(rig.model.activity == nil)
         rig.model.stop()
     }
