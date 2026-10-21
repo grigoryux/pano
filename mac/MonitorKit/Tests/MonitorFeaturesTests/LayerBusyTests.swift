@@ -44,8 +44,8 @@ struct LayerBusyTests {
 
     @Test("Экраны отказали, а окна возвращаются: кнопки окон и «Отменить» выключены — слой окон занят")
     func displaysRefusedWhileWindowsRestore() {
-        let result = combine(display: .degraded(reason: "macOS вернула свою раскладку"), windows: .restoring(done: 2, total: 9))
-        #expect(result.status == .failed(.displayApplyFailed(reason: "macOS вернула свою раскладку")))
+        let result = combine(display: .degraded(reason: "macOS вернула своё положение мониторов"), windows: .restoring(done: 2, total: 9))
+        #expect(result.status == .failed(.displayApplyFailed(reason: "macOS вернула своё положение мониторов")))
         #expect(!result.status.isBusy, "отказ экранов спрятал, что окна возвращаются")
         let a = result.availability
         #expect(!a.saveWindows && !a.applyWindows && !a.undo)
@@ -108,7 +108,7 @@ struct LayerBusyTests {
         }
     }
 
-    @Test("Модель с отказом окон и сбором набора: «Сохранить» гаснет, а подсказка группы «Экраны» говорит почему")
+    @Test("Модель с отказом окон и сбором набора: «Сохранить» гаснет, а подсказка группы «Мониторы» говорит почему")
     func modelWithWindowFailureAndAssemblingDisplays() {
         let model = AppModel.showcase {
             $0.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: now), hasProfile: true, setIsComplete: false)
@@ -116,54 +116,61 @@ struct LayerBusyTests {
         }
         #expect(model.status == .failed(.axUnresponsive))
         #expect(!model.availability.saveLayout && !model.availability.applyLayout)
-        #expect(model.layoutHint == "Подождите: экраны ещё меняются", "кнопки выключены не молча, хотя общее состояние — отказ окон")
-        #expect(model.windowsHint == "Система не отвечает на запросы к окнам")
+        #expect(model.layoutHint == "Подождите: мониторы ещё меняются", "кнопки выключены не молча, хотя общее состояние — отказ окон")
+        #expect(model.windowsHint == "macOS не отвечает на запросы к окнам")
         #expect(model.menuSpec.command(.remember)?.enabled == false && model.menuSpec.command(.restore)?.enabled == false,
                 "в панели из строки меню «Запомнить» и «Вернуть» погашены тем же правилом")
     }
 
     // MARK: Подсказки
 
-    @Test("Подсказки берут занятость из слоёв: у группы «Экраны» — почему ждать, у группы «Окна» — возврат окон")
+    @Test("Подсказки берут занятость из слоёв: у группы «Мониторы» — почему ждать, у группы «Окна» — возврат окон")
     func hintsFollowLayerBusy() {
         let masked = RestoreStatus.failed(.axUnresponsive)
         let displayBusy = ActionContext(setIsComplete: false, displayBusy: true)
-        #expect(ActionHints.displays(status: masked, context: displayBusy) == "Подождите: экраны ещё меняются")
-        #expect(ActionHints.displays(status: .assembling(have: 3, want: 4, since: now), context: displayBusy) == "Ждём остальные экраны набора")
+        #expect(ActionHints.displays(status: masked, context: displayBusy) == "Подождите: мониторы ещё меняются")
+        #expect(ActionHints.displays(status: .assembling(have: 3, want: 4, since: now), context: displayBusy) == "Ждём остальные мониторы набора")
+        let late = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false)
+        #expect(ActionHints.displays(status: .assembling(have: 3, want: 4, since: now), context: displayBusy, missing: late) == "Ждём TriFold-R",
+                "кого ждём, известно — по имени, а не «остальные мониторы»")
         #expect(ActionHints.displays(status: .restoring(done: 0, total: 2), context: displayBusy) == "Идёт возврат — подождите")
 
         let windowsBusy = ActionContext(windowsBusy: true)
-        #expect(ActionHints.displays(status: .restoring(done: 1, total: 9), context: windowsBusy) == nil, "экраны не заняты — подсказки нет")
+        #expect(ActionHints.displays(status: .restoring(done: 1, total: 9), context: windowsBusy) == nil, "мониторы не заняты — подсказки нет")
         #expect(ActionHints.windows(status: .restoring(done: 1, total: 9), context: windowsBusy) == "Идёт возврат окон — подождите")
-        #expect(ActionHints.windows(status: .settling, context: ActionContext(displayBusy: true)) == "Подождите: экраны ещё меняются")
+        #expect(ActionHints.windows(status: .settling, context: ActionContext(displayBusy: true)) == "Подождите: мониторы ещё меняются")
     }
 
-    @Test("Неполный набор при сохранённой раскладке на большее число экранов: «ждёт недостающие экраны», а не «ничего не сохранено»")
+    @Test("Неполный набор, запомненный целиком: «„Вернуть“ заработает, когда подключится TriFold-R», а не «ничего не запомнено»")
     func incompleteSetHintKnowsAboutWaitingProfile() {
         let status = RestoreStatus.incompleteSet(have: 3, want: 4)
         let waiting = ActionContext(hasLayoutProfile: false, setIsComplete: false, savedLayoutWaitsForScreens: true)
-        #expect(ActionHints.displays(status: status, context: waiting) == "Набор неполный; сохранённая раскладка ждёт недостающие экраны")
+        let right = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false)
+        #expect(ActionHints.displays(status: status, context: waiting, missing: right) == "«Вернуть» заработает, когда подключится TriFold-R")
+        #expect(ActionHints.displays(status: status, context: waiting) == "«Вернуть» заработает, когда подключатся все мониторы",
+                "кого не хватает, не понять — без имени")
         let nothing = ActionContext(hasLayoutProfile: false, setIsComplete: false)
-        #expect(ActionHints.displays(status: status, context: nothing) == "Для этого набора экранов ничего не сохранено", "и правда ничего нет")
+        #expect(ActionHints.displays(status: status, context: nothing) == "Этот набор мониторов ещё не запомнен", "и правда ничего нет")
         let complete = ActionContext(hasLayoutProfile: false, setIsComplete: true, savedLayoutWaitsForScreens: true)
-        #expect(ActionHints.displays(status: .noProfile, context: complete) == "Для этого набора экранов ничего не сохранено", "набор полный: ждать нечего")
+        #expect(ActionHints.displays(status: .noProfile, context: complete) == "Этот набор мониторов ещё не запомнен", "набор полный: ждать нечего")
         let have = ActionContext(hasLayoutProfile: true, setIsComplete: false)
-        #expect(ActionHints.displays(status: status, context: have) == "Набор неполный — применять раскладку рано")
+        #expect(ActionHints.displays(status: status, context: have, missing: right) == "«Вернуть» заработает, когда подключится TriFold-R")
     }
 
-    @Test("Модель знает, что сохранённая раскладка ждёт экраны, по призракам на холсте")
+    @Test("Модель знает, что запомненное положение ждёт мониторы, по призракам на холсте, и называет недостающий так же, как состояние")
     func modelDetectsWaitingProfileFromCanvas() {
         let waiting = AppModel.showcase {
             $0.display = DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: false, setIsComplete: false)
             $0.canvas = MonitorFixtures.missingRight
         }
         #expect(waiting.actionContext.savedLayoutWaitsForScreens)
-        #expect(waiting.layoutHint == "Набор неполный; сохранённая раскладка ждёт недостающие экраны")
+        #expect(waiting.layoutHint == "«Вернуть» заработает, когда подключится TriFold-R")
+        #expect(waiting.presentation.subtitle?.contains("TriFold-R") == true, "состояние и подсказка называют один и тот же монитор")
         let nothing = AppModel.showcase {
             $0.display = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
             $0.canvas = MonitorFixtures.completeSet
         }
         #expect(!nothing.actionContext.savedLayoutWaitsForScreens)
-        #expect(nothing.layoutHint == "Для этого набора экранов ничего не сохранено")
+        #expect(nothing.layoutHint == "Этот набор мониторов ещё не запомнен")
     }
 }

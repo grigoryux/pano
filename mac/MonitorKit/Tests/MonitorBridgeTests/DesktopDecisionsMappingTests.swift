@@ -69,21 +69,21 @@ struct DesktopDecisionsMappingTests {
         #expect(infos.first { $0.setID == "набор-Б" }?.pinnedDesktops == nil)
     }
 
-    @Test("«Запомнить» отказало: стол сменился во время записи — так и сказано; экраны изменились — прежний текст")
+    @Test("«Запомнить» отказало: стол сменился во время записи — так и сказано; мониторы изменились — своим текстом")
     func saveAbortReasons() {
         let desktop = WindowMapping.saveResult(SaveReport(outcome: .aborted, desktopChanged: true))
         #expect(desktop.kind == .failed && desktop.message?.contains("рабочий стол сменился") == true, "\(desktop)")
         let displays = WindowMapping.saveResult(SaveReport(outcome: .aborted))
-        #expect(displays.message == "экраны изменились во время записи — повторите")
+        #expect(displays.message == "мониторы изменились, пока окна запоминались — повторите")
     }
 
-    @Test("«Вернуть» отказало: рабочий стол сменился, пока программа искала окна, — так и сказано, ничего не сдвинуто; экраны изменились — прежний текст")
+    @Test("«Вернуть» отказало: рабочий стол сменился посреди поиска окон — так и сказано, ничего не сдвинуто; мониторы изменились — своим текстом")
     func restoreAbortReasons() {
         let desktop = WindowMapping.restoreReport(RestoreReport(outcome: .aborted, desktopChanged: true), dryRun: false)
-        #expect(desktop.refusal == "рабочий стол сменился, пока программа искала окна, — ничего не сдвинуто, нажмите «Вернуть» ещё раз")
+        #expect(desktop.refusal == "рабочий стол сменился посреди поиска окон — ничего не сдвинуто, нажмите «Вернуть» ещё раз")
         #expect(desktop.planned == 0 && desktop.moved == 0)
         let displays = WindowMapping.restoreReport(RestoreReport(outcome: .aborted), dryRun: false)
-        #expect(displays.refusal == "экраны изменились во время возврата окон — повторите")
+        #expect(displays.refusal == "мониторы изменились во время возврата окон — повторите")
     }
 
     @Test("Оранжевая рамка окна холста доходит до окна программы как есть")

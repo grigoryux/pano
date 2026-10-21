@@ -60,7 +60,7 @@ public final class AppModel {
     public internal(set) var settings = AppSettingsValues()
     public internal(set) var installedUpdate: InstalledUpdate?
     public internal(set) var relaunching = false
-    /// «Сейчас» модели: обновляется при каждом событии и раз в секунду, пока на экране «ждём экраны N с».
+    /// «Сейчас» модели: обновляется при каждом событии и раз в секунду, пока на экране «Ждём TriFold-R · 7 с».
     public internal(set) var now: Date
     /// Что выполняется по нажатию владельца; пока не `nil` — остальные действия не запускаются.
     public internal(set) var activity: Activity?
@@ -183,10 +183,11 @@ public final class AppModel {
     public var presentation: StatusPresentation {
         // Окна не на своих местах — только пока окно открыто: тогда слой окон следит за столами и число свежее. С закрытым окном
         // слой окна не держит (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
+        // Предел ожидания недостающего монитора — из настроек («Ждём TriFold-R · 7 с из 45»).
         StatusPresenter.present(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore,
             misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, arrangement: activeArrangementNameIfMany,
-            missing: missingScreen)
+            missing: missingScreen, waitLimit: settings.tuning.partialSetSeconds)
     }
 
     public var actionContext: ActionContext {
@@ -216,9 +217,10 @@ public final class AppModel {
         MenuSpec.make(status: status, presentation: presentation, context: actionContext, timeZone: timeZone)
     }
 
-    /// Почему кнопки группы «Экраны» не нажимаются (нет — всё доступно).
+    /// Почему кнопки группы «Мониторы» не нажимаются (нет — всё доступно). Кого не хватает — тот же, что у состояния:
+    /// «„Вернуть“ заработает, когда подключится TriFold-R».
     public var layoutHint: String? {
-        ActionHints.displays(status: status, context: actionContext)
+        ActionHints.displays(status: status, context: actionContext, missing: missingScreen)
     }
 
     /// То же для группы «Окна».
@@ -373,7 +375,7 @@ public final class AppModel {
 
     // MARK: Секундные «тики»
 
-    /// Пока на экране «Ждём экраны N из M · K с», раз в секунду обновляется `now`; в остальных состояниях таймера нет.
+    /// Пока на экране «Ждём TriFold-R · K с из 45», раз в секунду обновляется `now`; в остальных состояниях таймера нет.
     func updateTicker() {
         if status.isTimeDependent {
             guard tickerTask == nil else { return }
@@ -402,7 +404,7 @@ public final class AppModel {
         isWindowVisible = true
         pushDesksWatch()
         // «Сейчас» обновляется событиями слоёв и секундным тиком лишь пока идёт ожидание; в тихий день оно могло отстать на часы,
-        // и «Раскладка запомнена сегодня в 15:30» на панели «Профили» после полуночи стала бы неправдой.
+        // и «Мониторы запомнены сегодня в 15:30» на панели «Профили» после полуночи стало бы неправдой.
         refreshClock()
         refreshInstalled()
         loginItem.refresh()

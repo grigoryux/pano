@@ -99,7 +99,7 @@ struct MonitorsCanvas: View {
             Image(systemName: "display.trianglebadge.exclamationmark")
                 .font(.system(size: 22, weight: .regular))
                 .foregroundStyle(Palette.neutral)
-            Text("Нет данных об экранах")
+            Text("Нет данных о мониторах")
                 .font(Typo.row)
                 .foregroundStyle(.secondary)
         }

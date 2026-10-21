@@ -10,7 +10,10 @@ import MonitorFeatures
 // ═══════════════════════════════════════════════════════════════════════════════
 
 enum DisplayMapping {
-    static let builtInLabel = "Встроенный дисплей"
+    /// Подпись встроенного экрана. По подписи слой затемнения находит экран (`ScreenDimmer.label`): менять — в обоих местах.
+    static let builtInLabel = "Экран ноутбука"
+    /// Подпись монитора, имя которого система не прислала (у `ScreenDimmer.label` — такая же).
+    static let unnamedLabel = "Монитор"
 
     // MARK: Состояние
 
@@ -134,7 +137,7 @@ enum DisplayMapping {
 
     // MARK: Разница
 
-    /// «Показать, что изменится»: что сдвинет и переключит «Применить сейчас». `nil` — сравнивать не с чем.
+    /// «Что изменится»: что сдвинет и переключит «Вернуть». `nil` — сравнивать не с чем.
     static func diff(snapshot: DisplaySnapshot, document: LayoutDocument) -> LayoutDiff? {
         let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
         guard let profile = candidates.complete ?? candidates.partial?.profile else { return nil }
@@ -162,18 +165,38 @@ enum DisplayMapping {
             guard let layout = profile.layouts.first(where: { $0.slot == slot }) else { continue }
             changes.append(.init(slot: slot, name: label(for: layout), kind: .missing))
         }
-        return LayoutDiff(changes: changes, persistence: persistence(snapshot: snapshot, profile: profile, document: document))
+        let way = persistence(snapshot: snapshot, profile: profile, document: document)
+        return LayoutDiff(changes: changes, persistence: way.persistence, sessionReasons: way.reasons)
     }
 
-    /// Как запишется раскладка — по плану применения (тот же планировщик, что исполнит запись): насовсем только для полного набора с
-    /// однозначным опознанием и без лишних экранов, которые пришлось бы припарковать. Когда для плана нужны режимы экранов (их у чистой
-    /// функции нет), способ не называем: его выберет слой при записи.
-    static func persistence(snapshot: DisplaySnapshot, profile: DisplayProfile, document: LayoutDocument) -> LayoutDiff.Persistence? {
+    /// Как запишется положение мониторов — по плану применения (тот же планировщик, что исполнит запись): насовсем только для полного
+    /// набора с однозначным опознанием и без лишних мониторов, которые пришлось бы отодвинуть. Когда для плана нужны режимы мониторов
+    /// (их у чистой функции нет), способ не называем: его выберет слой при записи.
+    ///
+    /// «Только до выхода из системы» — с причинами по именам: кого из набора нет, какие лишние мониторы план отодвигает, опознаны ли
+    /// мониторы набора уверенно (те же условия, что у планировщика). Не подошло ни одно — причин нет, окно скажет общими словами.
+    static func persistence(
+        snapshot: DisplaySnapshot, profile: DisplayProfile, document: LayoutDocument
+    ) -> (persistence: LayoutDiff.Persistence?, reasons: [LayoutDiff.SessionReason]) {
         switch ApplyPlanner.plan(
             snapshot: snapshot, profile: profile, assignments: document.assignments, overrides: document.overrides, allowPartial: true
         ) {
-        case .success(let plan): plan.option == .permanently && plan.isComplete ? .permanent : .session
-        case .failure: nil
+        case .success(let plan):
+            if plan.option == .permanently && plan.isComplete { return (.permanent, []) }
+            let bindings = ProfileMatcher.bind(snapshot: snapshot, profile: profile)
+            var reasons: [LayoutDiff.SessionReason] = []
+            let missing = bindings.filter { $0.display == nil }.map { label(for: $0.layout) }
+            if !missing.isEmpty { reasons.append(.missing(missing)) }
+            let extra = plan.parkedExtras.compactMap { id in snapshot.displays.first { $0.runtimeID == id }.map { label(for: $0) } }
+            if !extra.isEmpty { reasons.append(.extra(extra)) }
+            let resolutions = IdentityResolver.resolve(snapshot: snapshot, assignments: document.assignments, overrides: document.overrides)
+            let uncertain = bindings.compactMap(\.display).contains { display in
+                resolutions.first { $0.runtimeID == display.runtimeID }?.confidence != .high
+            }
+            if uncertain { reasons.append(.uncertain) }
+            return (.session, reasons)
+        case .failure:
+            return (nil, [])
         }
     }
 
@@ -222,7 +245,7 @@ enum DisplayMapping {
 
     static func label(for display: ObservedDisplay) -> String {
         if display.evidence.isBuiltin { return builtInLabel }
-        return display.evidence.name.isEmpty ? "Экран" : display.evidence.name
+        return display.evidence.name.isEmpty ? unnamedLabel : display.evidence.name
     }
 
     static func label(for layout: SlotLayout) -> String {

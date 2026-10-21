@@ -38,7 +38,7 @@ public struct CanvasCard: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 CardTitle(
-                    text: "Экраны",
+                    text: "Мониторы",
                     trailing: canvas.monitors.isEmpty ? nil : "Подключено \(canvas.connectedCount) из \(canvas.monitors.count)"
                 )
                 MonitorsCanvas(
@@ -66,7 +66,7 @@ private struct CanvasLegend: View {
     var body: some View {
         FlowLayout(spacing: 14, lineSpacing: 4) {
             item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(DeskTones.screen)
-                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(DeskTones.bezel, lineWidth: 1))), "экран")
+                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(DeskTones.bezel, lineWidth: 1))), "монитор")
             item(AnyView(RoundedRectangle(cornerRadius: 2, style: .continuous).fill(DeskTones.window)
                 .overlay(RoundedRectangle(cornerRadius: 2, style: .continuous).strokeBorder(DeskTones.windowEdge, lineWidth: 1))), "окно")
             if showsMisplaced {
@@ -78,10 +78,10 @@ private struct CanvasLegend: View {
                     .strokeBorder(Palette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "куда встанет окно")
             }
             item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .strokeBorder(Palette.neutral, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "экрана нет")
+                .strokeBorder(Palette.neutral, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "монитора нет")
             if showsWaiting {
                 item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .strokeBorder(Palette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "ждём экран")
+                    .strokeBorder(Palette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "ждём монитор")
             }
         }
         .accessibilityHidden(true)
@@ -122,20 +122,14 @@ struct PreviewCard: View {
                     .registerFrame("preview.close")
                 }
                 if preview.layout == nil && preview.windows == nil {
-                    HintLine(text: "Сравнивать не с чем: для этого набора экранов ничего не сохранено.")
+                    HintLine(text: "Сравнивать не с чем: положение этих мониторов не запомнено.")
                 } else {
                     if let layout = preview.layout {
-                        section("Экраны") {
-                            if layout.isEmpty {
-                                line("Раскладка уже верна — менять нечего", symbol: "checkmark.circle.fill", tone: Palette.green)
-                            } else {
-                                ForEach(layout.changes) { change in
-                                    line(change.text, symbol: symbol(for: change), tone: change.kind == .missing ? Palette.neutral : Palette.blue)
-                                }
-                                if let persistence = layout.persistence {
-                                    let row = PreviewPresenter.persistenceLine(persistence)
-                                    line(row.text, symbol: row.symbol, tone: row.tone.palette)
-                                }
+                        section("Мониторы") {
+                            // Что сказать, решает `PreviewPresenter`: пара, поменявшаяся местами, — одной строкой, без координат;
+                            // причина «только до выхода из системы» — по имени монитора.
+                            ForEach(PreviewPresenter.layoutLines(layout)) { row in
+                                line(row.text, symbol: row.symbol, tone: row.tone.palette)
                             }
                         }
                     }
@@ -175,11 +169,4 @@ struct PreviewCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func symbol(for change: LayoutDiff.Change) -> String {
-        switch change.kind {
-        case .move: "arrow.right"
-        case .resize: "arrow.up.left.and.arrow.down.right"
-        case .missing: "minus.circle"
-        }
-    }
 }

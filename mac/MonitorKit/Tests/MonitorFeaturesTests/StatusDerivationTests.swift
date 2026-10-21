@@ -66,8 +66,8 @@ struct StatusDerivationTests {
     @Test("Отказы выше всего: повреждённый файл, слой экранов, слой окон, молчащий Accessibility")
     func failuresWin() {
         #expect(derive(permission: .notGranted, display: .storeCorrupt) == .failed(.storeCorrupt))
-        #expect(derive(display: .unavailable(reason: "слой не подключён"), windows: .unavailable(reason: "слой не подключён"))
-            == .failed(.displayLayer(reason: "слой не подключён")), "оба слоя не подключены — одна ошибка, про экраны")
+        #expect(derive(display: .unavailable(reason: NotConnected.displaysReason), windows: .unavailable(reason: NotConnected.windowsReason))
+            == .failed(.displayLayer(reason: NotConnected.displaysReason)), "оба слоя не подключены — одна ошибка, про мониторы")
         #expect(derive(display: .degraded(reason: "macOS вернула своё")) == .failed(.displayApplyFailed(reason: "macOS вернула своё")),
                 "не удалось применить — не то же самое, что слой не работает")
         #expect(derive(windows: .unavailable(reason: "нет Accessibility")) == .failed(.windowLayer(reason: "нет Accessibility")))

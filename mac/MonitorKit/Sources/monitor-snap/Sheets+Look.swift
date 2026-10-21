@@ -92,7 +92,7 @@ private func desktopSheets() -> [Sheet] {
 @MainActor
 private func headerSheet() -> Sheet {
     let cases: [(String, AppModel)] = [
-        ("1 · обычный день: «pano», значок прав, капсула «Профили · Настройки»", AppModel.showcase { _ in }),
+        ("1 · обычный день: «pano», значок прав, капсула «Расстановки · Настройки»", AppModel.showcase { _ in }),
         ("2 · нужен доступ: оранжевая кнопка с подписью", AppModel.showcase { $0.permission = .notGranted }),
         ("3 · поставлена новая сборка: «Перезапустить»", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }),
         ("4 · открыты настройки: значок отмечен", AppModel.showcase { $0.pane = .settings }),
@@ -141,7 +141,8 @@ private func brandSheet() -> Sheet {
                 VStack(alignment: .leading, spacing: 28) {
                     HStack(alignment: .bottom, spacing: 40) {
                         ForEach([48.0, 24.0, 14.0, 12.0], id: \.self) { height in
-                            VStack(alignment: .leading, spacing: 10) {
+                            // Подпись ниже хвоста «p» (выносной элемент уходит под строчные примерно на треть их высоты).
+                            VStack(alignment: .leading, spacing: 10 + height * 0.4) {
                                 PanoWordmark(xHeight: height)
                                 CellLabel(text: "строчные \(Int(height)) pt")
                             }
@@ -169,10 +170,11 @@ private func brandSheet() -> Sheet {
 private func iconSheet() -> Sheet {
     let entries: [(String, String)] = [
         ("Запомнить", PanoIcon.remember), ("Вернуть", PanoIcon.restore), ("Отменить", PanoIcon.undo),
-        ("Что изменится", PanoIcon.preview), ("Профили", PanoIcon.profiles),
+        ("Что изменится", PanoIcon.preview), ("Расстановки", PanoIcon.profiles),
         ("Настройки", PanoIcon.settings), ("Права", PanoIcon.access), ("Открыть окно", PanoIcon.openWindow),
         ("Выйти", PanoIcon.quit), ("Яркость", PanoIcon.brightnessHigh), ("Встроенный экран", PanoIcon.builtInDisplay),
-        ("Внешний экран", PanoIcon.externalDisplay), ("Во весь экран", PanoIcon.fullScreen), ("Перезапустить", PanoIcon.relaunch),
+        ("Внешний монитор", PanoIcon.externalDisplay), ("Во весь экран", PanoIcon.fullScreen), ("Перезапустить", PanoIcon.relaunch),
+        ("Разрешение", PanoIcon.resolution), ("DisplayLink", PanoIcon.displayLink),
     ]
     return Sheet(
         name: "icons", width: 1180,

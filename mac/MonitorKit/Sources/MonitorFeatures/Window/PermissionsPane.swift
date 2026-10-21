@@ -12,7 +12,7 @@ struct PermissionsPane: View {
     var body: some View {
         PaneContainer(
             title: "Права",
-            subtitle: "Что программе нужно от macOS и зачем. Системный запрос показывает только кнопка «Выдать доступ…»."
+            subtitle: "Что \(model.appName) нужно от macOS и зачем."
         ) {
             RowGroup {
                 let rows = model.checklist
@@ -20,9 +20,6 @@ struct PermissionsPane: View {
                     if index > 0 { GroupDivider(inset: 46) }
                     PermissionRowView(row: row, model: model)
                 }
-            }
-            if model.permission == .grantedToEarlierBuild {
-                HintLine(text: "Право «залипло»: переключатель в настройках включён, а эта сборка не доверена. Выключите его и включите заново.")
             }
         }
     }

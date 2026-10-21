@@ -63,7 +63,7 @@ struct ArrangementsWindowTests {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 монитора · 9 окон", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 

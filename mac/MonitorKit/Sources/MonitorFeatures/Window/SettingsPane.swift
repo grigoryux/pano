@@ -17,7 +17,7 @@ struct SettingsPane: View {
             RowGroup {
                 toggleRow(
                     title: "Возвращать само",
-                    subtitle: "После сна и переподключения экраны и окна встают на свои места сами. Когда выключено, без «Вернуть» ничего не двигается — так удобно проверить программу в первые дни.",
+                    subtitle: "После сна и переподключения мониторы и окна встают на свои места сами. Когда выключено, без «Вернуть» ничего не двигается — так удобно проверить программу в первые дни.",
                     isOn: Binding(get: { model.settings.autoRestore }, set: { model.perform(.setAutoRestore($0)) }),
                     testID: "settings.autoRestore",
                     enabled: model.availability.autoRestore

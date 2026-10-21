@@ -41,7 +41,7 @@ public enum MonitorFixtures {
         [
             CanvasMonitor(slot: left, name: "TriFold-L", bounds: leftBounds, presence: .active, link: .direct),
             CanvasMonitor(slot: middle, name: "TriFold-M", bounds: middleBounds, presence: .active, link: .direct),
-            CanvasMonitor(slot: laptop, name: "Встроенный дисплей", bounds: laptopBounds, presence: .active, isBuiltIn: true, link: .direct),
+            CanvasMonitor(slot: laptop, name: "Экран ноутбука", bounds: laptopBounds, presence: .active, isBuiltIn: true, link: .direct),
             CanvasMonitor(slot: right, name: "TriFold-R", bounds: rightBounds, presence: presence, link: .displayLink),
         ]
     }
@@ -223,7 +223,7 @@ public enum MonitorFixtures {
             DisplayProfileSummary(
                 id: "9f3ac01b27d4",
                 screens: [
-                    .init(slot: laptop, name: "Встроенный дисплей"),
+                    .init(slot: laptop, name: "Экран ноутбука"),
                     .init(slot: left, name: "TriFold-L"),
                     .init(slot: middle, name: "TriFold-M"),
                     .init(slot: right, name: "TriFold-R"),
@@ -234,7 +234,7 @@ public enum MonitorFixtures {
             DisplayProfileSummary(
                 id: "2be8d5a90c11",
                 screens: [
-                    .init(slot: laptop, name: "Встроенный дисплей"),
+                    .init(slot: laptop, name: "Экран ноутбука"),
                     .init(slot: left, name: "TriFold-L"),
                     .init(slot: middle, name: "TriFold-M"),
                 ],
@@ -243,7 +243,7 @@ public enum MonitorFixtures {
             ),
             DisplayProfileSummary(
                 id: "c4417e6d9a03",
-                screens: [.init(slot: laptop, name: "Встроенный дисплей")],
+                screens: [.init(slot: laptop, name: "Экран ноутбука")],
                 savedAt: ago(86_400 * 2 + 3_600 * 7),
                 isCurrent: true
             ),
@@ -305,7 +305,7 @@ public enum MonitorFixtures {
     // MARK: Состояния
 
     /// По одному примеру каждого состояния (для листов, меню-макетов и тестов «каждое состояние рисуется»).
-    /// Ждём экраны — 3 из 4 уже 7 секунд (как в «Ждём экраны 3 из 4 · 7 с»).
+    /// Ждём монитор — 3 из 4 уже 7 секунд (как в «Ждём ещё 1 монитор · 7 с»).
     public static func allStatuses(now: Date = referenceNow) -> [(name: String, status: RestoreStatus)] {
         [
             ("needsPermission", .needsPermission(.notGranted)),
@@ -322,9 +322,9 @@ public enum MonitorFixtures {
             ("noProfile", .noProfile),
             ("failed-storeCorrupt", .failed(.storeCorrupt)),
             ("failed-axUnresponsive", .failed(.axUnresponsive)),
-            ("failed-displayLayer", .failed(.displayLayer(reason: "слой не подключён"))),
-            ("failed-displayApply", .failed(.displayApplyFailed(reason: "macOS вернула свою раскладку"))),
-            ("failed-windowLayer", .failed(.windowLayer(reason: "слой не подключён"))),
+            ("failed-displayLayer", .failed(.displayLayer(reason: NotConnected.displaysReason))),
+            ("failed-displayApply", .failed(.displayApplyFailed(reason: "macOS вернула своё положение мониторов"))),
+            ("failed-windowLayer", .failed(.windowLayer(reason: NotConnected.windowsReason))),
         ]
     }
 

@@ -95,6 +95,8 @@ struct PanelMock<Content: View>: View {
             .background(scheme == .dark ? Color(hex: 0x1E2026).opacity(0.80) : Color.white.opacity(0.58))
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(scheme == .dark ? 0.14 : 0.55), lineWidth: 1))
+            // Тень — у панели целиком: без слоя-группы `.shadow` ложится на каждый слой внутри (красная «Удалить», пустая карточка).
+            .compositingGroup()
             .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.16), radius: 18, y: 8)
     }
 }

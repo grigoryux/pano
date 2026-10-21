@@ -11,27 +11,27 @@ import Testing
 struct RememberRestoreTests {
     // MARK: Запомнить
 
-    @Test("«Запомнить»: сначала раскладка экранов, затем окна (закрепляются), одно сообщение «Расстановка «Работа» запомнена · 4 экрана · 9 окон»")
+    @Test("«Запомнить»: сначала мониторы, затем окна (закрепляются), одно сообщение «Расстановка «Работа» запомнена · 4 монитора · 9 окон»")
     func rememberSavesLayoutThenWindows() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.windows.calls == [.saveWindows(pinned: true)])
-        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 монитора · 9 окон", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
-        #expect(rig.model.lastAction?.text == "Расстановка «Работа» запомнена · 4 экрана · 9 окон", "в меню — то же сообщение")
+        #expect(rig.model.lastAction?.text == "Расстановка «Работа» запомнена · 4 монитора · 9 окон", "в меню — то же сообщение")
         #expect(rig.model.activity == nil)
         rig.model.stop()
     }
 
-    @Test("Права на окна нет: экраны запоминаются, окна не трогаются, сообщение говорит прямо «нужен доступ»")
+    @Test("Права на окна нет: мониторы запоминаются, окна не трогаются, сообщение говорит прямо «нужен доступ»")
     func rememberWithoutPermission() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
         await rig.model.run(.remember)
         #expect(rig.windows.calls.isEmpty, "без права слой окон не зовём")
-        #expect(rig.model.banner?.text == "Экраны запомнены · 4 экрана · окна не записаны: нужен доступ", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы запомнены, а окна нет: нужен доступ", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -48,13 +48,13 @@ struct RememberRestoreTests {
         rig.model.stop()
     }
 
-    @Test("Экраны запомнены, а окна нет (нет окон для записи): сообщение называет оба итога, цвет внимания")
+    @Test("Мониторы запомнены, а окна нет (нет окон для записи): сообщение называет оба итога, главное — в начале, цвет внимания")
     func rememberWindowsRefused() async {
         let rig = ModelRig()
         await rig.start()
-        rig.windows.saveResult = .refused("нет окон, которые можно записать: откройте нужные программы и расставьте их")
+        rig.windows.saveResult = .refused("нет окон, которые можно запомнить, — откройте нужные программы")
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Экраны запомнены · 4 экрана, а окна нет: нет окон, которые можно записать: откройте нужные программы и расставьте их",
+        #expect(rig.model.banner?.text == "Мониторы запомнены, а окна нет: нет окон, которые можно запомнить, — откройте нужные программы",
                 "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
@@ -80,7 +80,7 @@ struct RememberRestoreTests {
 
     // MARK: Вернуть
 
-    @Test("«Вернуть»: сначала раскладка экранов, затем окна; одно сообщение «Расстановка возвращена: …»")
+    @Test("«Вернуть»: сначала мониторы, затем окна; одно короткое сообщение «Расстановка возвращена · 2 монитора и 9 окон»")
     func restoreAppliesLayoutThenWindows() async {
         let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
         await rig.start()
@@ -88,12 +88,12 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(rig.displays.calls.contains(.applyNow))
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена: экраны сдвинуты (2); окна возвращены (9)", "у набора две расстановки — итог называет выбранную: \(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена · 2 монитора и 9 окон", "у набора две расстановки — итог называет выбранную: \(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
         rig.model.stop()
     }
 
-    @Test("Экраны уже стоят верно (слой говорит «всё на месте»): раскладку не трогаем и не ждём, возвращаются только окна")
+    @Test("Мониторы уже стоят верно (слой говорит «всё на месте»): мониторы не трогаем и не ждём, возвращаются только окна")
     func restoreOnlyWindows() async {
         let rig = ModelRig()
         await rig.start()
@@ -101,7 +101,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(!rig.displays.calls.contains(.applyNow), "раскладка верна — полный цикл с паузой на тишину не нужен")
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена: окна возвращены (3)", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена · 3 окна", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -128,15 +128,15 @@ struct RememberRestoreTests {
         rig.model.stop()
     }
 
-    @Test("Раскладка не вернулась: окна не трогаем (они привязаны к экранам), сообщение — отказ слоя экранов")
+    @Test("Мониторы не встали на места: окна не трогаем (они привязаны к мониторам), сообщение — что не вышло и почему")
     func restoreStopsWhenLayoutFails() async {
         let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
         await rig.start()
-        rig.displays.applyResult = .failed("macOS вернула свою раскладку")
+        rig.displays.applyResult = .failed("macOS вернула своё положение мониторов")
         await rig.model.run(.restore)
         #expect(rig.windows.calls.isEmpty)
         #expect(rig.model.banner?.tone == .bad)
-        #expect(rig.model.banner?.text.contains("macOS вернула свою раскладку") == true, "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Не получилось поставить мониторы на места: macOS вернула своё положение мониторов", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -153,38 +153,38 @@ struct RememberRestoreTests {
         rig.model.stop()
     }
 
-    @Test("Слой окон отказал (нет права, экраны не подтверждены): сообщение объясняет, экраны при этом возвращены")
+    @Test("Слой окон отказал (нет права, мониторы ещё меняются): сообщение объясняет, мониторы при этом поставлены на места")
     func restoreWindowsRefused() async {
         let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
         await rig.start()
         rig.displays.applyResult = .done(count: 2)
-        rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 0, moved: 0, refusal: "экраны ещё не подтверждены — подождите несколько секунд")
+        rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 0, moved: 0, refusal: "мониторы ещё меняются — повторите через несколько секунд")
         await rig.model.run(.restore)
-        #expect(rig.model.banner?.text == "Экраны возвращены, а окна нет: экраны ещё не подтверждены — подождите несколько секунд", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы поставлены на места, а окна нет: мониторы ещё меняются — повторите через несколько секунд", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
 
-    @Test("Права на окна нет: экраны возвращены, а окна не тронуты — и сообщение так и говорит, а не «Всё уже на месте»")
+    @Test("Права на окна нет: мониторы поставлены на места, а окна не тронуты — и сообщение так и говорит, а не «Всё уже на месте»")
     func restoreWithoutPermissionSaysWindowsUntouched() async {
         let rig = ModelRig(permission: .notGranted, display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
         await rig.start()
         rig.displays.applyResult = .done(count: 2)
         await rig.model.run(.restore)
         #expect(rig.windows.calls.isEmpty, "без права слой окон не зовём")
-        #expect(rig.model.banner?.text == "Экраны возвращены, окна не тронуты: нужен «Универсальный доступ» — откройте «Права»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы поставлены на места, а окна не тронуты: нужен «Универсальный доступ» — откройте «Права»", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
 
-    @Test("Экраны и так на месте, права на окна нет: «Экраны на месте, окна не тронуты: …» — внимание, а не «Всё уже на месте»")
+    @Test("Мониторы и так на местах, права на окна нет: «Мониторы на местах, а окна не тронуты: …» — внимание, а не «Всё уже на месте»")
     func restoreLayoutFineWithoutPermission() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
         await rig.model.run(.restore)
         #expect(!rig.displays.calls.contains(.applyNow))
         #expect(rig.windows.calls.isEmpty)
-        #expect(rig.model.banner?.text == "Экраны на месте, окна не тронуты: нужен «Универсальный доступ» — откройте «Права»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронуты: нужен «Универсальный доступ» — откройте «Права»", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -195,7 +195,7 @@ struct RememberRestoreTests {
         await rig.start()
         await rig.model.run(.restore)
         #expect(rig.windows.calls.isEmpty)
-        #expect(rig.model.banner?.text == "Экраны на месте, окна не тронуты: доступ к окнам ещё не проверен", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронуты: доступ к окнам ещё не проверен", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }

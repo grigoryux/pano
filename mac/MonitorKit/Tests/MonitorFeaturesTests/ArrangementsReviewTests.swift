@@ -54,17 +54,17 @@ struct ArrangementsReviewTests {
     @Test("Мониторы набора в «Расстановках» — слева направо, ноутбук последним: по холсту, а без него — по месту из имени")
     func setScreensOrder() throws {
         let screens = try #require(MonitorFixtures.profiles().first).screens
-        #expect(screens.first?.name == "Встроенный дисплей", "слой экранов отдаёт ноутбук первым")
-        let expected = ["TriFold-L", "TriFold-M", "TriFold-R", "Встроенный дисплей"]
+        #expect(screens.first?.name == "Экран ноутбука", "слой экранов отдаёт ноутбук первым")
+        let expected = ["TriFold-L", "TriFold-M", "TriFold-R", "Экран ноутбука"]
         #expect(ProfilesPane.ordered(screens, on: MonitorFixtures.monitors()).map(\.name) == expected, "по холсту")
         #expect(ProfilesPane.ordered(screens, on: []).map(\.name) == expected, "без холста — по месту из имени")
         var swapped = MonitorFixtures.monitors()
         swapped[0].bounds.origin.x = 8
         swapped[1].bounds.origin.x = -2040
-        #expect(ProfilesPane.ordered(screens, on: swapped).map(\.name) == ["TriFold-M", "TriFold-L", "TriFold-R", "Встроенный дисплей"],
+        #expect(ProfilesPane.ordered(screens, on: swapped).map(\.name) == ["TriFold-M", "TriFold-L", "TriFold-R", "Экран ноутбука"],
                 "средняя стоит левее левой — так и показано")
         let trio = MonitorFixtures.profiles()[1].screens
-        #expect(ProfilesPane.ordered(trio, on: MonitorFixtures.monitors()).map(\.name) == ["TriFold-L", "TriFold-M", "Встроенный дисплей"])
+        #expect(ProfilesPane.ordered(trio, on: MonitorFixtures.monitors()).map(\.name) == ["TriFold-L", "TriFold-M", "Экран ноутбука"])
     }
 
     // MARK: Когда погашено
@@ -96,9 +96,10 @@ struct ArrangementsReviewTests {
         #expect(await short(DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true)) == "Сначала «Вернуть»")
         #expect(await short(DisplayLayerState(status: .degraded(reason: "macOS вернула своё"), hasProfile: true, setIsComplete: true)) == "Сначала «Вернуть»")
         #expect(await short(DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)) == "Сначала «Запомнить»")
-        #expect(await short(DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false)) == "Ждём все мониторы")
-        #expect(await short(DisplayLayerState(status: .assembling(have: 3, want: 4, since: now), hasProfile: true, setIsComplete: false)) == "Ждём все мониторы")
-        #expect(await short(DisplayLayerState(status: .settling(since: now), hasProfile: true, setIsComplete: true)) == "Мониторы меняются…")
+        // Ждём монитор или мониторы меняются — это уже в заголовке: строка под каждым списком повторяла бы его на трёх карточках.
+        #expect(await short(DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false)) == nil)
+        #expect(await short(DisplayLayerState(status: .assembling(have: 3, want: 4, since: now), hasProfile: true, setIsComplete: false)) == nil)
+        #expect(await short(DisplayLayerState(status: .settling(since: now), hasProfile: true, setIsComplete: true)) == nil)
 
         // В окне: экраны стоят не так — системный список погашен, выбор до службы не доходит.
         let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
@@ -297,10 +298,10 @@ struct ArrangementsReviewTests {
         await rig.start()
         #expect(rig.model.activeArrangementNameIfMany == nil)
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Расстановка запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка запомнена · 4 монитора · 9 окон", "\(rig.model.banner as Any)")
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
         await rig.model.run(.restore)
-        #expect(rig.model.banner?.text == "Расстановка возвращена: окна возвращены (3)", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка возвращена · 3 окна", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -334,16 +335,16 @@ struct ArrangementsReviewTests {
         rig.model.stop()
     }
 
-    @Test("Смена разрешения: добавка службы к итогу не теряется («соседние экраны переставлены вплотную»), «Что изменится» снимается")
+    @Test("Смена разрешения: добавка службы к итогу не теряется («соседние мониторы переставлены вплотную»), «Что изменится» снимается")
     func modeSetKeepsServiceText() async {
         let rig = ModelRig()
         await rig.start()
         rig.model.windowAppeared()
         #expect(await eventually { rig.model.modeOptions[MonitorFixtures.left] != nil })
-        rig.displays.setModeResult = .done(count: 2, message: "соседние экраны переставлены вплотную")
+        rig.displays.setModeResult = .done(count: 2, message: "соседние мониторы переставлены вплотную")
         rig.model.preview = ChangePreview(layout: nil, windows: nil, createdAt: MonitorFixtures.referenceNow)
         await rig.model.run(.setMode(MonitorFixtures.left, "L-2560"))
-        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · запомнено · соседние экраны переставлены вплотную", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · запомнено · соседние мониторы переставлены вплотную", "\(rig.model.banner as Any)")
         #expect(rig.model.preview == nil)
         rig.model.stop()
     }

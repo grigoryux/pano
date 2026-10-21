@@ -11,8 +11,9 @@ import Foundation
 // лежит на всех столах и над полноэкранными программами, исключено из снимков экрана (`sharingType = .none`).
 // Выходит на экран через `orderFrontRegardless` — это не «активация программы»: фокус у других программ не отбирается.
 //
-// Экраны опознаются по подписи, как в окне программы: встроенный — «Встроенный дисплей», остальные — имя из паспорта монитора
-// (то же, что читает слой экранов). Заданные, но не подключённые экраны слой просто не рисует.
+// Экраны опознаются по подписи, как в окне программы (`DisplayMapping.label` в мосте): встроенный — «Экран ноутбука», остальные —
+// имя из паспорта монитора (то же, что читает слой экранов), безымянный — «Монитор». Подписи обязаны совпадать с мостом: иначе
+// затемнение молча не находит экран. Заданные, но не подключённые экраны слой просто не рисует.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
@@ -59,13 +60,13 @@ public final class ScreenDimmer {
 
     // MARK: Окна слоя
 
-    /// Подпись экрана, как её видит окно программы.
+    /// Подпись экрана, как её видит окно программы (`DisplayMapping.builtInLabel` и `unnamedLabel` в мосте).
     static func label(for screen: NSScreen) -> String {
         if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber, CGDisplayIsBuiltin(number.uint32Value) != 0 {
-            return "Встроенный дисплей"
+            return "Экран ноутбука"
         }
         let name = screen.localizedName.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Экран" : name
+        return name.isEmpty ? "Монитор" : name
     }
 
     /// Номер экрана в системе (`NSScreenNumber`).

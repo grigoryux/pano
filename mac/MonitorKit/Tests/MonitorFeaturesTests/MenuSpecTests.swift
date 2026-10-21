@@ -89,15 +89,20 @@ struct MenuSpecTests {
         #expect(enabled(spec(.noProfile, context)) == Self.always.union([Self.remember, Self.restore]))
     }
 
-    @Test("Нет права: состояние зовёт открыть «Права» отдельной строкой, «Запомнить» и «Вернуть» работают по экранам")
+    @Test("Нет права: состояние зовёт сразу «Выдать доступ…» (системный запрос); macOS забыла разрешение — «Открыть «Права»»; «Запомнить» и «Вернуть» работают по мониторам")
     func needsPermission() {
         for permission in [PermissionState.notGranted, .grantedToEarlierBuild] {
             let status = RestoreStatus.needsPermission(permission == .notGranted ? .notGranted : .grantedToEarlierBuild)
             let menu = spec(status, ActionContext(permission: permission))
             #expect(enabled(menu) == Self.always.union([Self.remember, Self.restore]))
             let action = menu.callToAction
-            #expect(action?.title == "Открыть «Права»" && action?.command == .openWindow(.permissions) && action?.enabled == true,
-                    "строка только открывает окно: многоточие обещало бы системный запрос")
+            if permission == .notGranted {
+                #expect(action?.title == "Выдать доступ…" && action?.command == .requestPermission && action?.enabled == true,
+                        "сразу системный запрос, без захода в «Права»")
+            } else {
+                #expect(action?.title == "Открыть «Права»" && action?.command == .openWindow(.permissions) && action?.enabled == true,
+                        "запрос тут не поможет: строка только открывает окно, без многоточия")
+            }
         }
         #expect(spec(.idle).callToAction == nil, "без нужды строки нет")
     }
@@ -109,7 +114,7 @@ struct MenuSpecTests {
         #expect(spec(.failed(.displayApplyFailed(reason: "панель не ответила"))).callToAction == nil, "«Повторить» = «Вернуть»")
         let unresponsive = spec(.failed(.axUnresponsive)).callToAction
         #expect(unresponsive?.command == .openWindow(.permissions) && unresponsive?.title == "Открыть «Права»")
-        for status in [RestoreStatus.failed(.windowLayer(reason: "файл записан более новой версией")), .failed(.displayLayer(reason: "слой не подключён"))] {
+        for status in [RestoreStatus.failed(.windowLayer(reason: "файл записан более новой версией")), .failed(.displayLayer(reason: NotConnected.displaysReason))] {
             let action = spec(status).callToAction
             #expect(action?.command == .relaunch && action?.title == "Перезапустить PANO", "\(status)")
         }
@@ -123,7 +128,7 @@ struct MenuSpecTests {
 
     @Test("Отказы: слой экранов не работает — выключено всё, кроме окна и выхода; файл повреждён — только «Запомнить»; Accessibility молчит — окна выключены")
     func failures() {
-        let layer = spec(.failed(.displayLayer(reason: "слой не подключён")))
+        let layer = spec(.failed(.displayLayer(reason: NotConnected.displaysReason)))
         #expect(enabled(layer) == Self.always)
         #expect(layer.autoRestore?.enabled == false, "переключатель при неработающем слое выключен")
 
@@ -133,7 +138,7 @@ struct MenuSpecTests {
         let ax = spec(.failed(.axUnresponsive))
         #expect(enabled(ax) == Self.always.union([Self.remember, Self.restore]), "экраны работают, окна — нет")
 
-        let applyFailed = spec(.failed(.displayApplyFailed(reason: "macOS вернула свою раскладку")))
+        let applyFailed = spec(.failed(.displayApplyFailed(reason: "macOS вернула своё положение мониторов")))
         #expect(enabled(applyFailed) == Self.always.union([Self.remember, Self.restore]), "раскладку не применили: запомнить и вернуть снова можно")
         #expect(applyFailed.autoRestore?.enabled == true, "переключатель автовосстановления после неудачного применения не выключается")
     }

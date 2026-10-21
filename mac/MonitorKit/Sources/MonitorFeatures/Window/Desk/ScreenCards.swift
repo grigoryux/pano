@@ -176,8 +176,8 @@ public struct ScreenCard: View {
                 AppIconRow(apps: apps, icons: model.icons, size: 18, limit: 6)
                 // Обещание — по режиму: с «Возвращать само» окна встанут сами, без него — по «Вернуть».
                 Text(model.settings.autoRestore
-                     ? "Вернутся на свои места, когда экран подключится."
-                     : "Когда экран подключится, «Вернуть» поставит их на свои места.")
+                     ? "Вернутся на свои места, когда монитор подключится."
+                     : "Когда монитор подключится, «Вернуть» поставит их на свои места.")
                     .font(Typo.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -214,7 +214,7 @@ public struct ScreenCard: View {
                     // Погашен — подсказка говорит почему (слой экранов всё равно отказал бы, а список отскакивал бы назад).
                     .help(model.modeUnavailableReason ?? (monitor.link == .displayLink
                         ? "Разрешения этого монитора даёт DisplayLink Manager — список у него свой. Выбранное сразу запомнится для этих мониторов"
-                        : "Разрешение экрана: выбранное сразу запомнится для этих мониторов"))
+                        : "Разрешение: выбранное сразу запомнится для этих мониторов"))
                     .registerFrame("resolution.\(monitor.slot.rawValue)")
                     if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
                         Text(Activity.settingMode.title)
@@ -273,7 +273,7 @@ public struct ScreenCard: View {
         }
     }
 
-    static let dimmingNote = "Яркость здесь — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может"
+    static let dimmingNote = "Яркость здесь — затемнение картинки поверх изображения: подсветкой самих мониторов программа управлять не может"
 
     /// Что значит «работает через DisplayLink» — подсказка у строки о следствии на карточке монитора.
     static let displayLinkNote = "Работает через DisplayLink: картинку сжимает и передаёт по USB программа DisplayLink Manager. После сна такой монитор появляется на несколько секунд позже остальных — PANO его дожидается. Разрешения — из списка DisplayLink Manager, яркость — затемнением картинки."
@@ -345,7 +345,7 @@ struct DesktopList: View {
                 extraRow("Где-то ещё", apps: desktops.unknown + desktops.everywhere)
             } else {
                 // Нет сведений о столах этого экрана (набор экранов ещё собирается или не опознан) — это не «окон нет».
-                Text(desktops == nil ? "Столы и окна этого экрана пока неизвестны" : "Окон не видно")
+                Text(desktops == nil ? "Столы и окна этого монитора пока неизвестны" : "Окон не видно")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -356,7 +356,7 @@ struct DesktopList: View {
 
     private var title: String {
         guard let desktops, desktops.desktops.contains(where: { $0.number != nil || $0.kind == .fullScreen }) else { return "Сейчас на экране" }
-        return desktops.sharedAcrossScreens ? "Рабочие столы (общие для всех экранов)" : "Рабочие столы"
+        return desktops.sharedAcrossScreens ? "Рабочие столы (общие для всех мониторов)" : "Рабочие столы"
     }
 
     @ViewBuilder
@@ -391,7 +391,7 @@ struct DesktopList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(viewed ? "Вернуть плитке экрана открытый стол" : "Показать окна этого стола на плитке экрана")
+            .help(viewed ? "Вернуть плитке монитора открытый стол" : "Показать окна этого стола на плитке монитора")
             .accessibilityLabel(accessibility(desktop, viewed: viewed))
             .accessibilityAddTraits(viewed ? .isSelected : [])
             .registerFrame("desk.row.\(slot.rawValue).\(desktop.id)")

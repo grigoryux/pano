@@ -214,21 +214,21 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     public func saveCurrentLayout() async -> ActionResult {
         // Во время проверки записи экраны сдвинуты нарочно: снимок попал бы в раскладку как «так надо». Окно сюда не пускает (идёт
         // действие), но защита не должна держаться только на окне.
-        if await coordinator.isChecking { return .refused("идёт проверка записи — подождите, пока она закончится") }
+        if await coordinator.isChecking { return .refused("идёт проверка мониторов — подождите, пока она закончится") }
         // Смена разрешения сама переписывает раскладку и ждёт итога: снимок посреди неё записал бы экраны наполовину сменившими размер.
         if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
         // Посреди сборки набора, записи или проверки сохранить нельзя: в раскладку попал бы наполовину собранный набор. Окно такие
         // моменты не пропускает, но состояние «файл повреждён» подменяет статус слоя, и окно перестаёт видеть, что слой занят.
         switch await coordinator.currentState.phase {
         case .collecting, .planningModes, .applying, .verifying:
-            return .refused("экраны ещё меняются — подождите несколько секунд и повторите")
+            return .refused("мониторы ещё меняются — подождите несколько секунд и повторите")
         case .idle, .watching, .degraded, .suspended:
             break
         }
         let snapshot = await probe.snapshot()
         // Имя из паспорта — часть ключа экрана. Пока система его не прислала, ключ был бы пустым, и раскладка потом не нашла бы своих экранов.
         if snapshot.active.contains(where: { !$0.evidence.isBuiltin && $0.evidence.name.isEmpty }) {
-            return .refused("имя одного из экранов ещё не пришло от системы — подождите несколько секунд и повторите")
+            return .refused("macOS ещё не назвала один из мониторов — подождите несколько секунд и повторите")
         }
         do {
             let profile = try await store.saveCurrent(snapshot: snapshot)

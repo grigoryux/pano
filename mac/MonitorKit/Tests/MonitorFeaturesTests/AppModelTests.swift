@@ -31,21 +31,21 @@ struct AppModelTests {
         rig.model.stop()
     }
 
-    @Test("Ждём экраны 3 из 4: «Ждём экраны 3 из 4 · 7 с», секунды тикают, а вернулся набор — таймер замолкает")
+    @Test("Ждём монитор: «Ждём ещё 1 монитор · 7 с из 45» (предел — из настроек), секунды тикают, а вернулся набор — таймер замолкает")
     func assemblingTicks() async {
         let rig = ModelRig()
         await rig.start()
         let since = rig.time.now.addingTimeInterval(-7)
         rig.displays.emit(DisplayLayerState(status: .assembling(have: 3, want: 4, since: since), hasProfile: true, setIsComplete: false))
         #expect(await eventually { rig.model.status == .assembling(have: 3, want: 4, since: since) })
-        #expect(rig.model.presentation.title == "Ждём экраны 3 из 4 · 7 с")
+        #expect(rig.model.presentation.title == "Ждём ещё 1 монитор · 7 с из 45")
         #expect(rig.model.presentation.glyph.badge == .text("3/4"))
 
         await rig.waitForSleepers()
         await rig.advance(1)
-        #expect(await eventually { rig.model.presentation.title == "Ждём экраны 3 из 4 · 8 с" }, "секунда прошла — строка обновилась без события службы")
+        #expect(await eventually { rig.model.presentation.title == "Ждём ещё 1 монитор · 8 с из 45" }, "секунда прошла — строка обновилась без события службы")
         await rig.advance(4)
-        #expect(await eventually { rig.model.presentation.title == "Ждём экраны 3 из 4 · 12 с" })
+        #expect(await eventually { rig.model.presentation.title == "Ждём ещё 1 монитор · 12 с из 45" })
         #expect(rig.time.clock.sleeperCount == 1, "тикает один таймер")
 
         rig.displays.emit(DisplayLayerState(status: .applied(at: rig.time.now), hasProfile: true, setIsComplete: true))
@@ -67,21 +67,22 @@ struct AppModelTests {
         #expect(rig.model.presentation.title == "Вернула 7 окон из 9")
         #expect(rig.model.availability.undo, "после восстановления «Отменить» доступно")
 
-        rig.displays.emit(.unavailable("слой не подключён"))
-        #expect(await eventually { rig.model.status == .failed(.displayLayer(reason: "слой не подключён")) })
+        rig.displays.emit(.unavailable(NotConnected.displaysReason))
+        #expect(await eventually { rig.model.status == .failed(.displayLayer(reason: NotConnected.displaysReason)) })
         rig.model.stop()
     }
 
-    @Test("Слои не подключены (настоящая программа пока без слоёв): «Слой экранов не работает — слой не подключён», кнопки выключены")
+    @Test("Слои не подключены: «PANO не следит за мониторами — не получилось начать следить, перезапустите PANO», кнопки выключены")
     func notConnectedLayers() async {
         let model = AppModel(
             displays: NotConnectedDisplays(), windows: NotConnectedWindows(), permissions: NotConnectedPermissions(),
             loginItem: FakeLoginItem()
         )
         model.start()
-        #expect(await eventually { model.status == .failed(.displayLayer(reason: "слой не подключён")) })
-        #expect(model.presentation.title == "Программа не следит за экранами")
-        #expect(model.presentation.subtitle == "Слой не подключён")
+        #expect(await eventually { model.status == .failed(.displayLayer(reason: NotConnected.displaysReason)) })
+        #expect(model.presentation.title == "PANO не следит за мониторами")
+        #expect(model.presentation.subtitle == "Не получилось начать следить за мониторами — перезапустите PANO")
+        #expect(model.presentation.callToAction == StatusCallToAction(title: "Перезапустить PANO", command: .relaunch))
         #expect(await eventually { model.permission == .unknown }, "проверять нечем — право «не проверено»")
         let enabled = Set(model.menuSpec.commands.filter(\.enabled).map(\.command))
         #expect(enabled == [.openWindow(.settings), .openWindow(nil), .quit])
@@ -175,26 +176,26 @@ struct AppModelTests {
 
     // MARK: Действия
 
-    @Test("«Сохранить текущую раскладку» доходит до слоя экранов и говорит «Раскладка запомнена · 4 экрана»")
+    @Test("«Запомнить только мониторы» доходит до слоя экранов и говорит «Мониторы запомнены · 4 монитора»")
     func saveLayoutRoutes() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.saveLayout)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.displays.calls.filter { $0 == .saveCurrentLayout }.count == 1)
-        #expect(rig.model.banner?.text == "Раскладка запомнена · 4 экрана")
+        #expect(rig.model.banner?.text == "Мониторы запомнены · 4 монитора")
         #expect(rig.model.banner?.tone == .good)
         #expect(rig.model.activity == nil)
         rig.model.stop()
     }
 
-    @Test("«Применить сейчас» и «Применить окна»: сначала экраны, потом окна; итог — в сообщении; «Отменить» — только при наличии отмены")
+    @Test("«Вернуть только мониторы» и «Применить окна»: сначала мониторы, потом окна; итог — в сообщении; «Отменить» — только при наличии отмены")
     func applyAndUndoRoute() async {
         let rig = ModelRig(windows: WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true))
         await rig.start()
         await rig.model.run(.applyLayout)
         #expect(rig.displays.calls.contains(.applyNow))
-        #expect(rig.model.banner?.text == "Раскладка применена")
+        #expect(rig.model.banner?.text == "Мониторы поставлены на места")
 
         await rig.model.run(.applyWindows)
         #expect(rig.windows.calls.contains(.restoreNow(dryRun: false)))
@@ -270,11 +271,11 @@ struct AppModelTests {
         #expect(rig.model.banner?.tone == .attention)
         rig.displays.saveResult = .failed("диск полон")
         await rig.model.run(.saveLayout)
-        #expect(rig.model.banner?.text == "Не получилось с раскладкой: диск полон")
+        #expect(rig.model.banner?.text == "Не получилось запомнить мониторы: диск полон")
         #expect(rig.model.banner?.tone == .bad)
         rig.displays.applyResult = .nothingToDo
         await rig.model.run(.applyLayout)
-        #expect(rig.model.banner?.text == "Раскладка уже верна — менять нечего")
+        #expect(rig.model.banner?.text == "Мониторы уже на местах — менять нечего")
         rig.model.stop()
     }
 
@@ -428,17 +429,17 @@ struct AppModelTests {
         rig.model.stop()
     }
 
-    @Test("Проверка записи не удалась: итог красный, причина дословно в сообщении и в последнем итоге")
+    @Test("Проверка мониторов не удалась: итог красный, причина дословно в сообщении и в последнем итоге")
     func writeCheckFailure() async {
         let rig = ModelRig()
         await rig.start()
-        rig.displays.checkResult = .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
+        rig.displays.checkResult = .failed("macOS сразу вернула мониторы на прежние места — их положение не держится")
         rig.model.requestWriteCheck(.swapNeighbors)
         await rig.time.advance(milliseconds: 800)
         await rig.model.confirmWriteCheck()
         #expect(rig.model.banner?.tone == .bad)
-        #expect(rig.model.banner?.sticky == true, "провал проверки записи не исчезает сам: в тексте совет, что делать")
-        #expect(rig.model.banner?.text == "Проверка записи: macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
+        #expect(rig.model.banner?.sticky == true, "провал проверки мониторов не исчезает сам: в тексте совет, что делать")
+        #expect(rig.model.banner?.text == "Проверка мониторов: macOS сразу вернула мониторы на прежние места — их положение не держится")
         #expect(ActionMessages.writeCheckDetail(rig.model.lastWriteCheck?.result ?? .done()).hasPrefix("MacOS") == false, "название системы с заглавной не пишем")
         #expect(rig.model.lastWriteCheck?.result.kind == .failed)
         rig.model.stop()
@@ -478,7 +479,7 @@ struct AppModelTests {
         #expect(!partial.model.availability.writeCheck)
         partial.model.stop()
 
-        let down = ModelRig(display: .unavailable("слой не подключён"))
+        let down = ModelRig(display: .unavailable(NotConnected.displaysReason))
         await down.start()
         #expect(!down.model.availability.writeCheck)
         down.model.stop()

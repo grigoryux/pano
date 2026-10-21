@@ -85,7 +85,7 @@ func statusSheets() -> [Sheet] {
             statuses: pick(["restoring", "applied", "paused"])
         ),
         statusSheet(
-            name: "statuses-c", title: "Состояния · ждём экраны, частично, нет раскладки",
+            name: "statuses-c", title: "Состояния · ждём монитор, частично, ничего не запомнено",
             subtitle: "«Ждём экраны 3 из 4 · 7 с», «Вернула 7 окон из 9» и призыв «Сохранить»",
             statuses: pick(["assembling", "partial", "noProfile"])
         ),
@@ -96,7 +96,7 @@ func statusSheets() -> [Sheet] {
         ),
         statusSheet(
             name: "statuses-e", title: "Состояния · остальное",
-            subtitle: "Доступ выдан прежней сборке; раскладку не удалось применить; «Программа не следит за окнами»",
+            subtitle: "Доступ выдан прежней сборке; мониторы не удалось поставить на места; программа не следит за окнами",
             statuses: pick(["needsPermission-earlier-build", "failed-displayApply", "failed-windowLayer"])
         ),
         statusSheet(
@@ -106,7 +106,7 @@ func statusSheets() -> [Sheet] {
         ),
         statusSheet(
             name: "statuses-g", title: "Состояния · обещания по значению переключателя и «Возвращаю…» без счётчика",
-            subtitle: "Ждём экраны: при включённом автовосстановлении «Верну…», при выключенном «программа покажет, что изменится»; запись раскладки без «0 из 2»",
+            subtitle: "Ждём монитор: при включённом «Возвращать само» — «верну», при выключенном — «покажу, что изменится»; возврат мониторов без «0 из 2»",
             statuses: pick(["assembling", "assembling-shadow", "restoring-zero"])
         ),
         glyphSheet(),

@@ -214,13 +214,13 @@ extension AppModel {
         }
     }
 
-    /// То же коротко — видимой строкой под погашенным списком: «Сначала «Запомнить»», «Ждём все мониторы».
+    /// То же коротко — видимой строкой под погашенным списком, только когда есть что сделать: «Сначала «Запомнить»», «Сначала
+    /// «Вернуть»». Ждём монитор, мониторы меняются, программа не следит — это уже говорит заголовок страницы, а строка под каждым
+    /// списком повторяла бы его на трёх карточках сразу (полная причина — подсказкой при наведении на список).
     public var modeUnavailableShortReason: String? {
         guard let lock = modeLock else { return nil }
         switch lock {
-        case .displaysBusy: return "Мониторы меняются…"
-        case .assembling, .waitingForMonitors: return "Ждём все мониторы"
-        case .layerDown: return "Сейчас недоступно"
+        case .displaysBusy, .assembling, .waitingForMonitors, .layerDown: return nil
         case .nothingSaved: return "Сначала «Запомнить»"
         case .differs, .notConfirmed: return "Сначала «Вернуть»"
         }

@@ -167,10 +167,10 @@ struct HeroButton: View {
     private var helpText: String {
         switch command {
         // Расстановок несколько — видно, какую обновит «Запомнить» (выбранную), до нажатия, а не из итога после.
-        case .remember: model.activeArrangementNameIfMany.map { "Запомнить, как стоят экраны и окна сейчас, в расстановку «\($0)»" }
-            ?? "Запомнить, как стоят экраны и окна сейчас — на всех столах"
-        case .restore: model.activeArrangementNameIfMany.map { "Вернуть экраны и окна, как в расстановке «\($0)»" }
-            ?? "Вернуть экраны и окна, как запомнено"
+        case .remember: model.activeArrangementNameIfMany.map { "Запомнить, как стоят мониторы и окна сейчас, в расстановку «\($0)»" }
+            ?? "Запомнить, как стоят мониторы и окна сейчас — на всех столах"
+        case .restore: model.activeArrangementNameIfMany.map { "Вернуть мониторы и окна, как в расстановке «\($0)»" }
+            ?? "Вернуть мониторы и окна, как запомнено"
         default: title
         }
     }
@@ -284,7 +284,7 @@ private struct PreviewToggle: View {
         }
         .buttonStyle(.bordered)
         .disabled(!enabled && !shown)
-        .help(shown ? "Скрыть разницу и места окон" : "Показать, что изменит «Вернуть»: экраны и места окон. Ничего не меняется")
+        .help(shown ? "Скрыть разницу и места окон" : "Показать, что изменит «Вернуть»: мониторы и места окон. Ничего не меняется")
         .registerFrame("action.previewChanges")
     }
 }

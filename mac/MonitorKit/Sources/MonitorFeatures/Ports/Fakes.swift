@@ -53,7 +53,7 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         var saveResult: ActionResult = .done(count: 4)
         var applyResult: ActionResult = .done()
         var deleteResult: ActionResult = .done()
-        var checkResult: ActionResult = .done(message: "Запись раскладки работает")
+        var checkResult: ActionResult = .done(message: "macOS слушается: мониторы вернулись на места")
         var checkGate: Gate?
         var applyGate: Gate?
         var calls: [Call] = []
@@ -374,7 +374,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
             config.info[set].arrangements.append(ArrangementInfo(id: id, name: title, windows: 9, desktops: 4, savedAt: nil, isActive: true))
             return true
         }
-        return saved ? result : .refused("экраны ещё не подтверждены — подождите несколько секунд")
+        return saved ? result : .refused("мониторы ещё не подтверждены — подождите несколько секунд")
     }
 
     /// Есть ли такая расстановка у какого-нибудь набора (нет — «расстановка не найдена», как у слоя окон).

@@ -92,13 +92,13 @@ func windowSheets() -> [Sheet] {
             values.permission = .notGranted
         },
 
-        windowSheet(name: "window-now-preview", title: "Окно · страница · «Показать, что изменится»", subtitle: "Левая и средняя поменялись местами — разница раскладки и сухой прогон окон; под окном сообщение об итоге") { values in
+        windowSheet(name: "window-now-preview", title: "Окно · страница · «Что изменится»", subtitle: "Левая и средняя поменялись местами — что сдвинется у мониторов и окон, ничего не двигая; под окном сообщение об итоге") { values in
             values.preview = ChangePreview(
                 layout: MonitorFixtures.swappedDiff,
                 windows: WindowRestoreReport(dryRun: true, planned: 9, moved: 0, reasons: [PartialReason(.appNotRunning, 1), PartialReason(.otherSpace, 2)]),
                 createdAt: MonitorFixtures.referenceNow
             )
-            values.banner = Banner(id: 1, text: "Раскладка запомнена · 4 экрана", tone: .good)
+            values.banner = Banner(id: 1, text: "Мониторы запомнены · 4 монитора", tone: .good)
             values.windows = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true)
         },
 
@@ -106,19 +106,19 @@ func windowSheets() -> [Sheet] {
             values.preview = ChangePreview(
                 layout: MonitorFixtures.swappedDiff,
                 windows: WindowRestoreReport(
-                    dryRun: true, planned: 0, moved: 0, refusal: "экраны ещё не подтверждены — подождите несколько секунд"),
+                    dryRun: true, planned: 0, moved: 0, refusal: "мониторы ещё не подтверждены — подождите несколько секунд"),
                 createdAt: MonitorFixtures.referenceNow
             )
             values.canvas.desks = MonitorFixtures.desks().withoutMisplaced
         },
 
-        windowSheet(name: "window-now-preview-session", title: "Окно · страница · «Что изменится» · запись только на сеанс", subtitle: "К экранам подключён лишний (телевизор): «Применить сейчас» запишет раскладку только до выхода из системы — об этом сказано до нажатия") { values in
+        windowSheet(name: "window-now-preview-session", title: "Окно · страница · «Что изменится» · только до выхода из системы", subtitle: "Подключён лишний монитор (телевизор): «Вернуть» поставит мониторы только до выхода из системы — об этом сказано до нажатия") { values in
             values.canvas = MonitorsCanvasModel(
                 monitors: MonitorFixtures.monitors() + [
                     CanvasMonitor(slot: SlotID("телевизор"), name: "LG TV", bounds: CGRect(x: 4616, y: 0, width: 1920, height: 1080), presence: .active),
                 ])
             values.preview = ChangePreview(
-                layout: LayoutDiff(changes: MonitorFixtures.swappedDiff.changes, persistence: .session),
+                layout: LayoutDiff(changes: MonitorFixtures.swappedDiff.changes, persistence: .session, sessionReasons: [.extra(["LG TV"])]),
                 windows: nil,
                 createdAt: MonitorFixtures.referenceNow
             )
@@ -134,13 +134,13 @@ func windowSheets() -> [Sheet] {
             values.canvas.desks = MonitorFixtures.desks().withoutMisplaced
         },
 
-        windowSheet(name: "window-profiles-banner-missed", title: "Окно · «Применить окна» · сдвигать нечего, но окна не нашлись", subtitle: "То же сообщение под окном, когда владелец нажал «Применить окна»: причины вместо «Окна уже на местах» (панель «Профили» — чтобы сообщение ничего не закрывало)", pane: .profiles) { values in
+        windowSheet(name: "window-profiles-banner-missed", title: "Окно · «Вернуть только окна» · сдвигать нечего, но окна не нашлись", subtitle: "То же сообщение под окном после «Вернуть только окна»: причины вместо «Окна уже на местах» (открыта панель «Расстановки» — чтобы сообщение ничего не закрывало)", pane: .profiles) { values in
             values.banner = .afterApplyingWindows(WindowRestoreReport(dryRun: false, planned: 0, moved: 0, reasons: missedReasons))
         },
 
-        windowSheet(name: "window-inspector-settings", title: "Окно · настройки открыты справа", subtitle: "Значок шестерёнки в углу: два переключателя, остальное свёрнуто под «Для тонкой настройки»", pane: .settings, height: 1100) { _ in },
+        windowSheet(name: "window-inspector-settings", title: "Окно · настройки открыты справа", subtitle: "Значок шестерёнки в углу: переключатели и стекло окна, остальное свёрнуто под «Дополнительно»", pane: .settings, height: 1100) { _ in },
 
-        windowSheet(name: "window-inspector-settings-advanced", title: "Окно · настройки · тонкая настройка раскрыта", subtitle: "Отдельные действия, проверка записи раскладки и паузы ожидания; закрывается тем же нажатием", pane: .settings, height: 2050) { values in
+        windowSheet(name: "window-inspector-settings-advanced", title: "Окно · настройки · «Дополнительно» раскрыто", subtitle: "Отдельные шаги, проверка мониторов и паузы ожидания; закрывается тем же нажатием", pane: .settings, height: 2050) { values in
             values.settingsAdvancedOpen = true
         },
 
@@ -150,15 +150,21 @@ func windowSheets() -> [Sheet] {
             values.permission = .notGranted
         },
 
-        windowSheet(name: "window-now-writecheck-failed", title: "Окно · проверка записи провалилась: итог не обрезан и висит с крестиком", subtitle: "Текст ~200 знаков с советом, до 6 строк; не исчезает за 8 секунд, пока владелец сам не закроет") { values in
+        windowSheet(name: "window-now-writecheck-failed", title: "Окно · проверка мониторов провалилась: итог висит с крестиком", subtitle: "Два предложения с советом; не исчезает за 8 секунд, пока владелец сам не закроет") { values in
             values.banner = .afterWriteCheck(.failed(
-                "экраны не удалось вернуть на место (система отказала на записи (смена режима, код 1000)). "
-                    + "Расставьте их в «Системных настройках → Мониторы» или выйдите из системы: запись была только на сеанс"))
+                "мониторы не вернулись на места после проверки. Поставьте их в «Системных настройках → Мониторы» или выйдите из системы и войдите снова"))
         },
 
-        windowSheet(name: "window-now-notconnected", title: "Окно · страница · слой не подключён", subtitle: "Так выглядит программа, пока слои экранов и окон не подключены адаптерами") { values in
-            values.display = .unavailable("слой не подключён")
-            values.windows = .unavailable("слой не подключён")
+        windowSheet(name: "window-now-displaylink-off", title: "Окно · выключен DisplayLink Manager: правой нет", subtitle: "Состояние говорит, кого ждём и почему он не появится, и предлагает запустить DisplayLink Manager; на карточке правой — то же") { values in
+            values.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(12)), hasProfile: true, setIsComplete: false)
+            values.canvas = MonitorFixtures.rightWithDisplayLinkOff(waitingFor: 12)
+            values.canvas.ghosts = MonitorFixtures.windowGhosts(rightState: .waiting)
+            values.canvas.desks = MonitorFixtures.desks()
+        },
+
+        windowSheet(name: "window-now-notconnected", title: "Окно · страница · программа не смогла начать следить за мониторами", subtitle: "Редкий сбой запуска: состояние предлагает перезапустить PANO") { values in
+            values.display = .unavailable(NotConnected.displaysReason)
+            values.windows = .unavailable(NotConnected.windowsReason)
             values.permission = .unknown
             values.canvas = .empty
             values.profiles = []

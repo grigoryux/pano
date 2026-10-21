@@ -188,7 +188,7 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         guard let recordID = UUID(uuidString: id) else { return .failed("такого окна среди записанных нет") }
         let moved = await backend.movePlacement(recordID: recordID, slot: placement.slot, frac: placement.fraction)
         publish(await backend.status())
-        return moved ? .done() : .failed("не удалось сохранить новое положение окна: набор экранов не подтверждён или файл окон не записывается")
+        return moved ? .done() : .failed("не удалось сохранить новое место окна: мониторы ещё не подтверждены или файл окон не записывается")
     }
 
     public func deleteWindows(setID: String) async -> ActionResult {

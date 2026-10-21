@@ -16,20 +16,19 @@ func menuSheets() -> [Sheet] {
         LastAction(id: 1, text: text, tone: tone, at: now.addingTimeInterval(-minutesAgo * 60))
     }
 
-    let longFailure = "Проверка записи: экраны не удалось вернуть на место (система отказала на записи (смена режима, код 1000)). "
-        + "Расставьте их в «Системных настройках → Мониторы» или выйдите из системы: запись была только на сеанс"
+    let longFailure = "Мониторы не вернулись на места после проверки. Поставьте их в «Системных настройках → Мониторы» или выйдите из системы и войдите снова"
     let cases: [(String, AppModel)] = [
-        ("1 · успех при закрытом окне: «Раскладка запомнена»", AppModel.showcase { values in
+        ("1 · успех при закрытом окне: «Мониторы запомнены»", AppModel.showcase { values in
             values.windowVisible = false
-            values.lastAction = last("Раскладка запомнена · 4 экрана", .good)
+            values.lastAction = last("Мониторы запомнены · 4 монитора", .good)
         }),
         ("2 · отказ при закрытом окне: имя экрана не пришло", AppModel.showcase { values in
             values.windowVisible = false
             values.setStatus(.incompleteSet(have: 3, want: 4))
             values.canvas = MonitorFixtures.missingRight
-            values.lastAction = last("Имя одного из экранов ещё не пришло от системы — подождите несколько секунд и повторите", .attention, minutesAgo: 4)
+            values.lastAction = last("macOS ещё не назвала один из мониторов — подождите несколько секунд и повторите", .attention, minutesAgo: 4)
         }),
-        ("3 · провал проверки записи: длинный текст, время на месте", AppModel.showcase { values in
+        ("3 · провал проверки мониторов: длинный текст, время на месте", AppModel.showcase { values in
             values.lastAction = last(longFailure, .bad, minutesAgo: 9)
         }),
         ("4 · окна отказали, экраны собирают набор: кнопки погашены занятостью слоя экранов", AppModel.showcase { values in
@@ -38,12 +37,17 @@ func menuSheets() -> [Sheet] {
             values.windows.canUndo = true
             values.canvas = MonitorFixtures.lateRight(waitingFor: 7)
         }),
+        ("5 · выключен DisplayLink Manager: правой нет, кнопка запускает его", AppModel.showcase { values in
+            values.windowVisible = false
+            values.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(12)), hasProfile: true, setIsComplete: false)
+            values.canvas = MonitorFixtures.rightWithDisplayLinkOff(waitingFor: 12)
+        }),
     ]
     return [
         Sheet(
-            name: "menu-last-action", width: 1560,
+            name: "menu-last-action", width: 1940,
             view: AnyView(
-                SheetFrame(title: "Панель из строки меню · «Последнее действие» и занятость слоёв", subtitle: "Строка живёт 10 минут после действия; кнопки гасит занятость своего слоя") {
+                SheetFrame(title: "Панель из строки меню · «Последнее действие», занятость и выключенный DisplayLink Manager", subtitle: "Строка живёт 10 минут после действия; кнопки гасит занятость; без DisplayLink Manager — кнопка «Запустить DisplayLink Manager»") {
                     HStack(alignment: .top, spacing: 30) {
                         ForEach(cases, id: \.0) { item in
                             VStack(alignment: .leading, spacing: 10) {

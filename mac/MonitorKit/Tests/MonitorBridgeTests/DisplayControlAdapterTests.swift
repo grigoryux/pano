@@ -45,7 +45,7 @@ struct DisplayControlAdapterTests {
         #expect(last.status == .idle, "после сохранения экраны уже как в раскладке: \(last.status)")
         let profiles = await h.adapter.profiles()
         #expect(profiles.count == 1 && profiles[0].isCurrent && profiles[0].screens.count == 4)
-        #expect(profiles[0].screens.map(\.name).sorted() == ["TriFold-L", "TriFold-M", "TriFold-R", "Встроенный дисплей"])
+        #expect(profiles[0].screens.map(\.name).sorted() == ["TriFold-L", "TriFold-M", "TriFold-R", "Экран ноутбука"])
         let canvas = await h.adapter.currentMonitors()
         #expect(canvas.connectedCount == 4 && canvas.monitors.count == 4)
     }
@@ -78,7 +78,7 @@ struct DisplayControlAdapterTests {
         let check = Task { await h.adapter.checkWrite(.swapNeighbors) }
         await h.drive(3)  // сдвиг записан, идёт выдержка
         let early = await h.adapter.saveCurrentLayout()
-        #expect(early.kind == .refused && early.message?.contains("проверка записи") == true, "\(early)")
+        #expect(early.kind == .refused && early.message?.contains("проверка мониторов") == true, "\(early)")
         #expect(await h.store.current().profiles.count == 1, "раскладка осталась прежней")
         await h.drive(30)
         let result = await check.value

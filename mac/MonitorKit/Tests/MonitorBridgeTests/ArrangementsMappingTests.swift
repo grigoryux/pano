@@ -44,7 +44,7 @@ struct ArrangementsMappingTests {
         #expect(WindowMapping.arrangementResult(.notFound) == .failed("расстановка не найдена"))
         #expect(WindowMapping.arrangementResult(.emptyName) == .refused("имя пустое"))
         #expect(WindowMapping.arrangementResult(.nameTooLong) == .refused("имя длиннее 40 знаков"))
-        #expect(WindowMapping.arrangementResult(.readOnlyStore) == .failed("файл окон записан более новой версией программы"))
+        #expect(WindowMapping.arrangementResult(.readOnlyStore) == .failed("файл с расстановками окон записан более новой версией PANO"))
         #expect(WindowMapping.arrangementResult(.notWritten) == .failed("не удалось записать файл окон — ничего не изменилось"))
     }
 
@@ -54,7 +54,7 @@ struct ArrangementsMappingTests {
         #expect(WindowMapping.newArrangementResult(SaveReport(outcome: .nameTooLong)) == .refused("имя длиннее 40 знаков"))
         #expect(WindowMapping.newArrangementResult(SaveReport(outcome: .aborted, desktopChanged: true))
             == .failed("рабочий стол сменился, пока окна запоминались — повторите"))
-        #expect(WindowMapping.newArrangementResult(SaveReport(outcome: .displaysNotVerified)) == .refused("экраны ещё не подтверждены — подождите несколько секунд"))
+        #expect(WindowMapping.newArrangementResult(SaveReport(outcome: .displaysNotVerified)) == .refused("мониторы ещё меняются — повторите через несколько секунд"))
     }
 
     @Test("Файл окон не записался или расстановку удалили посреди опроса — «ничего не запомнено», и у «Запомнить», и у «как новую»")

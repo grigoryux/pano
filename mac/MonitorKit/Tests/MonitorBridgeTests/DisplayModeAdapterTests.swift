@@ -101,7 +101,7 @@ struct DisplayModeAdapterTests {
         #expect(h.world.commits.isEmpty)
     }
 
-    @Test("Пока разрешение меняется, «Сохранить», «Удалить», «Проверка записи» и «Вернуть» отказывают словами")
+    @Test("Пока разрешение меняется, «Запомнить», «Удалить», «Проверка мониторов» и «Вернуть» отказывают словами")
     func otherActionsWaitForModeChange() async throws {
         let h = await harness()
         let change = Task { await h.adapter.setMode("1920x1200", for: "правая") }
@@ -116,15 +116,15 @@ struct DisplayModeAdapterTests {
         #expect(await h.adapter.profiles().count == 1, "раскладка не удалена")
     }
 
-    @Test("Система отказала на записи: «не поставлено» с причиной (а не «панель не приняла»), раскладка набора прежняя")
+    @Test("Система отказала на записи: «не поставлено» с причиной (а не «монитор не принял»), положение мониторов прежнее")
     func failureInWords() async {
         let h = await harness()
         let before = await h.store.current().profiles
         h.world.failNextCommits(2)
         let result = await h.call { await h.adapter.setMode("1920x1200", for: "правая") }
         #expect(result.kind == .failed, "\(result)")
-        #expect(result.message?.hasPrefix("разрешение 1920×1200 не поставлено: macOS не приняла положение экрана «левая»") == true, "записи не было — панель и не спрашивали, без кодов: \(result.message ?? "—")")
-        #expect(result.message?.hasSuffix("запомненная раскладка осталась прежней") == true, "\(result.message ?? "—")")
+        #expect(result.message?.hasPrefix("разрешение 1920×1200 не поставлено: macOS не приняла положение левого монитора") == true, "записи не было — монитор и не спрашивали, без кодов: \(result.message ?? "—")")
+        #expect(result.message?.hasSuffix("запомненное положение мониторов осталось прежним") == true, "\(result.message ?? "—")")
         #expect(await h.store.current().profiles.map(\.layouts) == before.map(\.layouts))
     }
 }
@@ -134,24 +134,24 @@ struct DisplayModeTextsTests {
     private let wanted = ModeSpec(width: 1920, height: 1200, pixelWidth: 1920, pixelHeight: 1200, hz: 60)
     private let stayed = ModeSpec(width: 2560, height: 1600, pixelWidth: 2560, pixelHeight: 1600, hz: 60)
 
-    @Test("Запись была, а режим остался прежним — «панель не приняла», с тем, что на ней сейчас")
+    @Test("Запись была, а режим остался прежним — «монитор не принял», с тем, что на нём сейчас")
     func rejectedAfterWrite() {
         let report = ModeChangeReport(slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: .overriddenByMacOS), rolledBack: true, wrote: true)
         #expect(DisplayTexts.modeResult(report) == .failed(
-            "панель не приняла 1920×1200: macOS вернула свою раскладку — на ней 2560×1600, запомненная раскладка осталась прежней"))
+            "монитор не принял 1920×1200: macOS вернула своё положение мониторов — на нём 2560×1600, запомненное положение мониторов осталось прежним"))
     }
 
-    @Test("Записи не было («слишком часто») — «не поставлено» с причиной, без слов про панель")
+    @Test("Записи не было («слишком часто») — «не поставлено» с причиной, без слов про монитор")
     func notWritten() {
         let report = ModeChangeReport(slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: .rateLimited), rolledBack: true)
         #expect(DisplayTexts.modeResult(report) == .failed(
-            "разрешение 1920×1200 не поставлено: слишком много применений за короткое время — пауза — запомненная раскладка осталась прежней"))
+            "разрешение 1920×1200 не поставлено: слишком много попыток подряд — PANO сделала паузу — запомненное положение мониторов осталось прежним"))
     }
 
-    @Test("Поставлено с соседями; экраны встали не так; отказы — словами с названием кнопки")
+    @Test("Поставлено с соседями; мониторы встали не так; отказы — словами с названием кнопки")
     func otherOutcomes() {
         let applied = DisplayTexts.modeResult(ModeChangeReport(slot: "ноутбук", to: ModeSpec(width: 1728, height: 1117, pixelWidth: 3456, pixelHeight: 2234, hz: 120), outcome: .applied, moved: ["правая"], wrote: true))
-        #expect(applied == .done(count: 2, message: "соседние экраны переставлены вплотную"))
+        #expect(applied == .done(count: 2, message: "соседние мониторы переставлены вплотную"))
         let positions = DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .positionsDiffer, wrote: true))
         #expect(positions.kind == .done && positions.message?.contains("«Вернуть»") == true)
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.differs))).message?.contains("«Вернуть»") == true)
@@ -161,36 +161,36 @@ struct DisplayModeTextsTests {
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.invalidLayout("зазор")))).message?.contains("«Запомнить»") == true)
     }
 
-    @Test("Мигнувший другой экран называется добавкой к удаче, смена не отменяется")
+    @Test("Мигнувший другой монитор называется добавкой к удаче, смена не отменяется")
     func appliedWhileOthersMissing() {
         let one = DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .applied, othersMissing: ["левая"], wrote: true))
-        #expect(one == .done(count: 1, message: "экран «левая» ещё не вернулся — раскладку для него программа поставит, когда он придёт"))
+        #expect(one == .done(count: 1, message: "монитор «левая» ещё не вернулся — PANO поставит его на место, когда он подключится"))
         let two = DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .applied, othersMissing: ["левая", "средняя"], wrote: true))
-        #expect(two.message == "экраны «левая», «средняя» ещё не вернулись — раскладку для них программа поставит, когда они придут")
+        #expect(two.message == "мониторы «левая», «средняя» ещё не вернулись — PANO поставит их на места, когда они подключатся")
     }
 
-    @Test("Откат: «осталась прежней» — только если файл и экраны правда вернулись; иначе — что именно не вышло")
+    @Test("Откат: «осталось прежним» — только если файл и мониторы правда вернулись; иначе — что именно не вышло")
     func rollbackClausesAreHonest() {
         let restored = ModeChangeReport(slot: "правая", to: wanted, outcome: .displayLost, rolledBack: true, wrote: true)
-        #expect(DisplayTexts.modeResult(restored) == .failed("экран пропал после смены разрешения и не вернулся — запомненная раскладка осталась прежней"))
+        #expect(DisplayTexts.modeResult(restored) == .failed("монитор пропал после смены разрешения и не вернулся — запомненное положение мониторов осталось прежним"))
         let screensNot = ModeChangeReport(
             slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: nil), rolledBack: true, screensRestored: false,
             restoreFailure: .cg(step: "origin:правая", code: 1001), wrote: true)
         #expect(DisplayTexts.modeResult(screensNot) == .failed(
-            "панель не приняла 1920×1200 — на ней 2560×1600, раскладка в файле возвращена прежней, а экраны — нет: macOS не приняла положение экрана «правая»; «Вернуть» поставит их как запомнено"))
+            "монитор не принял 1920×1200 — на нём 2560×1600, запомненное положение прежнее, а мониторы остались как есть: macOS не приняла положение правого монитора; «Вернуть» поставит их на места"))
         let fileNot = ModeChangeReport(slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: nil), rollbackProblem: .conflict, wrote: true)
-        #expect(DisplayTexts.modeResult(fileNot).message?.hasSuffix("запомненную раскладку вернуть прежней не удалось: раскладку набора только что изменило другое действие — повторите") == true)
-        #expect(DisplayTexts.modeResult(fileNot).message?.contains("осталась прежней") == false)
+        #expect(DisplayTexts.modeResult(fileNot).message?.hasSuffix("запомненное положение мониторов вернуть прежним не удалось: положение мониторов только что изменило другое действие — повторите") == true)
+        #expect(DisplayTexts.modeResult(fileNot).message?.contains("осталось прежним") == false)
     }
 
-    @Test("Приняла и вернула; сон посреди смены — правда: запись могла пройти")
+    @Test("Принял и вернул; сон посреди смены — правда: запись могла пройти")
     func revertedAndAsleep() {
         let reverted = ModeChangeReport(slot: "правая", to: wanted, outcome: .revertedAfterAccept(stayed: stayed), rolledBack: true, screensRestored: true, wrote: true)
-        #expect(DisplayTexts.modeResult(reverted) == .failed("панель приняла 1920×1200, но через несколько секунд вернула 2560×1600 — запомненная раскладка осталась прежней"))
+        #expect(DisplayTexts.modeResult(reverted) == .failed("монитор принял 1920×1200, но через несколько секунд вернул 2560×1600 — запомненное положение мониторов осталось прежним"))
         let asleepAfterWrite = ModeChangeReport(slot: "правая", to: wanted, outcome: .asleep, rolledBack: true, wrote: true)
-        #expect(DisplayTexts.modeResult(asleepAfterWrite).message == "экраны уснули посреди смены — разрешение могло успеть поставиться; запомненная раскладка осталась прежней, после пробуждения экраны сверятся с ней")
+        #expect(DisplayTexts.modeResult(asleepAfterWrite).message == "мониторы уснули посреди смены — разрешение могло успеть поставиться; запомненное положение мониторов осталось прежним, после пробуждения PANO сверит с ним мониторы")
         let asleepBefore = ModeChangeReport(slot: "правая", to: wanted, outcome: .asleep, rolledBack: true)
-        #expect(DisplayTexts.modeResult(asleepBefore).message?.hasPrefix("экраны уснули до записи — разрешение не поставлено") == true)
+        #expect(DisplayTexts.modeResult(asleepBefore).message?.hasPrefix("мониторы уснули до смены — разрешение не поставлено") == true)
     }
 
     @Test("Отказ системы — без кодов и без внутренних имён шагов; «режима нет» — не отказ системы")
@@ -199,6 +199,6 @@ struct DisplayModeTextsTests {
             let text = DisplayTexts.reason(failure)
             #expect(text.range(of: #"\d|mode:|origin:|код"#, options: .regularExpression) == nil, "\(text)")
         }
-        #expect(DisplayTexts.reason(.modeUnavailable(slot: "правая", wanted: wanted)) == "у экрана «правая» нет режима 1920×1200")
+        #expect(DisplayTexts.reason(.modeUnavailable(slot: "правая", wanted: wanted)) == "у правого монитора нет разрешения 1920×1200")
     }
 }

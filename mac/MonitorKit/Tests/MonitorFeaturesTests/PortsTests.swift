@@ -20,6 +20,7 @@ struct PermissionChecklistTests {
         let granted = row(.granted)
         #expect(granted.value == "Выдано" && granted.mark == .granted)
         #expect(granted.actions == [.recheck] && granted.primary == nil)
+        #expect(granted.detail == "Всё в порядке: PANO видит и двигает окна.")
 
         let missing = row(.notGranted)
         #expect(missing.value == "Не выдано" && missing.mark == .missing)
@@ -27,22 +28,25 @@ struct PermissionChecklistTests {
         #expect(missing.detail.contains("«Выдать доступ…»"))
 
         let earlier = row(.grantedToEarlierBuild)
-        #expect(earlier.value == "Выдано прежней сборке" && earlier.mark == .earlierBuild)
+        #expect(earlier.value == "Нужно включить заново" && earlier.mark == .earlierBuild)
         #expect(earlier.actions == [.openSettings, .recheck] && earlier.primary == .openSettings)
         #expect(!earlier.actions.contains(.request), "залипшее право запросом не лечится: запрос не появится")
-        #expect(earlier.detail.contains("выключите и включите снова"), "совет для залипшего права")
-        #expect(earlier.detail.contains("Раньше право было выдано"), "не утверждает, будто переключатель включён: это может быть и не так")
+        #expect(earlier.detail == "macOS забыла разрешение после обновления PANO. Выключите и снова включите PANO в списке «Универсальный доступ».",
+                "совет для залипшего права — без слов разработчика («сборка», «подпись»), годится и для включённого, и для выключенного переключателя")
 
         let checking = row(.notGranted, checking: true)
         #expect(checking.value == "Проверяю…" && checking.mark == .checking && checking.actions.isEmpty)
     }
 
-    @Test("Вторая строка — «Запись экрана»: не нужна, без кнопок; идентификаторы строк различаются")
-    func screenRecordingRow() {
-        let rows = PermissionChecklist.rows(for: .granted)
-        #expect(rows.count == 2)
-        #expect(rows[1].id == PermissionChecklist.screenRecordingID && rows[1].mark == .notNeeded && rows[1].actions.isEmpty)
-        #expect(Set(rows.map(\.id)).count == rows.count)
+    @Test("В чек-листе только то, что нужно, — «Универсальный доступ»; строки «Запись экрана — Не нужна» нет ни в одном состоянии")
+    func onlyNeededRows() {
+        for state in PermissionState.allCases {
+            for checking in [false, true] {
+                let rows = PermissionChecklist.rows(for: state, isChecking: checking)
+                #expect(rows.map(\.id) == [PermissionChecklist.accessibilityID], "\(state)")
+                #expect(!rows.contains { $0.mark == .notNeeded || $0.title.contains("Запись экрана") }, "\(state)")
+            }
+        }
     }
 
     @Test("Кнопка → команда: только «Выдать доступ…» ведёт к системному запросу")
@@ -61,7 +65,6 @@ struct PermissionChecklistTests {
     func settingsLink() {
         #expect(PermissionLinks.accessibilityPane.absoluteString == "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
         #expect(NSImage(systemSymbolName: "accessibility", accessibilityDescription: nil) != nil)
-        #expect(NSImage(systemSymbolName: "rectangle.dashed.badge.record", accessibilityDescription: nil) != nil)
     }
 }
 
@@ -69,8 +72,9 @@ struct PermissionChecklistTests {
 struct ActionMessagesTests {
     @Test("Служба прислала свой текст — берём его, иначе обычная фраза с числом")
     func defaultsAndOverrides() {
-        #expect(ActionMessages.text(for: .done(count: 4), subject: .layout).text == "Раскладка запомнена · 4 экрана")
-        #expect(ActionMessages.text(for: .done(), subject: .layout).text == "Раскладка запомнена")
+        #expect(ActionMessages.text(for: .done(count: 4), subject: .layout).text == "Мониторы запомнены · 4 монитора")
+        #expect(ActionMessages.text(for: .done(), subject: .layout).text == "Мониторы запомнены")
+        #expect(ActionMessages.text(for: .failed("диск полон"), subject: .layout) == ("Не получилось запомнить мониторы: диск полон", .bad))
         #expect(ActionMessages.text(for: .done(count: 9), subject: .windows).text == "Окна запомнены · 9 окон")
         #expect(ActionMessages.text(for: .done(count: 1), subject: .undo).text == "Отменено · 1 окно")
         #expect(ActionMessages.text(for: .done(message: "сохранено в 15:30"), subject: .layout).text == "Сохранено в 15:30")
@@ -90,18 +94,19 @@ struct ActionMessagesTests {
         #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 0, moved: 0)).text == "Окна уже на местах")
     }
 
-    @Test("Применение раскладки: готово, уже верна, отказ, ошибка")
+    @Test("Поставить мониторы на места: готово, уже на местах, отказ, ошибка — словами «мониторы», не «раскладка»")
     func applyLayout() {
-        #expect(ActionMessages.applyLayout(.done()) == ("Раскладка применена", .good))
-        #expect(ActionMessages.applyLayout(.nothingToDo) == ("Раскладка уже верна — менять нечего", .neutral))
-        #expect(ActionMessages.applyLayout(.refused("нет правой панели")) == ("Нет правой панели", .attention))
-        #expect(ActionMessages.applyLayout(.failed("macOS вернула своё")) == ("Не получилось применить: macOS вернула своё", .bad))
+        #expect(ActionMessages.applyLayout(.done()) == ("Мониторы поставлены на места", .good))
+        #expect(ActionMessages.applyLayout(.nothingToDo) == ("Мониторы уже на местах — менять нечего", .neutral))
+        #expect(ActionMessages.applyLayout(.refused("нет правого монитора")) == ("Нет правого монитора", .attention))
+        #expect(ActionMessages.applyLayout(.failed("macOS вернула своё")) == ("Не получилось поставить мониторы на места: macOS вернула своё", .bad))
     }
 
     @Test("Надписи на кнопках, пока действие идёт")
     func activityTitles() {
         #expect(Activity.savingLayout.title == "Сохраняю…" && Activity.applyingWindows.title == "Применяю…")
         #expect(Activity.undoing.title == "Отменяю…" && Activity.previewing.title == "Считаю…" && Activity.deleting.title == "Удаляю…")
+        #expect(Activity.checkingWrite.title == "Проверяю мониторы…", "«проверка мониторов», а не «проверка записи»")
     }
 }
 
@@ -119,18 +124,25 @@ struct ProfileRowTests {
         #expect(ProfileRow.merge(display: [], windows: MonitorFixtures.windowProfiles()).isEmpty, "окна без раскладки в список не попадают")
     }
 
-    @Test("Подписи: число экранов, когда сохранено, что с окнами")
+    @Test("Подписи набора: число мониторов, когда мониторы запомнены, сколько окон и кем запомнено — без «снимков» и «закреплены»")
     func lines() {
         let rows = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
-        #expect(rows[0].title == "4 экрана")
-        #expect(rows[0].layoutLine(now: now, timeZone: zone) == "Раскладка запомнена сегодня в 15:30")
-        #expect(rows[0].windowsLine(now: now, timeZone: zone) == "Окна: 9, закреплены сегодня в 15:31")
-        #expect(rows[1].layoutLine(now: now, timeZone: zone) == "Раскладка запомнена вчера в 11:32")
-        #expect(rows[2].title == "1 экран")
-        #expect(rows[2].windowsLine(now: now, timeZone: zone) == "Окна: 4 (последний удачный снимок), 17.10 в 08:32")
+        #expect(rows[0].title == "4 монитора")
+        #expect(rows[0].layoutLine(now: now, timeZone: zone) == "Мониторы запомнены сегодня в 15:30")
+        #expect(rows[0].windowsLine(now: now, timeZone: zone) == "9 окон запомнено сегодня в 15:31")
+        #expect(rows[1].layoutLine(now: now, timeZone: zone) == "Мониторы запомнены вчера в 11:32")
+        #expect(rows[2].title == "1 монитор")
+        #expect(rows[2].windowsLine(now: now, timeZone: zone) == "4 окна — PANO запомнила сама 17.10 в 08:32")
         let bare = ProfileRow(id: "x", screens: [], savedAt: nil, isCurrent: false, windows: nil)
-        #expect(bare.layoutLine(now: now, timeZone: zone) == "Раскладка запомнена")
-        #expect(bare.windowsLine(now: now, timeZone: zone) == "Окон нет")
+        #expect(bare.layoutLine(now: now, timeZone: zone) == "Мониторы запомнены")
+        #expect(bare.windowsLine(now: now, timeZone: zone) == "Окна не запомнены")
+        func pinned(_ count: Int) -> String {
+            ProfileRow(id: "x", screens: [], savedAt: nil, isCurrent: false, windows: WindowProfileInfo(setID: "x", pinnedCount: count, pinnedAt: now))
+                .windowsLine(now: now, timeZone: zone)
+        }
+        #expect(pinned(1) == "1 окно запомнено сегодня в 15:32")
+        #expect(pinned(3) == "3 окна запомнены сегодня в 15:32")
+        #expect(pinned(21) == "21 окно запомнено сегодня в 15:32")
     }
 }
 
