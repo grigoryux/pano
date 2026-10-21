@@ -144,8 +144,9 @@ enum RuntimeSmoke {
             let options = await displayAdapter.modeOptions(for: monitor.slot)
             let current = options.filter(\.isCurrent)
             let byDefault = options.filter(\.isDefault)
+            // Размеры не растут (у нынешнего нечёткого рядом может стоять чёткий двойник того же размера), ключи без повторов.
             let ordered = Set(options.map(\.id)).count == options.count
-                && zip(options, options.dropFirst()).allSatisfy { ($0.width, $0.height) > ($1.width, $1.height) }
+                && zip(options, options.dropFirst()).allSatisfy { ($0.width, $0.height) >= ($1.width, $1.height) }
             let matchesScreen = current.first.map { CGSize(width: $0.width, height: $0.height) == monitor.bounds.size } ?? false
             check("разрешения «\(monitor.slot)»: варианты без повторов от большего к меньшему, одно «сейчас» (как на экране) и одно «по умолчанию»",
                   !options.isEmpty && ordered && current.count == 1 && byDefault.count == 1 && matchesScreen,

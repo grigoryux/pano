@@ -72,7 +72,11 @@ struct DisplayMappingTests {
         }
         #expect(reason(.overriddenByMacOS) == .degraded(reason: "macOS вернула свою раскладку"))
         #expect(reason(.rateLimited) == .degraded(reason: "слишком много применений за короткое время — пауза"))
-        #expect(reason(.cg(step: "origin", code: 1001)) == .degraded(reason: "система отказала на записи (origin, код 1001)"))
+        // Отказ системы — словами, без кодов CoreGraphics (они в журнале): что именно macOS не приняла.
+        #expect(reason(.cg(step: "origin", code: 1001)) == .degraded(reason: "macOS не приняла запись раскладки"))
+        #expect(reason(.cg(step: "origin:левая", code: 1001)) == .degraded(reason: "macOS не приняла положение экрана «левая»"))
+        #expect(reason(.cg(step: "mode:правая", code: 1000)) == .degraded(reason: "macOS не приняла разрешение экрана «правая»"))
+        #expect(reason(.cg(step: "begin", code: -1)) == .degraded(reason: "macOS не дала начать запись раскладки"))
         let mode = ModeSpec(width: 2560, height: 1600, pixelWidth: 2560, pixelHeight: 1600, hz: 60)
         #expect(reason(.modeUnavailable(slot: "правая", wanted: mode)) == .degraded(reason: "у экрана «правая» нет режима 2560×1600"))
     }

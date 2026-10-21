@@ -10,12 +10,17 @@ import MonitorCore
 //  1. новая раскладка набора: у этого места — выбранный режим, соседи переставлены так, чтобы остаться вплотную (`ModeRelayout`);
 //  2. она ЗАПИСЫВАЕТСЯ в файл раскладок ДО применения: иначе «Возвращать само» (а в режиме тени — «стоят не так») сочло бы новое
 //     разрешение отклонением и вернуло прежнее;
-//  3. применение — тем же путём, что «Применить сейчас»: одна транзакция, способ записи (насовсем или на сеанс) — по обычным правилам
-//     планировщика, проверка через 1,5 с и один повтор. Режим тени не мешает: это явное действие владельца;
-//  4. итог — по факту: на экране выбранный режим и экраны стоят по новой раскладке. Панель DisplayLink может пересоздать себя и принять
-//     режим не сразу — если запись была, смотрим ещё до `modeSettle`;
-//  5. не приняла, пропала или система отказала — раскладка в файле возвращается прежней, экраны (если их успели сдвинуть) — как были,
-//     и итог словами.
+//  3. запись — тем же планировщиком и применителем, что у «Применить сейчас» (одна транзакция, насовсем или на сеанс — по правилам
+//     планировщика, проверка через 1,5 с и один повтор), но пишет САМА смена, а стабилизатор на это время стоит, как при проверке
+//     записи: «Возвращать само» не поставит отвергнутый режим ещё раз и не застанет откат посреди своей записи, а колбэки от наших же
+//     записей не запускают сбор. Тишины перед записью нет: набор подтверждён и стоит как запомнено;
+//  4. итог — по факту и по ИЗМЕНЁННОМУ экрану: на нём выбранный режим, экраны стоят по новой раскладке. Панель DisplayLink может
+//     пересоздать себя и принять режим не сразу — если запись была, смотрим ещё до `modeSettle`; мигнул другой экран набора — ждём его,
+//     раскладку не откатываем. Изменённая панель за это время пересоздалась — через `modeRecheck` смотрим ещё раз, не вернула ли прежний;
+//  5. не приняла (или приняла и вернула), пропала, система отказала, экраны уснули — раскладка в файле возвращается прежней, сдвинутые
+//     экраны ставятся как были (и это тоже проверяется), итог — словами и честно: не вышло вернуть экраны — так и сказано;
+//  6. стабилизатор оживает и сразу сверяет то, что стоит, с раскладкой из файла (новой или прежней).
+// Вся смена — не дольше `modeChangeBudget`: выход из программы ждёт её итога.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Почему смену разрешения не начали (до любой записи).
@@ -41,6 +46,8 @@ public enum ModeChangeRefusal: Sendable, Equatable {
     case unknownSlot
     /// Такого варианта у экрана нет: список устарел.
     case noSuchOption
+    /// Запомненная раскладка набора сама недопустима (наложение, зазор, нет экрана в (0, 0)): пересчитывать её не от чего.
+    case invalidLayout(String)
     /// С этим размером экраны не встают вплотную без наложений (причина словами).
     case noArrangement(String)
     /// Файл раскладок не записан: только для чтения, ошибка записи, чужая правка между чтением и записью.
@@ -58,11 +65,13 @@ public struct ModeChangeReport: Sendable, Equatable {
         case positionsDiffer
         /// Не начали (до любой записи).
         case refused(ModeChangeRefusal)
-        /// Панель не приняла разрешение: на ней осталось `stayed`. `failure` — чем кончилось применение, если отказом.
+        /// Панель не приняла разрешение: на ней осталось `stayed`. `failure` — чем кончилась запись, если отказом.
         case rejected(stayed: ModeSpec, failure: ApplyFailure?)
-        /// Экран пропал после смены разрешения и не вернулся за `modeSettle`.
+        /// Панель приняла выбранное, но через секунды вернула `stayed` (за время смены она пересоздавалась — так делает DisplayLink).
+        case revertedAfterAccept(stayed: ModeSpec)
+        /// Изменённый экран пропал после смены разрешения и не вернулся за `modeSettle`.
         case displayLost
-        /// Экраны уснули посреди смены.
+        /// Экраны уснули посреди смены (запись могла успеть пройти).
         case asleep
     }
 
@@ -73,23 +82,37 @@ public struct ModeChangeReport: Sendable, Equatable {
     public var outcome: Outcome
     /// Другие экраны, которые новая раскладка переставила, чтобы все остались вплотную.
     public var moved: [SlotID]
-    /// Смена не удалась, и запомненная раскладка возвращена прежней.
+    /// Другие экраны набора, которых к концу смены не было на месте (мигнули): смену они не отменяют, раскладку для них поставит слой,
+    /// когда они вернутся.
+    public var othersMissing: [SlotID]
+    /// Смена не удалась, и раскладка в файле возвращена прежней.
     public var rolledBack: Bool
-    /// Система приняла хотя бы одну запись этой смены. Нет — панель и не спрашивали (отказ системы, «слишком часто»): говорить
+    /// Почему раскладку в файле вернуть не вышло (чужая правка, ошибка записи).
+    public var rollbackProblem: LayoutStore.StoreError?
+    /// Экраны после отката: nil — ставить не пришлось (или нельзя: экрана нет, сон); true — стоят как в прежней раскладке; false — нет.
+    public var screensRestored: Bool?
+    /// Почему экраны не встали как были.
+    public var restoreFailure: ApplyFailure?
+    /// Система приняла хотя бы одну запись этой смены. Нет — панель и не спрашивали (отказ системы, «режима нет»): говорить
     /// «панель не приняла» было бы неправдой.
     public var wrote: Bool
     public var elapsedMs: Int
 
     public init(
-        slot: SlotID, from: ModeSpec? = nil, to: ModeSpec? = nil, outcome: Outcome, moved: [SlotID] = [], rolledBack: Bool = false,
-        wrote: Bool = false, elapsedMs: Int = 0
+        slot: SlotID, from: ModeSpec? = nil, to: ModeSpec? = nil, outcome: Outcome, moved: [SlotID] = [], othersMissing: [SlotID] = [],
+        rolledBack: Bool = false, rollbackProblem: LayoutStore.StoreError? = nil, screensRestored: Bool? = nil,
+        restoreFailure: ApplyFailure? = nil, wrote: Bool = false, elapsedMs: Int = 0
     ) {
         self.slot = slot
         self.from = from
         self.to = to
         self.outcome = outcome
         self.moved = moved
+        self.othersMissing = othersMissing
         self.rolledBack = rolledBack
+        self.rollbackProblem = rollbackProblem
+        self.screensRestored = screensRestored
+        self.restoreFailure = restoreFailure
         self.wrote = wrote
         self.elapsedMs = elapsedMs
     }
@@ -102,7 +125,7 @@ extension DisplayCoordinator {
     }
 
     /// Поставить экрану места `slot` вариант `choiceID` (`ModeChoice.id`) — порядок шагов в шапке файла. Только по нажатию владельца.
-    public func changeMode(of slot: SlotID, to choiceID: String, timeout: Duration = .seconds(90)) async -> ModeChangeReport {
+    public func changeMode(of slot: SlotID, to choiceID: String) async -> ModeChangeReport {
         let started = clock.now
         var report = ModeChangeReport(slot: slot, outcome: .alreadyCurrent)
         func finish(_ outcome: ModeChangeReport.Outcome) -> ModeChangeReport {
@@ -146,7 +169,9 @@ extension DisplayCoordinator {
         let arranged: [SlotID: CGRect]
         switch ModeRelayout.arrange(rects, resizing: slot, to: CGSize(width: choice.spec.width, height: choice.spec.height)) {
         case .success(let result): arranged = result
-        case .failure(let failure): return finish(.refused(.noArrangement(ModeChangeLog.text(failure))))
+        case .failure(.unknownSlot): return finish(.refused(.unknownSlot))
+        case .failure(.invalidLayout(let why)): return finish(.refused(.invalidLayout(why)))
+        case .failure(.noArrangement(let why)): return finish(.refused(.noArrangement(why)))
         }
         var updated = profile
         updated.layouts = profile.layouts.map { layout in
@@ -160,7 +185,7 @@ extension DisplayCoordinator {
             .filter { old, new in new.slot != slot && old.origin != new.origin }
             .map(\.1.slot).sorted()
 
-        // 2. Записать до применения (перед записью — ещё раз: каталог читался, экраны могли начать меняться).
+        // 2. Записать в файл до применения (перед записью — ещё раз: каталог читался, экраны могли начать меняться).
         if let refusal = modeChangeRefusal(ownChange: true) { return finish(.refused(refusal)) }
         do {
             try await store.replace(updated, expecting: profile)
@@ -169,43 +194,20 @@ extension DisplayCoordinator {
         }
         sink.record(LogEvent("mode.start", ModeChangeLog.startFields(report), at: wallTime()))
 
-        // 3. Применить тем же путём, что «Применить сейчас».
-        let commitsBefore = successfulCommits
-        let end = await applyDocumentAndWait(await store.current(), timeout: timeout)
-        report.wrote = successfulCommits > commitsBefore
-        if case .suspended = end {
-            report.rolledBack = await rollBack(updated, to: profile, putScreensBack: false, timeout: timeout)
-            return finish(.asleep)
+        // 3–5. Записи, итог по факту, при неудаче — откат. Стабилизатор всё это время стоит.
+        beginModePause()
+        let run = ModeChangeRun(
+            slot: slot, profile: profile, updated: updated, wanted: choice.spec, originalID: display.runtimeID,
+            deadline: started.advanced(by: config.modeChangeBudget))
+        let outcome = await runChange(run, document: await store.current(), report: &report)
+        // 6. Стабилизатор сверяет то, что стоит, с раскладкой из файла (новой или прежней): удача — «применено», как у «Применить сейчас».
+        let changed: Int
+        switch outcome {
+        case .applied, .positionsDiffer: changed = report.wrote ? 1 + report.moved.count : 0
+        default: changed = 0
         }
-
-        // 4. Итог по факту. Запись была, а экран ещё не такой — даём ему время (DisplayLink может пересоздать панель).
-        var fact = await modeFact(slot: slot, profile: updated, wanted: choice.spec)
-        if fact != .exact, report.wrote {
-            let deadline = clock.now.advanced(by: config.modeSettle)
-            while fact != .exact, clock.now < deadline, !isStopped {
-                do { try await clock.sleep(for: config.pollInterval) } catch { break }
-                fact = await modeFact(slot: slot, profile: updated, wanted: choice.spec)
-            }
-        }
-        switch fact {
-        case .exact:
-            // Цикл мог кончиться отказом (панель пересоздалась посреди проверки), а потом всё встало: слой оценивает набор заново,
-            // чтобы окно не показывало «не удалось» при верной раскладке.
-            if state.phase == .degraded, !isStopped {
-                state.phase = .idle
-                handle(.started)
-            }
-            return finish(.applied)
-        case .modeOnly:
-            return finish(.positionsDiffer)
-        case .otherMode(let stayed):
-            // 5. Не приняла: раскладка — прежняя, экраны — как были.
-            report.rolledBack = await rollBack(updated, to: profile, putScreensBack: true, timeout: timeout)
-            return finish(.rejected(stayed: stayed, failure: Self.failure(of: end)))
-        case .missing:
-            report.rolledBack = await rollBack(updated, to: profile, putScreensBack: false, timeout: timeout)
-            return finish(.displayLost)
-        }
+        endModePause(snapshot: await probe.snapshot(), document: await store.current(), changed: changed)
+        return finish(outcome)
     }
 
     /// Можно ли начать смену разрешения сейчас. `ownChange` — проверка изнутри уже начатой смены (её собственный флаг не в счёт).
@@ -231,54 +233,193 @@ extension DisplayCoordinator {
         }
     }
 
-    /// Что на экране по сравнению с новой раскладкой.
+    // MARK: - Сама смена (стабилизатор стоит)
+
+    /// Что меняем: прежняя и новая раскладки набора, выбранный режим, номер изменённого экрана в системе на начало и срок всей смены.
+    struct ModeChangeRun: Sendable {
+        let slot: SlotID
+        let profile: DisplayProfile
+        let updated: DisplayProfile
+        let wanted: ModeSpec
+        let originalID: UInt32
+        let deadline: C.Instant
+    }
+
+    /// Что на экранах по сравнению с новой раскладкой — по ИЗМЕНЁННОМУ экрану.
     enum ModeFact: Equatable {
-        /// Выбранный режим, и все экраны стоят по новой раскладке.
+        /// На нём выбранный режим, и все экраны стоят по новой раскладке.
         case exact
-        /// Выбранный режим, но положения не те.
+        /// На нём выбранный режим, но другого экрана набора нет на месте (мигнул): ждём его, раскладку не откатываем.
+        case waitingForOthers([SlotID])
+        /// На нём выбранный режим, все на месте, но положения не те.
         case modeOnly
-        /// Режим другой.
+        /// Режим на нём другой.
         case otherMode(ModeSpec)
-        /// Экрана (или другого экрана набора) нет.
+        /// Его самого нет.
         case missing
-    }
 
-    func modeFact(slot: SlotID, profile: DisplayProfile, wanted: ModeSpec) async -> ModeFact {
-        let snapshot = await probe.snapshot()
-        let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
-        guard diff.missing.isEmpty,
-              let display = ProfileMatcher.bind(snapshot: snapshot, profile: profile).first(where: { $0.layout.slot == slot })?.display else {
-            return .missing
-        }
-        guard display.mode.isClose(to: wanted) else { return .otherMode(display.mode) }
-        return diff.isEmpty ? .exact : .modeOnly
-    }
-
-    /// Вернуть запомненную раскладку прежней (только если в файле всё ещё наша, иначе чужую правку не трогаем). `putScreensBack` — экраны
-    /// успели сдвинуться (режим не принят, а положения записаны): тем же путём поставить их как в прежней раскладке. Возвращает,
-    /// вернулась ли раскладка в файле.
-    private func rollBack(_ updated: DisplayProfile, to original: DisplayProfile, putScreensBack: Bool, timeout: Duration) async -> Bool {
-        do {
-            try await store.replace(original, expecting: updated)
-        } catch {
-            return false
-        }
-        let document = await store.current()
-        if putScreensBack, !isStopped {
-            let diff = DisplayDiff.compare(snapshot: await probe.snapshot(), profile: original)
-            if !diff.isEmpty, diff.missing.isEmpty {
-                _ = await applyDocumentAndWait(document, timeout: timeout)
-                return true
+        /// На изменённом экране выбранный режим (другой экран набора может ещё не вернуться).
+        var holdsWantedMode: Bool {
+            switch self {
+            case .exact, .waitingForOthers: true
+            case .modeOnly, .otherMode, .missing: false
             }
         }
-        // Экраны и так как были (или их нет): стабилизатор лишь получает прежний документ и, если подбор изменился, оценивает набор заново.
-        await reloadDocument()
-        return true
     }
 
-    static func failure(of end: DisplayLayerStatus) -> ApplyFailure? {
-        if case .failed(let failure) = end { return failure }
-        return nil
+    struct ModeObservation: Equatable {
+        var fact: ModeFact
+        /// Номер изменённого экрана в системе (панель DisplayLink получает новый, когда пересоздаёт себя).
+        var changedID: UInt32?
+    }
+
+    private func runChange(_ run: ModeChangeRun, document: LayoutDocument, report: inout ModeChangeReport) async -> ModeChangeReport.Outcome {
+        var observation = ModeObservation(fact: .otherMode(report.from ?? run.wanted), changedID: run.originalID)
+        var lastFailure: ApplyFailure?
+        var seenIDs: Set<UInt32> = [run.originalID]
+
+        // Запись и проверка через `verifyDelay`, один повтор (как у стабилизатора). Отказ системы с устаревшим номером экрана —
+        // перечитать и повторить; «режима нет», недопустимый план — дальше не пишем.
+        attempts: for attempt in 1...2 {
+            if asleepDuringModePause || isStopped { break attempts }
+            switch await writeLayout(run.updated, document: document, purpose: "change", attempt: attempt) {
+            case .failure(let failure):
+                lastFailure = failure
+                if case .cg = failure, attempt == 1 { continue attempts }
+                break attempts
+            case .success(let wrote):
+                if wrote { report.wrote = true }
+            }
+            guard await wait(config.verifyDelay) else { break attempts }
+            observation = await observe(run)
+            if let id = observation.changedID { seenIDs.insert(id) }
+            switch observation.fact {
+            case .exact, .waitingForOthers, .missing: break attempts
+            case .modeOnly, .otherMode: continue attempts
+            }
+        }
+        if !report.wrote {  // ничего не записали — смотрим, что стоит
+            observation = await observe(run)
+        }
+
+        // Выдержка по факту, только если запись была. Оставляем время на перепроверку и откат: вся смена укладывается в срок.
+        let reserve = config.modeRecheck + config.verifyDelay + config.verifyDelay
+        if report.wrote {
+            let settleEnd = min(clock.now.advanced(by: config.modeSettle), run.deadline.advanced(by: .zero - reserve))
+            while observation.fact != .exact, clock.now < settleEnd, !asleepDuringModePause {
+                guard await wait(config.pollInterval) else { break }
+                observation = await observe(run)
+                if let id = observation.changedID { seenIDs.insert(id) }
+            }
+        }
+        if asleepDuringModePause {
+            await rollBack(run, putScreensBack: false, report: &report)
+            return .asleep
+        }
+
+        // Принял, но пересоздавался за время смены (DisplayLink): через несколько секунд — ещё раз, не вернул ли прежний режим.
+        if observation.fact.holdsWantedMode, seenIDs.count > 1, clock.now.advanced(by: config.modeRecheck) <= run.deadline.advanced(by: .zero - config.verifyDelay) {
+            if await wait(config.modeRecheck) { observation = await observe(run) }
+            if case .otherMode(let stayed) = observation.fact {
+                await rollBack(run, putScreensBack: true, report: &report)
+                return .revertedAfterAccept(stayed: stayed)
+            }
+        }
+
+        switch observation.fact {
+        case .exact:
+            return .applied
+        case .waitingForOthers(let missing):
+            report.othersMissing = missing
+            return .applied
+        case .modeOnly:
+            return .positionsDiffer
+        case .otherMode(let stayed):
+            await rollBack(run, putScreensBack: true, report: &report)
+            return .rejected(stayed: stayed, failure: lastFailure)
+        case .missing:
+            await rollBack(run, putScreensBack: false, report: &report)
+            return .displayLost
+        }
+    }
+
+    func observe(_ run: ModeChangeRun) async -> ModeObservation {
+        let snapshot = await probe.snapshot()
+        let bindings = ProfileMatcher.bind(snapshot: snapshot, profile: run.updated)
+        guard let display = bindings.first(where: { $0.layout.slot == run.slot })?.display else {
+            return ModeObservation(fact: .missing, changedID: nil)
+        }
+        guard display.mode.isClose(to: run.wanted) else { return ModeObservation(fact: .otherMode(display.mode), changedID: display.runtimeID) }
+        let diff = DisplayDiff.compare(snapshot: snapshot, profile: run.updated)
+        if !diff.missing.isEmpty { return ModeObservation(fact: .waitingForOthers(diff.missing), changedID: display.runtimeID) }
+        return ModeObservation(fact: diff.entries.isEmpty ? .exact : .modeOnly, changedID: display.runtimeID)
+    }
+
+    /// Одна запись раскладки `profile` тем же планировщиком и применителем, что у «Применить сейчас»: план по свежему снимку (режимы —
+    /// из каталога тех экранов, у кого режим не тот), одна транзакция, насовсем или на сеанс — по правилам планировщика.
+    /// `false` — писать было нечего: экраны уже так стоят.
+    func writeLayout(_ profile: DisplayProfile, document: LayoutDocument, purpose: String, attempt: Int) async -> Result<Bool, ApplyFailure> {
+        let snapshot = await probe.snapshot()
+        var available: [UInt32: [ModeSpec]] = [:]
+        for binding in ProfileMatcher.bind(snapshot: snapshot, profile: profile) {
+            guard let display = binding.display, !binding.layout.mode.isClose(to: display.mode) else { continue }
+            available[display.runtimeID] = await modes.modes(for: display.runtimeID)
+        }
+        let plan: ApplyPlan
+        switch ApplyPlanner.plan(
+            snapshot: snapshot, profile: profile, assignments: document.assignments, overrides: document.overrides, availableModes: available
+        ) {
+        case .failure(let failure): return .failure(failure)
+        case .success(let planned): plan = planned
+        }
+        guard plan.changesAnything else { return .success(false) }
+        sink.record(LogEvent("mode.write", ModeChangeLog.writeFields(plan, purpose: purpose, attempt: attempt), at: wallTime()))
+        let result = await applier.commit(plan)
+        if case .success = result {
+            // Записи владельца — в счёт предохранителя автоматики: сразу после череды смен «Возвращать само» по-прежнему ограничено.
+            state.applyTimes.append(startInstant.duration(to: clock.now))
+        }
+        return result.map { true }
+    }
+
+    /// Пауза по часам координатора; `false` — прервана (остановка, отмена).
+    private func wait(_ duration: Duration) async -> Bool {
+        do { try await clock.sleep(for: duration) } catch { return false }
+        return !isStopped
+    }
+
+    /// Вернуть раскладку в файле прежней (только если там всё ещё наша — чужую правку не трогаем) и, если просят и можно, поставить
+    /// экраны как в прежней раскладке. Итог этой записи тоже проверяется по факту: не встали — так и сказано.
+    private func rollBack(_ run: ModeChangeRun, putScreensBack: Bool, report: inout ModeChangeReport) async {
+        do {
+            try await store.replace(run.profile, expecting: run.updated)
+            report.rolledBack = true
+        } catch {
+            // В файле уже не наша раскладка (или файл не пишется): экраны по прежней не ставим — она больше не запомненная.
+            report.rollbackProblem = error as? LayoutStore.StoreError ?? .io(String(describing: error))
+            return
+        }
+        guard putScreensBack, !asleepDuringModePause, !isStopped else { return }
+        let diff = DisplayDiff.compare(snapshot: await probe.snapshot(), profile: run.profile)
+        guard !diff.isEmpty else { return }  // экраны и так как были
+        guard diff.missing.isEmpty else {
+            report.screensRestored = false
+            report.restoreFailure = .precondition("не все экраны набора на месте")
+            return
+        }
+        switch await writeLayout(run.profile, document: await store.current(), purpose: "rollback", attempt: 1) {
+        case .failure(let failure):
+            report.screensRestored = false
+            report.restoreFailure = failure
+        case .success:
+            guard await wait(config.verifyDelay) else {
+                report.screensRestored = false
+                return
+            }
+            let after = DisplayDiff.compare(snapshot: await probe.snapshot(), profile: run.profile)
+            report.screensRestored = after.isEmpty
+            if !after.isEmpty { report.restoreFailure = .mismatch("экраны встали не так, как были") }
+        }
     }
 }
 
@@ -297,12 +438,26 @@ enum ModeChangeLog {
         return fields
     }
 
+    static func writeFields(_ plan: ApplyPlan, purpose: String, attempt: Int) -> [String: LogValue] {
+        let moved = plan.originSteps.filter { $0.from != $0.to }.map { $0.slot?.rawValue ?? "#\($0.runtimeID)" }
+        return [
+            "purpose": .string(purpose), "attempt": .int(attempt), "option": .string(plan.option.rawValue), "modes": .int(plan.modeSteps.count),
+            "moves": .int(moved.count), "slots": .string(moved.joined(separator: ",")),
+        ]
+    }
+
     static func doneFields(_ report: ModeChangeReport) -> [String: LogValue] {
         var fields: [String: LogValue] = ["slots": .string(report.slot.rawValue), "elapsed_ms": .int(report.elapsedMs)]
         if let from = report.from { fields["from"] = .string(size(from)) }
         if let to = report.to { fields["to"] = .string(size(to)) }
         if report.rolledBack { fields["rolled_back"] = .bool(true) }
-        // Была ли запись в систему — у всего, что дошло до применения (у отказа до записи её нет по определению).
+        if let problem = report.rollbackProblem { fields["rollback_problem"] = .string(storeLabel(problem)) }
+        if let restored = report.screensRestored { fields["screens_restored"] = .bool(restored) }
+        if let failure = report.restoreFailure, case .string(let label)? = ApplyFailureLog.fields(failure)["failure"] {
+            fields["restore_failure"] = .string(label)
+        }
+        if !report.othersMissing.isEmpty { fields["others_missing"] = .string(report.othersMissing.map(\.rawValue).joined(separator: ",")) }
+        // Была ли запись в систему — у всего, что дошло до записи (у отказа до неё записи нет по определению).
         switch report.outcome {
         case .refused, .alreadyCurrent: break
         default: fields["wrote"] = .bool(report.wrote)
@@ -313,6 +468,9 @@ enum ModeChangeLog {
         case .positionsDiffer: fields["outcome"] = .string("positions_differ")
         case .displayLost: fields["outcome"] = .string("display_lost")
         case .asleep: fields["outcome"] = .string("asleep")
+        case .revertedAfterAccept(let stayed):
+            fields["outcome"] = .string("reverted_after_accept")
+            fields["stayed"] = .string(size(stayed))
         case .rejected(let stayed, let failure):
             fields["outcome"] = .string("rejected")
             fields["stayed"] = .string(size(stayed))
@@ -337,17 +495,20 @@ enum ModeChangeLog {
         case .differs: ["refusal": "differs"]
         case .unknownSlot: ["refusal": "unknown_slot"]
         case .noSuchOption: ["refusal": "no_such_option"]
+        case .invalidLayout(let why): ["refusal": "invalid_layout", "reason": .string(why)]
         case .noArrangement(let why): ["refusal": "no_arrangement", "reason": .string(why)]
-        case .store: ["refusal": "store"]
+        case .store(let error): ["refusal": "store", "error": .string(storeLabel(error))]
         }
     }
 
-    /// Почему расстановка с новым размером не вышла — словами.
-    static func text(_ failure: ModeRelayout.Failure) -> String {
-        switch failure {
-        case .unknownSlot: "такого места нет в раскладке"
-        case .invalidLayout(let why): "запомненная раскладка недопустима: \(why)"
-        case .noArrangement(let why): why
+    /// Вид ошибки файла раскладок для журнала.
+    static func storeLabel(_ error: LayoutStore.StoreError) -> String {
+        switch error {
+        case .readOnly: "read_only"
+        case .noDisplays: "no_displays"
+        case .unknownProfile: "unknown_profile"
+        case .conflict: "conflict"
+        case .io: "io"
         }
     }
 }

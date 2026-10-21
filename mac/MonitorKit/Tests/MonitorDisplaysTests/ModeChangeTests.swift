@@ -5,7 +5,8 @@ import Testing
 @testable import MonitorDisplays
 
 // «Поставить разрешение» на подставном мире: только на подтверждённом наборе, раскладка записывается ДО применения (иначе «Возвращать
-// само» вернуло бы прежнее), итог — по факту, а не принятое — откатывается. Время — ручные часы, как в остальных сценариях.
+// само» вернуло бы прежнее), пока идёт смена — автоматика стоит, итог — по факту изменённого экрана, не принятое — откатывается, и всё
+// это честно. Время — ручные часы; ожидания — с потолком настоящего времени (`RealTimeCeiling`), чтобы поломка не вешала гейт.
 
 @Suite("Разрешение экрана: смена по выбору владельца", .timeLimit(.minutes(1)))
 struct ModeChangeTests {
@@ -13,8 +14,8 @@ struct ModeChangeTests {
     private let smaller = ModeFixture.spec(1920, 1200)
 
     /// Полный набор владельца, правая (номер 10) с настоящим каталогом, набор подтверждён.
-    private func settled(autoApply: Bool, displays: [ObservedDisplay] = Fixture.good().displays) async throws -> Harness {
-        let h = try Harness(displays: displays, autoApply: autoApply)
+    private func settled(autoApply: Bool, displays: [ObservedDisplay] = Fixture.good().displays, schemaVersion: Int = LayoutDocument.currentSchema) async throws -> Harness {
+        let h = try Harness(displays: displays, autoApply: autoApply, schemaVersion: schemaVersion)
         h.world.setCatalog(ModeFixture.panelR, for: 10)
         h.world.setCatalog(ModeFixture.panelLM, for: 2)
         h.world.setCatalog(ModeFixture.builtin, for: 1)
@@ -23,20 +24,11 @@ struct ModeChangeTests {
         return h
     }
 
-    /// Смена идёт параллельно с ходом ручных часов; когда итог готов, часы останавливаются.
+    /// Смена идёт параллельно с ходом ручных часов; когда итог готов, часы останавливаются. Не дождались — провал по сроку, не зависание.
     private func change(_ h: Harness, _ slot: SlotID, to id: String) async -> ModeChangeReport {
-        let done = Locked(false)
-        let task = Task { () -> ModeChangeReport in
-            let report = await h.coordinator.changeMode(of: slot, to: id)
-            done.withLock { $0 = true }
-            return report
+        await h.run("смена разрешения \(slot) → \(id)", fallback: ModeChangeReport(slot: slot, outcome: .refused(.stopped))) {
+            await h.coordinator.changeMode(of: slot, to: id)
         }
-        for _ in 0..<600 {
-            if done.withLock({ $0 }) { break }
-            await h.settle()
-            await h.clock.advance(by: .milliseconds(500))
-        }
-        return await task.value
     }
 
     private func savedLayout(_ h: Harness, _ slot: SlotID) -> SlotLayout? {
@@ -63,7 +55,7 @@ struct ModeChangeTests {
         let saved = try #require(savedLayout(h, "правая"))
         #expect(saved.mode == smaller && saved.origin == CGPoint(x: 2056, y: -1021))
         #expect(savedLayout(h, "средняя")?.origin == CGPoint(x: 0, y: -1280), "соседи, которых не надо двигать, на месте")
-        #expect(h.statuses.last == DisplayLayerStatus.applied(changed: 1), "\(h.statuses.last as Any)")
+        #expect(h.statuses.last == DisplayLayerStatus.applied(changed: 1), "окно видит «применено», как после «Применить сейчас»: \(h.statuses.last as Any)")
     }
 
     @Test("Раскладка набора записана ДО применения: в момент записи в систему файл уже хранит новое разрешение")
@@ -140,7 +132,7 @@ struct ModeChangeTests {
         #expect(epoch.slots["ноутбук"]?.bounds.size == CGSize(width: 1728, height: 1117))
     }
 
-    @Test("Владелец пробует разрешения одно за другим: пауза перед записью не растёт (3 с), и шестое за пять минут тоже ставится")
+    @Test("Владелец пробует разрешения одно за другим: запись без паузы, и шестое за пять минут тоже ставится")
     func ownerTriesSeveralModesInARow() async throws {
         let h = try await settled(autoApply: false)
         var waits: [Duration] = []
@@ -152,7 +144,7 @@ struct ModeChangeTests {
             if h.world.commitTimes.count > commitsBefore { waits.append(h.world.commitTimes[commitsBefore] - asked) }
             await h.drive(2)  // посмотрел и сразу выбирает следующее — в пределах 10 с после подтверждения
         }
-        #expect(waits.count == 6 && waits.allSatisfy { $0 <= .seconds(4) }, "пауза перед записью у каждого нажатия: \(waits)")
+        #expect(waits.count == 6 && waits.allSatisfy { $0 <= .seconds(1) }, "пауза перед записью у каждого нажатия: \(waits)")
         #expect(display(h, named: "TriFold-R")?.mode == ModeFixture.currentR, "последним вернул 2560×1600")
     }
 
@@ -178,12 +170,103 @@ struct ModeChangeTests {
         #expect(h.statuses.last == DisplayLayerStatus.failed(.rateLimited), "\(h.statuses.last as Any)")
     }
 
+    @Test("Колбэк-эхо нашей записи через 2 с после подтверждённой смены — не помеха: пауза следующего сбора не растёт")
+    func echoAfterOwnerChangeIsNoDisturbance() async throws {
+        let h = try await settled(autoApply: false)
+        #expect(await change(h, "правая", to: "1920x1200").outcome == .applied)
+        await h.drive(2)
+        await h.reconfigure(10)  // панель DisplayLink дошла до нового режима и сообщила о себе
+        await h.drive(8)
+        #expect(await h.coordinator.currentState.disturbances == 0, "эхо записи владельца не считается помехой")
+        // То же после «Применить сейчас»: его подтверждение — тоже по нажатию владельца.
+        let applied = await h.run("применить сейчас", fallback: DisplayLayerStatus.idle) { await h.coordinator.applyNowAndWait() }
+        #expect(applied == .alreadyCorrect, "\(applied)")
+        await h.drive(2)
+        await h.reconfigure(10)
+        await h.drive(8)
+        #expect(await h.coordinator.currentState.disturbances == 0)
+    }
+
+    @Test("«Применить сейчас» сразу после подтверждения автоматикой, система отказала на первой записи: повтор — тот же цикл владельца, пауза не растёт")
+    func ownerRetryAfterSystemRefusalKeepsQuiet() async throws {
+        let h = try Harness(displays: Fixture.swappedSet(), autoApply: false)
+        await h.start()
+        await h.drive(8)  // режим тени: набор подтверждён «стоят не так» — последнее подтверждение не владельца
+        h.world.failNextCommits(1)
+        let asked = h.clock.now.offset
+        let status = await h.run("применить сейчас", fallback: DisplayLayerStatus.idle) { await h.coordinator.applyNowAndWait() }
+        #expect(status == .applied(changed: 2), "\(status)")
+        let second = try #require(h.world.commitTimes.first, "повторная запись прошла")
+        #expect(second - asked <= .seconds(8), "тишина 3 с до первой записи и 3 с до повтора, а не 6: \(second - asked)")
+        #expect(await h.coordinator.currentState.disturbances == 0)
+    }
+
+    @Test("«Применить сейчас» по нажатию владельца не упирается в предохранитель: пятое за пять минут тоже ставит экраны")
+    func applyNowIsNotRateLimited() async throws {
+        let h = try Harness(displays: Fixture.good().displays, autoApply: false)
+        await h.start()
+        await h.drive(8)
+        for round in 1...5 {
+            h.world.set(Fixture.swappedSet(), main: 1)  // macOS снова переставила левую и среднюю
+            await h.reconfigure(2)
+            await h.drive(8)
+            let status = await h.run("применить сейчас \(round)", fallback: DisplayLayerStatus.idle) { await h.coordinator.applyNowAndWait() }
+            #expect(status == .applied(changed: 2), "нажатие \(round): \(status)")
+        }
+        #expect(h.world.commits.count == 5, "\(h.world.commits.count)")
+        #expect(h.clock.now.offset < .seconds(300), "все пять — в одной пятиминутке")
+    }
+
     @Test("Это разрешение уже стоит: «менять нечего», ничего не записано")
     func alreadyCurrent() async throws {
         let h = try await settled(autoApply: false)
         let report = await change(h, "правая", to: "2560x1600")
         #expect(report.outcome == .alreadyCurrent)
         #expect(h.world.commitAttempts == 0)
+    }
+
+    // MARK: Автоматика стоит, пока идёт смена
+
+    @Test("Пока идёт смена, «Возвращать само» не пишет: колбэки посреди неё ничего не запускают, откат не застаёт чужую запись")
+    func automationIsHeldDuringTheChange() async throws {
+        let h = try await settled(autoApply: true)
+        h.world.rejectModes(of: 10)
+        let task = Task { await h.coordinator.changeMode(of: "правая", to: "1920x1200") }
+        // Посреди смены (запись уже была, идёт выдержка по факту) приходят колбэки — как от пересоздаваемой панели.
+        var hinted = 0
+        for _ in 0..<80 where hinted < 6 {
+            await h.settle()
+            await h.clock.advance(by: .milliseconds(500))
+            if h.world.commits.count >= 1 {
+                await h.reconfigure(10)
+                hinted += 1
+            }
+        }
+        let report = await h.finish(task, "смена с колбэками", fallback: ModeChangeReport(slot: "правая", outcome: .refused(.stopped)))
+        guard case .rejected = report.outcome else {
+            Issue.record("ждали «не приняла»: \(report.outcome)")
+            return
+        }
+        #expect(h.world.commits.count == 3, "две попытки смены и один откат — и ни одной записи автоматики: \(h.world.commits.count)")
+        #expect(report.rolledBack && report.screensRestored == true)
+        let commits = h.world.commits.count
+        await h.drive(15)
+        #expect(h.world.commits.count == commits, "после смены отвергнутый режим сам не ставится")
+        #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect, "\(h.statuses.last as Any)")
+    }
+
+    @Test("«Вернуть» посреди смены ждёт: отказ словами, а не запись поверх")
+    func applyNowWaitsForTheChange() async throws {
+        let h = try await settled(autoApply: false)
+        h.world.rejectModes(of: 10)
+        let task = Task { await h.coordinator.changeMode(of: "правая", to: "1920x1200") }
+        for _ in 0..<20 where h.world.commits.isEmpty {
+            await h.settle()
+            await h.clock.advance(by: .milliseconds(250))
+        }
+        let refused = await h.answer("«Применить сейчас» посреди смены", fallback: DisplayLayerStatus.idle) { await h.coordinator.applyNowAndWait() }
+        #expect(refused == .failed(.precondition("идёт смена разрешения")), "\(refused)")
+        _ = await h.finish(task, "смена", fallback: ModeChangeReport(slot: "правая", outcome: .refused(.stopped)))
     }
 
     // MARK: Откат
@@ -194,20 +277,32 @@ struct ModeChangeTests {
         let original = try #require(savedLayout(h, "правая"))
         h.world.rejectModes(of: 10)
         let report = await change(h, "правая", to: "1920x1200")
-        guard case .rejected(let stayed, let failure) = report.outcome else {
-            Issue.record("ждали «не приняла», а вышло \(report.outcome)")
-            return
-        }
-        #expect(stayed == ModeFixture.currentR && failure == .overriddenByMacOS, "\(stayed) \(failure as Any)")
-        #expect(report.rolledBack && report.wrote, "запись была — панель её не приняла")
+        #expect(report.outcome == .rejected(stayed: ModeFixture.currentR, failure: nil), "\(report.outcome)")
+        #expect(report.rolledBack && report.wrote && report.screensRestored == true, "запись была — панель её не приняла, экраны вернули")
         #expect(savedLayout(h, "правая") == original, "в файле прежняя раскладка")
         #expect(display(h, named: "TriFold-R")?.bounds.origin == CGPoint(x: 2056, y: -1421), "экраны как были, а не на полпути")
-        // Вернулись и экраны, и слой: дальше ничего само не пишется.
         let commits = h.world.commits.count
         await h.reconfigure(10)
         await h.drive(12)
         #expect(h.world.commits.count == commits)
         #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect, "\(h.statuses.last as Any)")
+    }
+
+    @Test("Откат: экраны вернуть не удалось — итог это говорит, а не «осталась прежней»")
+    func failedScreenRestoreIsReported() async throws {
+        let h = try await settled(autoApply: false)
+        h.world.rejectModes(of: 10)
+        let world = h.world
+        h.world.onCommit { plan in
+            if plan.modeSteps.isEmpty { world.failNextCommits(1) }  // запись отката (режим тот же, только положения) — отказ системы
+        }
+        let report = await change(h, "правая", to: "1920x1200")
+        guard case .rejected = report.outcome else {
+            Issue.record("ждали «не приняла»: \(report.outcome)")
+            return
+        }
+        #expect(report.rolledBack, "раскладка в файле возвращена")
+        #expect(report.screensRestored == false && report.restoreFailure == .cg(step: "origin", code: 1001), "\(report.screensRestored as Any) \(report.restoreFailure as Any)")
     }
 
     @Test("Система отказала на записи: ничего не поставлено, раскладка в файле прежняя, ждать «вдруг примет» не нужно")
@@ -219,10 +314,10 @@ struct ModeChangeTests {
         let report = await change(h, "правая", to: "1920x1200")
         #expect(report.outcome == .rejected(stayed: ModeFixture.currentR, failure: .cg(step: "origin", code: 1001)), "\(report.outcome)")
         #expect(report.rolledBack && savedLayout(h, "правая") == original)
-        #expect(!report.wrote, "система отказала сразу — записи не было")
+        #expect(!report.wrote && report.screensRestored == nil, "система отказала сразу — записи не было, двигать нечего")
         #expect(h.world.commits.isEmpty && h.world.commitAttempts == 2, "попытка и один повтор, без лишних")
-        // Цикл с повтором — около 12 с по ручным часам; выдержка «вдруг примет» добавила бы ещё 10 с (`modeSettle`).
-        #expect(started.duration(to: h.clock.now) < .seconds(17), "без выдержки «вдруг примет»: записи не было, \(started.duration(to: h.clock.now))")
+        // Без выдержки «вдруг примет» смена кончается за секунды; выдержка добавила бы ещё 15 с (`modeSettle`).
+        #expect(started.duration(to: h.clock.now) < .seconds(5), "\(started.duration(to: h.clock.now))")
     }
 
     @Test("DisplayLink: панель пересоздалась после смены режима (новый номер, 3 с её нет) — итог по факту: поставлено, раскладка новая")
@@ -237,47 +332,53 @@ struct ModeChangeTests {
         #expect(right.runtimeID == 23 && right.mode == smaller)
         await h.settle()
         if case .failed? = h.statuses.last {
-            Issue.record("всё встало, а окно всё ещё видело бы «не удалось»: \(h.statuses.last as Any)")
+            Issue.record("всё встало, а окно видело бы «не удалось»: \(h.statuses.last as Any)")
         }
         await h.drive(10)
-        #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect, "слой оценил набор заново: \(h.statuses.last as Any)")
+        #expect(h.statuses.last == DisplayLayerStatus.applied(changed: 1), "слой подтвердил новое: \(h.statuses.last as Any)")
         #expect(h.lastVerified?.slots["правая"]?.runtimeID == 23)
     }
 
-    @Test("Пока смена ждёт пересозданную панель (применение уже кончилось), вторая смена и проверка записи отказывают: «занято»")
-    func busyWhileWaitingForFact() async throws {
+    @Test("Панель приняла режим, пересоздалась и через секунды вернула прежний — как отказ: раскладка в файле назад, экраны как были")
+    func acceptedThenReverted() async throws {
         let h = try await settled(autoApply: false)
+        let original = try #require(savedLayout(h, "правая"))
         h.world.setCatalog(ModeFixture.panelR, for: 23)
-        h.world.recreateAfterModeChange(of: 10, newID: 23, hiddenFor: .seconds(6))
-        let done = Locked(false)
-        let first = Task { () -> ModeChangeReport in
-            let report = await h.coordinator.changeMode(of: "правая", to: "1920x1200")
-            done.withLock { $0 = true }
-            return report
+        h.world.recreateAfterModeChange(of: 10, newID: 23, hiddenFor: .seconds(2))
+        let world = h.world
+        let clock = h.clock
+        let scheduled = Locked(false)
+        h.world.onCommit { plan in
+            guard plan.modeSteps.contains(where: { $0.runtimeID == 10 }), !scheduled.withLock({ $0 }) else { return }
+            scheduled.withLock { $0 = true }
+            world.scheduleMode(ModeFixture.currentR, for: 23, at: clock.now.offset + .seconds(4))  // вернётся через 2 с после появления
         }
-        // Ведём часы, пока цикл применения не кончится отказом (панели нет) — смена в это время ждёт её по факту.
-        var steps = 0
-        while steps < 200, !done.withLock({ $0 }) {
-            if case .failed? = h.statuses.last { break }
-            await h.settle()
-            await h.clock.advance(by: .milliseconds(250))
-            steps += 1
-        }
-        guard case .failed? = h.statuses.last, !done.withLock({ $0 }) else {
-            Issue.record("ждали отказ цикла при идущей смене: \(h.statuses.last as Any), смена кончилась: \(done.withLock { $0 })")
-            return
-        }
-        #expect(await h.coordinator.changeMode(of: "левая", to: "1920x1200").outcome == .refused(.busy))
-        let check = await h.coordinator.runWriteCheck(.nudge("правая", dy: 24), hold: .seconds(1))
-        #expect(check.outcome == .failed(.precondition("идёт смена разрешения")), "\(check.outcome)")
-        for _ in 0..<200 where !done.withLock({ $0 }) {
-            await h.settle()
-            await h.clock.advance(by: .milliseconds(500))
-        }
-        #expect(await first.value.outcome == .applied)
+        let report = await change(h, "правая", to: "1920x1200")
+        #expect(report.outcome == .revertedAfterAccept(stayed: ModeFixture.currentR), "\(report.outcome)")
+        #expect(report.rolledBack && savedLayout(h, "правая") == original)
+        #expect(report.screensRestored == true && display(h, named: "TriFold-R")?.bounds.origin == CGPoint(x: 2056, y: -1421))
     }
 
-    @Test("Панель пропала после смены режима и не вернулась: «экран пропал», раскладка в файле прежняя")
+    @Test("Мигнул ДРУГОЙ экран набора (левая на 5 с): изменённая держит новый режим — смена не откатывается, всё по новой раскладке")
+    func otherDisplayBlinkDoesNotRollBack() async throws {
+        let h = try await settled(autoApply: false)
+        h.world.blinkAfterNextCommit(2, for: .seconds(5))
+        let report = await change(h, "правая", to: "1920x1200")
+        #expect(report.outcome == .applied && report.othersMissing.isEmpty, "\(report.outcome) \(report.othersMissing)")
+        #expect(!report.rolledBack && savedLayout(h, "правая")?.mode == smaller)
+    }
+
+    @Test("Другой экран так и не вернулся: смена не откатывается, итог называет его; вся смена — не дольше 40 с")
+    func otherDisplayNeverReturns() async throws {
+        let h = try await settled(autoApply: false)
+        h.world.blinkAfterNextCommit(2, for: .seconds(600))
+        let report = await change(h, "правая", to: "1920x1200")
+        #expect(report.outcome == .applied && report.othersMissing == ["левая"], "\(report.outcome) \(report.othersMissing)")
+        #expect(!report.rolledBack && savedLayout(h, "правая")?.mode == smaller, "файл не откатывается из-за другого экрана")
+        #expect(report.elapsedMs <= 40_000, "\(report.elapsedMs) мс")
+    }
+
+    @Test("Панель пропала после смены режима и не вернулась: «экран пропал», раскладка в файле прежняя; вся смена — не дольше 40 с")
     func displayLostRollsBack() async throws {
         let h = try await settled(autoApply: false)
         let original = try #require(savedLayout(h, "правая"))
@@ -285,6 +386,75 @@ struct ModeChangeTests {
         let report = await change(h, "правая", to: "1920x1200")
         #expect(report.outcome == .displayLost, "\(report.outcome)")
         #expect(report.rolledBack && savedLayout(h, "правая") == original)
+        #expect(report.elapsedMs <= 40_000, "\(report.elapsedMs) мс")
+    }
+
+    @Test("Даже с выдержкой длиннее потолка (60 с) вся смена укладывается в 40 с: выход из программы ждёт её не дольше 50 с")
+    func budgetCapsALongSettle() async throws {
+        var config = StabilizerConfig()
+        config.modeSettle = .seconds(60)
+        let h = try Harness(displays: Fixture.good().displays, autoApply: false, config: config)
+        h.world.setCatalog(ModeFixture.panelR, for: 10)
+        await h.start()
+        await h.drive(8)
+        h.world.recreateAfterModeChange(of: 10, newID: 23, hiddenFor: .seconds(600))
+        let report = await change(h, "правая", to: "1920x1200")
+        #expect(report.outcome == .displayLost, "\(report.outcome)")
+        #expect(report.elapsedMs <= 40_000, "\(report.elapsedMs) мс")
+    }
+
+    @Test("Худший случай (не приняла после выдержки, откат с проверкой) укладывается в 40 с")
+    func worstCaseFitsTheBudget() async throws {
+        let h = try await settled(autoApply: false)
+        h.world.rejectModes(of: 10)
+        let report = await change(h, "правая", to: "1920x1200")
+        guard case .rejected = report.outcome else {
+            Issue.record("\(report.outcome)")
+            return
+        }
+        #expect(report.elapsedMs <= 40_000, "\(report.elapsedMs) мс")
+    }
+
+    @Test("Экраны уснули посреди смены: честный итог (запись могла пройти), раскладка в файле прежняя, слой узнал о сне")
+    func sleepDuringTheChange() async throws {
+        let h = try await settled(autoApply: false)
+        let original = try #require(savedLayout(h, "правая"))
+        h.world.recreateAfterModeChange(of: 10, newID: 23, hiddenFor: .seconds(600))
+        let task = Task { await h.coordinator.changeMode(of: "правая", to: "1920x1200") }
+        for _ in 0..<20 where h.world.commits.isEmpty {
+            await h.settle()
+            await h.clock.advance(by: .milliseconds(250))
+        }
+        await h.hint(.power(.screensSleep))
+        let report = await h.finish(task, "смена во сне", fallback: ModeChangeReport(slot: "правая", outcome: .refused(.stopped)))
+        #expect(report.outcome == .asleep && report.wrote, "\(report.outcome)")
+        #expect(report.rolledBack && savedLayout(h, "правая") == original)
+        #expect(await h.coordinator.currentState.phase == .suspended, "сон, пришедший посреди смены, слой не потерял")
+    }
+
+    @Test("Пока смена ждёт пересозданную панель, вторая смена и проверка записи отказывают: «занято»")
+    func busyWhileWaitingForFact() async throws {
+        let h = try await settled(autoApply: false)
+        h.world.setCatalog(ModeFixture.panelR, for: 23)
+        h.world.recreateAfterModeChange(of: 10, newID: 23, hiddenFor: .seconds(6))
+        let first = Task { await h.coordinator.changeMode(of: "правая", to: "1920x1200") }
+        // Ведём часы, пока запись не прошла, и ещё 2 с: смена ждёт панель по факту.
+        for _ in 0..<20 where h.world.commits.isEmpty {
+            await h.settle()
+            await h.clock.advance(by: .milliseconds(250))
+        }
+        await h.drive(2)
+        #expect(await h.coordinator.isChangingMode, "смена ещё идёт")
+        let second = await h.answer("вторая смена", fallback: ModeChangeReport(slot: "левая", outcome: .applied)) {
+            await h.coordinator.changeMode(of: "левая", to: "1920x1200")
+        }
+        #expect(second.outcome == .refused(.busy), "\(second.outcome)")
+        let check = await h.answer("проверка записи посреди смены", fallback: WriteCheckReport(kind: .nudge("правая", dy: 24), outcome: .works, runtimeIDsChanged: false, elapsedMs: 0)) {
+            await h.coordinator.runWriteCheck(.nudge("правая", dy: 24), hold: .seconds(1))
+        }
+        #expect(check.outcome == .failed(.precondition("идёт смена разрешения")), "\(check.outcome)")
+        let report = await h.finish(first, "первая смена", fallback: ModeChangeReport(slot: "правая", outcome: .refused(.stopped)))
+        #expect(report.outcome == .applied, "\(report.outcome)")
     }
 
     // MARK: Отказы до записи
@@ -324,7 +494,7 @@ struct ModeChangeTests {
     func refusedWhileCollecting() async throws {
         let h = try await settled(autoApply: false)
         await h.reconfigure(2)
-        let report = await h.coordinator.changeMode(of: "правая", to: "1920x1200")
+        let report = await change(h, "правая", to: "1920x1200")
         #expect(report.outcome == .refused(.settling), "\(report.outcome)")
     }
 
@@ -332,35 +502,48 @@ struct ModeChangeTests {
     func writeCheckAndModeChangeExcludeEachOther() async throws {
         let h = try await settled(autoApply: false)
         await h.coordinator.beginCheckPause()
-        #expect(await h.coordinator.changeMode(of: "правая", to: "1920x1200").outcome == .refused(.writeCheck))
+        #expect(await change(h, "правая", to: "1920x1200").outcome == .refused(.writeCheck))
         await h.coordinator.endCheckPause()
         await h.drive(8)
 
-        let done = Locked(false)
-        let modeTask = Task { () -> ModeChangeReport in
-            let report = await h.coordinator.changeMode(of: "правая", to: "1920x1200")
-            done.withLock { $0 = true }
-            return report
-        }
+        let modeTask = Task { await h.coordinator.changeMode(of: "правая", to: "1920x1200") }
         await h.settle()
         #expect(await h.coordinator.isChangingMode)
-        let check = await h.coordinator.runWriteCheck(.nudge("правая", dy: 24), hold: .seconds(1))
-        #expect(check.outcome == .failed(.precondition("идёт смена разрешения")), "\(check.outcome)")
-        let second = await h.coordinator.changeMode(of: "левая", to: "1920x1200")
-        #expect(second.outcome == .refused(.busy), "вторая смена в это время: \(second.outcome)")
-        for _ in 0..<600 where !done.withLock({ $0 }) {
-            await h.settle()
-            await h.clock.advance(by: .milliseconds(500))
+        let check = await h.answer("проверка записи посреди смены", fallback: WriteCheckReport(kind: .nudge("правая", dy: 24), outcome: .works, runtimeIDsChanged: false, elapsedMs: 0)) {
+            await h.coordinator.runWriteCheck(.nudge("правая", dy: 24), hold: .seconds(1))
         }
-        #expect(await modeTask.value.outcome == .applied)
+        #expect(check.outcome == .failed(.precondition("идёт смена разрешения")), "\(check.outcome)")
+        let second = await h.answer("вторая смена", fallback: ModeChangeReport(slot: "левая", outcome: .applied)) {
+            await h.coordinator.changeMode(of: "левая", to: "1920x1200")
+        }
+        #expect(second.outcome == .refused(.busy), "вторая смена в это время: \(second.outcome)")
+        let report = await h.finish(modeTask, "смена", fallback: ModeChangeReport(slot: "правая", outcome: .refused(.stopped)))
+        #expect(report.outcome == .applied, "\(report.outcome)")
         #expect(h.world.commits.allSatisfy { $0.option == .permanently }, "сдвигов проверки записи не было")
     }
 
     @Test("Устаревший вариант и чужое место: отказ словами, ничего не записано")
     func refusedUnknownChoiceOrSlot() async throws {
         let h = try await settled(autoApply: false)
-        #expect(await h.coordinator.changeMode(of: "правая", to: "1234x567").outcome == .refused(.noSuchOption))
-        #expect(await h.coordinator.changeMode(of: "телевизор", to: "1920x1080").outcome == .refused(.unknownSlot))
+        #expect(await change(h, "правая", to: "1234x567").outcome == .refused(.noSuchOption))
+        #expect(await change(h, "телевизор", to: "1920x1080").outcome == .refused(.unknownSlot))
+        #expect(h.world.commitAttempts == 0)
+    }
+
+    @Test("Запомненная раскладка сама недопустима (зазор): отказ «раскладка недопустима», а не «соседи не встают»")
+    func refusedInvalidSavedLayout() async throws {
+        // Система так раскладку не сохранит, но файл мог прийти правленым: правая с зазором в 44 пт.
+        let gapped = [Fixture.builtin(), Fixture.left(), Fixture.middle(), Fixture.right(origin: CGPoint(x: 2100, y: -1421))]
+        let snapshot = DisplaySnapshot(capturedAt: Self.wall, displays: gapped, mainID: 1)
+        let h = try Harness(displays: gapped, profile: Fixture.profile(from: snapshot), autoApply: false)
+        h.world.setCatalog(ModeFixture.panelR, for: 10)
+        await h.start()
+        await h.drive(8)
+        let report = await change(h, "правая", to: "1920x1200")
+        guard case .refused(.invalidLayout) = report.outcome else {
+            Issue.record("ждали «раскладка недопустима»: \(report.outcome)")
+            return
+        }
         #expect(h.world.commitAttempts == 0)
     }
 
@@ -383,13 +566,15 @@ struct ModeChangeTests {
 
     // MARK: Журнал
 
-    @Test("Журнал: «mode.start» и «mode.done» — места, размеры и короткие метки, без описаний значений Swift и без имён экранов")
+    @Test("Журнал: «mode.start», «mode.write» и «mode.done» — места, размеры и короткие метки, без описаний значений Swift и без имён экранов")
     func journalUsesLabels() async throws {
         let h = try await settled(autoApply: false)
         _ = await change(h, "правая", to: "1920x1200")
-        _ = await h.coordinator.changeMode(of: "правая", to: "1234x567")
+        _ = await change(h, "правая", to: "1234x567")
         let start = try #require(h.log.events.first { $0.kind == "mode.start" })
         #expect(start.fields["slots"] == .string("правая") && start.fields["from"] == .string("2560×1600") && start.fields["to"] == .string("1920×1200"))
+        let write = try #require(h.log.events.first { $0.kind == "mode.write" })
+        #expect(write.fields["purpose"] == .string("change") && write.fields["option"] == .string("permanently") && write.fields["modes"] == .int(1))
         let done = h.log.events.filter { $0.kind == "mode.done" }
         #expect(done.map { $0.fields["outcome"] } == [.string("applied"), .string("refused")])
         #expect(done.last?.fields["refusal"] == .string("no_such_option"))
@@ -400,5 +585,14 @@ struct ModeChangeTests {
                 #expect(!text.contains("TriFold"), "имя экрана в журнале: \(event.kind).\(key) = \(text)")
             }
         }
+    }
+
+    @Test("Журнал: у отказа файла раскладок — вид ошибки, а не просто «store»")
+    func journalNamesStoreError() async throws {
+        let h = try await settled(autoApply: false, schemaVersion: LayoutDocument.currentSchema + 1)  // файл от новой версии — только чтение
+        let report = await change(h, "правая", to: "1920x1200")
+        #expect(report.outcome == .refused(.store(.readOnly)), "\(report.outcome)")
+        let done = try #require(h.log.events.last { $0.kind == "mode.done" })
+        #expect(done.fields["refusal"] == .string("store") && done.fields["error"] == .string("read_only"), "\(done.fields)")
     }
 }

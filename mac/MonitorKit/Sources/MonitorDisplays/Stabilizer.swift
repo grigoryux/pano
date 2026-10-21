@@ -35,9 +35,13 @@ public struct StabilizerConfig: Sendable, Equatable {
     public var disturbanceWindow: Duration = .seconds(10)
     /// Как часто смотрим набор, пока он «деградировал» (колбэки могут молчать, а экран прийти).
     public var degradedPollInterval: Duration = .seconds(5)
-    /// Смена разрешения записана, а экран ещё не такой, как выбрано (панель DisplayLink может пересоздать себя и принять режим не сразу):
-    /// сколько ещё смотрим по факту, прежде чем сказать «не приняла» и вернуть раскладку как была.
-    public var modeSettle: Duration = .seconds(10)
+    /// Смена разрешения записана, а экран ещё не такой, как выбрано (панель DisplayLink может пересоздать себя и принять режим не сразу;
+    /// после гибернации экраны приходили за 11–12 с): сколько ещё смотрим по факту, прежде чем сказать «не приняла» и вернуть как было.
+    public var modeSettle: Duration = .seconds(15)
+    /// Панель за время смены пересоздалась и приняла режим: через столько проверить ещё раз, не вернула ли прежний.
+    public var modeRecheck: Duration = .seconds(3)
+    /// Вся смена разрешения целиком — не дольше (выход из программы ждёт её до 50 с, помощник перезапуска — 60 с).
+    public var modeChangeBudget: Duration = .seconds(35)
 
     public init() {}
 }
@@ -91,6 +95,10 @@ public enum StabilizerEvent: Sendable {
     case started
     /// «Применить сейчас» по просьбе владельца (даже при выключенном автоприменении).
     case applyNowRequested
+    /// Смена разрешения владельцем кончилась (стабилизатор стоял, пока она писала): сверить набор `snapshot` с раскладкой сразу,
+    /// без тишины — экраны смена уже проверила по факту. `changed` — сколько экранов она поменяла (0 — не поменяла: откат, отказ):
+    /// стоят как в раскладке и были перемены — «применено», как у «Применить сейчас».
+    case ownerChangeFinished(DisplaySnapshot, changed: Int)
     /// Владелец не дождался итога (вышел срок, остановка, проверка записи): просьба снимается, цикл дальше идёт как обычно, то есть
     /// при выключенном автоприменении ничего не записывает. Окно уже сказало «не дождалась» — запись «потом сама» противоречила бы ему.
     case applyNowWithdrawn
@@ -136,6 +144,11 @@ public struct StabilizerState: Sendable, Equatable {
     public var disturbances = 0
     public var lastDisturbanceAt: Duration?
     public var lastVerifiedAt: Duration?
+    /// Последнее подтверждение — итог нажатия владельца («Применить сейчас», смена разрешения): колбэки сразу после него — эхо наших
+    /// же записей (панель DisplayLink пересоздаётся), а не помеха системы, и пауза перед записью из-за них не растёт.
+    public var lastVerifiedByOwner = false
+    /// Идущий цикл начат нажатием владельца.
+    public var ownerCycle = false
     public var applyTimes: [Duration] = []
     public var activeProfile: DisplayProfile?
     /// Сколько раз в этом цикле применяли (0 — ещё нет; повтор — 2-я попытка).
@@ -211,6 +224,19 @@ public enum Stabilizer {
             }
         case .applyNowWithdrawn:
             context.state.forceApply = false
+        case .ownerChangeFinished(let snapshot, let changed):
+            context.state.snapshot = snapshot
+            context.state.phase = .idle
+            context.state.ownerCycle = true
+            let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: context.state.document)
+            if changed > 0, let profile = candidates.complete, candidates.partial == nil,
+               DisplayDiff.compare(snapshot: snapshot, profile: profile).isEmpty {
+                context.state.activeProfile = profile
+                context.state.lastApplyChanged = changed
+                context.finishVerified(snapshot: snapshot, status: .applied(changed: changed), changed: changed, kind: "applied")
+            } else {
+                context.reevaluate(snapshot)
+            }
         }
         state = context.state
         return context.effects
@@ -303,10 +329,11 @@ public enum Stabilizer {
                 return
             }
             if let last = state.lastDisturbanceAt, now - last > .seconds(300) { state.disturbances = 0 }
-            if !byOwner, let verified = state.lastVerifiedAt, now - verified <= config.disturbanceWindow {
+            if !byOwner, !state.lastVerifiedByOwner, let verified = state.lastVerifiedAt, now - verified <= config.disturbanceWindow {
                 state.disturbances += 1
                 state.lastDisturbanceAt = now
             }
+            state.ownerCycle = byOwner
             state.phase = .collecting
             state.collectingSince = now
             state.collectingSinceWall = wall
@@ -406,6 +433,7 @@ public enum Stabilizer {
         mutating func degrade(_ reason: String, status: DisplayLayerStatus, fields: [String: LogValue] = [:]) {
             state.phase = .degraded
             state.forceApply = false
+            state.ownerCycle = false
             // Цикл кончился: следующий (по новому колбэку, сохранённой раскладке, включённому переключателю) начинает с первой попытки.
             state.attempt = 0
             // Сравнивать набор «с прошлого раза» теперь надо с тем, что видели при отказе, а не с тем, что было до нашей записи: иначе
@@ -518,9 +546,10 @@ public enum Stabilizer {
                 fields["attempt"] = .int(state.attempt)
                 effects.append(log("apply.failed", fields))
                 if case .cg = failure, state.attempt < 2 {
-                    // Скорее всего, номер экрана успел смениться (DisplayLink пересоздал панель): перечитать и повторить.
+                    // Скорее всего, номер экрана успел смениться (DisplayLink пересоздал панель): перечитать и повторить. Повтор — тот же
+                    // цикл: начатый владельцем остаётся его циклом.
                     state.phase = .idle
-                    beginCollecting()
+                    beginCollecting(byOwner: state.forceApply || state.ownerCycle)
                     state.attempt = 1
                 } else {
                     degrade("apply_failed", status: .failed(failure))
@@ -551,6 +580,8 @@ public enum Stabilizer {
         mutating func finishVerified(snapshot: DisplaySnapshot, status: DisplayLayerStatus, changed: Int, kind: String) {
             state.epoch += 1
             state.phase = .watching
+            state.lastVerifiedByOwner = state.forceApply || state.ownerCycle
+            state.ownerCycle = false
             state.forceApply = false
             state.lastVerifiedAt = now
             state.unstablePublished = false

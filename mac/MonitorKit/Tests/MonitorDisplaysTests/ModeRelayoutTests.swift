@@ -17,6 +17,15 @@ struct ModeRelayoutTests {
         "правая": CGRect(x: 2056, y: -1421, width: 2560, height: 1600),
     ]
 
+    /// Сохранённая раскладка владельца (`layouts.json` 21.10.2026 08:11, только чтение): правая теперь на (2056, −1516) и касается
+    /// встроенного отрезком всего в 84 пт.
+    private let ownerSaved: [SlotID: CGRect] = [
+        "ноутбук": CGRect(x: 0, y: 0, width: 2056, height: 1329),
+        "средняя": CGRect(x: 0, y: -1280, width: 2048, height: 1280),
+        "левая": CGRect(x: -2048, y: -1280, width: 2048, height: 1280),
+        "правая": CGRect(x: 2056, y: -1516, width: 2560, height: 1600),
+    ]
+
     private func arrange(_ rects: [SlotID: CGRect], _ slot: SlotID, _ width: Int, _ height: Int) throws -> [SlotID: CGRect] {
         try ModeRelayout.arrange(rects, resizing: slot, to: CGSize(width: width, height: height)).get()
     }
@@ -49,11 +58,11 @@ struct ModeRelayoutTests {
         #expect(isValid(result))
     }
 
-    @Test("Средняя выросла (2048×1280 → 2560×1600): стоит над встроенным с того же края; левая выровнена по её верху; правая отодвинута вправо")
+    @Test("Средняя выросла (2048×1280 → 2560×1600): стоит над встроенным с того же края; левая на месте (низ средней не сдвинулся); правая отодвинута вправо")
     func middleGrows() throws {
         let result = try arrange(owner, "средняя", 2560, 1600)
         #expect(result["средняя"] == CGRect(x: 0, y: -1600, width: 2560, height: 1600))
-        #expect(result["левая"] == CGRect(x: -2048, y: -1600, width: 2048, height: 1280), "левая по-прежнему слева и выровнена по верху")
+        #expect(result["левая"] == owner["левая"], "левая была выровнена со средней с обоих концов — держится её низа, который не сдвинулся")
         #expect(result["правая"] == CGRect(x: 2560, y: -1421, width: 2560, height: 1600), "правая не налезает на среднюю")
         #expect(result["ноутбук"] == owner["ноутбук"])
         #expect(isValid(result))
@@ -124,6 +133,55 @@ struct ModeRelayoutTests {
             }
         }
         #expect(checked == 17 + 17 + 22 + 22)
+    }
+
+    @Test("Средняя стала меньше (до 1280×800 «по умолчанию», 1920×1200): левая остаётся на месте, а не уезжает вниз на ноутбук")
+    func middleShrinksLeftStays() throws {
+        for (width, height) in [(1280, 800), (1920, 1200), (1600, 1000)] {
+            let result = try arrange(ownerSaved, "средняя", width, height)
+            #expect(result["средняя"] == CGRect(x: 0, y: -CGFloat(height), width: CGFloat(width), height: CGFloat(height)), "\(width)×\(height)")
+            #expect(result["левая"] == ownerSaved["левая"], "\(width)×\(height): левая уехала в \(result["левая"].map { "\($0)" } ?? "—")")
+            #expect(isValid(result))
+        }
+    }
+
+    @Test("Выровнен с обоих концов: сдвинулся низ соседа, верх на месте — держится верха; сдвинулись оба — по верху")
+    func bothEndsAlignedKeepsTheStillEdge() throws {
+        let row: [SlotID: CGRect] = [
+            "главный": CGRect(x: 0, y: 0, width: 1920, height: 1080),
+            "справа": CGRect(x: 1920, y: 0, width: 1920, height: 1080),  // выровнен с обоих концов
+        ]
+        let taller = try arrange(row, "главный", 2560, 1440)  // верх главного на месте (0), низ опустился
+        #expect(taller["справа"] == CGRect(x: 2560, y: 0, width: 1920, height: 1080))
+        let stack: [SlotID: CGRect] = [
+            "главный": CGRect(x: 0, y: 0, width: 1920, height: 1080),
+            "над": CGRect(x: 0, y: -1080, width: 1920, height: 1080),
+            "слева от верхнего": CGRect(x: -1920, y: -1080, width: 1920, height: 1080),  // с обоих концов со «над»
+        ]
+        let shorter = try arrange(stack, "над", 1920, 800)  // у «над» низ на месте (0), верх опустился
+        #expect(shorter["слева от верхнего"] == stack["слева от верхнего"], "держится низа «над»")
+        #expect(isValid(taller) && isValid(shorter))
+    }
+
+    @Test("Сохранённая раскладка владельца (правая касается встроенного на 84 пт): каждый вариант каждого экрана — без наложений, связно, главный в (0, 0)")
+    func everyOptionOnOwnersSavedLayout() throws {
+        let catalogs: [SlotID: ([CatalogMode], ModeSpec)] = [
+            "левая": (ModeFixture.panelLM, ModeFixture.currentLM), "средняя": (ModeFixture.panelLM, ModeFixture.currentLM),
+            "правая": (ModeFixture.panelR, ModeFixture.currentR), "ноутбук": (ModeFixture.builtin, ModeFixture.currentBuiltin),
+        ]
+        var checked = 0
+        for (slot, (catalog, current)) in catalogs {
+            for choice in ModeChoices.build(catalog: catalog, current: current) {
+                let result = try arrange(ownerSaved, slot, choice.spec.width, choice.spec.height)
+                #expect(isValid(result), "\(slot) \(choice.id): \(ModeRelayout.validate(result) ?? "")")
+                #expect(result["ноутбук"]?.origin == .zero, "\(slot) \(choice.id)")
+                if slot == "средняя" { #expect(result["левая"] == ownerSaved["левая"], "средняя \(choice.id): левая на месте") }
+                checked += 1
+            }
+        }
+        #expect(checked == 17 + 17 + 22 + 22)
+        let rightSmaller = try arrange(ownerSaved, "правая", 1920, 1200)
+        #expect(rightSmaller["правая"] == CGRect(x: 2056, y: -1116, width: 1920, height: 1200), "касается встроенного тем же отрезком в 84 пт")
     }
 
     @Test("Правая туда и обратно (2560×1600 → 1920×1200 → 2560×1600): снова на прежнем месте, не съезжает вниз")

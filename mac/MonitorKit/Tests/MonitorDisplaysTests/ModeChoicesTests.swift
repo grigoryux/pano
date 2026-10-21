@@ -47,6 +47,20 @@ struct ModeChoicesTests {
         #expect(choices.filter(\.isCurrent).count == 1)
     }
 
+    @Test("Сейчас нечёткий 1280×800, а у размера есть чёткий: чёткий двойник — отдельным вариантом сразу после нынешнего, «по умолчанию» — у него")
+    func sharpTwinOfCurrentPlainMode() throws {
+        let choices = ModeChoices.build(catalog: ModeFixture.panelLM, current: ModeFixture.spec(1280, 800))
+        #expect(choices.count == 18, "17 размеров и чёткий двойник нынешнего")
+        let index = try #require(choices.firstIndex { $0.id == "1280x800" })
+        let twin = choices[index + 1]
+        #expect(twin.id == "1280x800" + ModeChoices.sharpSuffix && twin.spec == ModeFixture.spec(1280, 800, px: (2560, 1600)))
+        #expect(!twin.isCurrent && twin.isDefault, "флаг системы «по умолчанию» стоит на чётком 1280×800")
+        #expect(choices.filter(\.isDefault).count == 1 && choices.filter(\.isCurrent).count == 1)
+        #expect(Set(choices.map(\.id)).count == choices.count, "ключи без повторов")
+        // Сейчас чёткий — двойника нет: нечёткий того же размера хуже, отдельно его не предлагаем.
+        #expect(ModeChoices.build(catalog: ModeFixture.panelLM, current: ModeFixture.currentLM).count == 17)
+    }
+
     @Test("Ровно один «сейчас»: у панелей — 2048×1280 и 2560×1600, у встроенного — чёткий 2056×1329 при 120 Гц")
     func exactlyOneCurrent() {
         let lm = ModeChoices.build(catalog: ModeFixture.panelLM, current: ModeFixture.currentLM)
@@ -154,5 +168,47 @@ struct PickModeTests {
         let wanted = ModeFixture.spec(1728, 1117, px: (3456, 2234), hz: 0)
         let available = [ModeFixture.spec(1728, 1117, px: (3456, 2234), hz: 120), ModeFixture.spec(1728, 1117, px: (3456, 2234), hz: 60)]
         #expect(try #require(ApplyPlanner.pickMode(wanted: wanted, from: available)).0.hz == 120)
+    }
+
+    @Test("Нужного чёткого режима нет (DisplayLink теряет часть чётких) — замена тем же размером другого вида, расстановка не меняется")
+    func sameSizeOtherKindSubstitutes() throws {
+        let wanted = ModeFixture.spec(1280, 800, px: (2560, 1600))
+        let available = [ModeFixture.spec(1440, 900, px: (2880, 1800)), ModeFixture.spec(1280, 800), ModeFixture.spec(1024, 640, px: (2048, 1280))]
+        let (picked, substituted) = try #require(ApplyPlanner.pickMode(wanted: wanted, from: available))
+        #expect(picked == ModeFixture.spec(1280, 800) && substituted, "тот же размер в точках важнее того же вида: \(picked)")
+    }
+}
+
+/// Подставная транзакция: смена режима отвечает заданным кодом.
+private final class ModeCodeTransaction: DisplayConfigTransaction {
+    let code: Int32
+    init(code: Int32) { self.code = code }
+    func setOrigin(runtimeID: UInt32, x: Int32, y: Int32) -> Int32 { 0 }
+    func setMode(runtimeID: UInt32, mode: ModeSpec) -> Int32 { code }
+    func complete(option: ApplyOption) -> Int32 { 0 }
+    func cancel() {}
+}
+
+private struct ModeCodeAPI: DisplayConfigAPI {
+    let code: Int32
+    func begin() -> (any DisplayConfigTransaction)? { ModeCodeTransaction(code: code) }
+}
+
+@Suite("Запись режима: «режима нет» — не отказ системы")
+struct ModeNotFoundTests {
+    private func plan(_ wanted: ModeSpec) -> ApplyPlan {
+        ApplyPlan(
+            profileID: UUID(), fingerprint: "f",
+            modeSteps: [ModeStep(runtimeID: 10, slot: "правая", from: ModeFixture.currentR, to: wanted, substituted: false)],
+            originSteps: [], parkedExtras: [], option: .permanently, isComplete: true)
+    }
+
+    @Test("У экрана не нашлось режима при записи — «у экрана нет режима», а не «система отказала (код −2)»")
+    func modeNotFoundIsModeUnavailable() async {
+        let wanted = ModeFixture.spec(1920, 1200)
+        let result = await DisplayLayoutApplier(api: ModeCodeAPI(code: DisplayConfigCodes.modeNotFound)).commit(plan(wanted))
+        #expect(result == .failure(.modeUnavailable(slot: "правая", wanted: wanted)))
+        let refused = await DisplayLayoutApplier(api: ModeCodeAPI(code: 1004)).commit(plan(wanted))
+        #expect(refused == .failure(.cg(step: "mode:правая", code: 1004)), "настоящий отказ системы остаётся отказом системы")
     }
 }

@@ -15,8 +15,9 @@ enum DisplayTexts {
             return "расстановка из профиля недопустима: \(message)"
         case .modeUnavailable(let slot, let wanted):
             return "у экрана «\(slot)» нет режима \(wanted.width)×\(wanted.height)"
-        case .cg(let step, let code):
-            return "система отказала на записи (\(step), код \(code))"
+        case .cg(let step, _):
+            // Коды CoreGraphics человеку ничего не говорят (они есть в журнале): только что именно macOS не приняла.
+            return cgText(step)
         case .mismatch(let message):
             return message
         case .overriddenByMacOS:
@@ -71,13 +72,21 @@ enum DisplayTexts {
     static let modeChangeBusy = "идёт смена разрешения — подождите несколько секунд и повторите"
 
     /// Итог «Поставить разрешение» словами для окна. Удача — без своего текста, если добавить нечего: окно само скажет «экран:
-    /// разрешение · запомнено»; текст удачи — только добавка к этому (соседи переставлены, macOS расставила по-своему).
+    /// разрешение · запомнено»; текст удачи — только добавка к этому (соседи переставлены, другой экран ещё не вернулся, macOS
+    /// расставила по-своему). У неудачи — что случилось и что с раскладкой и экранами после отката, ровно как есть.
     static func modeResult(_ report: ModeChangeReport) -> ActionResult {
         let size = report.to.map { RussianText.size($0.width, $0.height) } ?? "это разрешение"
-        let kept = "запомненная раскладка осталась прежней"
         switch report.outcome {
         case .applied:
-            return .done(count: 1 + report.moved.count, message: report.moved.isEmpty ? nil : "соседние экраны переставлены вплотную")
+            var notes: [String] = []
+            if !report.moved.isEmpty { notes.append("соседние экраны переставлены вплотную") }
+            if !report.othersMissing.isEmpty {
+                let names = report.othersMissing.map { "«\($0)»" }.joined(separator: ", ")
+                notes.append(report.othersMissing.count > 1
+                    ? "экраны \(names) ещё не вернулись — раскладку для них программа поставит, когда они придут"
+                    : "экран \(names) ещё не вернулся — раскладку для него программа поставит, когда он придёт")
+            }
+            return .done(count: 1 + report.moved.count, message: notes.isEmpty ? nil : notes.joined(separator: "; "))
         case .alreadyCurrent:
             return .nothingToDo
         case .positionsDiffer:
@@ -86,14 +95,48 @@ enum DisplayTexts {
             return .refused(refusalText(refusal))
         case .rejected(let stayed, let failure):
             let why = failure.map { ": \(reason($0))" } ?? ""
-            // Записи не было (система отказала сразу, «слишком часто»): панель и не спрашивали.
-            guard report.wrote else { return .failed("разрешение \(size) не поставлено\(why) — \(kept)") }
+            // Записи не было (система отказала сразу, «режима нет»): панель и не спрашивали.
+            guard report.wrote else { return .failed("разрешение \(size) не поставлено\(why) — \(afterRollback(report))") }
             let now = RussianText.size(stayed.width, stayed.height)
-            return .failed("панель не приняла \(size)\(why) — на ней \(now), \(kept)")
+            return .failed("панель не приняла \(size)\(why) — на ней \(now), \(afterRollback(report))")
+        case .revertedAfterAccept(let stayed):
+            let now = RussianText.size(stayed.width, stayed.height)
+            return .failed("панель приняла \(size), но через несколько секунд вернула \(now) — \(afterRollback(report))")
         case .displayLost:
-            return .failed("экран пропал после смены разрешения — \(kept)")
+            return .failed("экран пропал после смены разрешения и не вернулся — \(afterRollback(report))")
         case .asleep:
-            return .failed("экраны уснули — разрешение не поставлено, \(kept)")
+            let what = report.wrote
+                ? "экраны уснули посреди смены — разрешение могло успеть поставиться"
+                : "экраны уснули до записи — разрешение не поставлено"
+            return .failed("\(what); \(afterRollback(report)), после пробуждения экраны сверятся с ней")
+        }
+    }
+
+    /// Что стало с раскладкой в файле и с экранами после неудачной смены — только правда: вернуть не вышло — так и сказано.
+    static func afterRollback(_ report: ModeChangeReport) -> String {
+        guard report.rolledBack else {
+            let why = report.rollbackProblem.map { ": \(storeProblem($0))" } ?? ""
+            return "запомненную раскладку вернуть прежней не удалось\(why)"
+        }
+        guard report.screensRestored == false else { return "запомненная раскладка осталась прежней" }
+        let why = report.restoreFailure.map { ": \(reason($0))" } ?? ""
+        return "раскладка в файле возвращена прежней, а экраны — нет\(why); «Вернуть» поставит их как запомнено"
+    }
+
+    /// Отказ системы на шаге записи — словами, без кодов (`begin`, `mode:правая`, `origin:левая`, `origin:#22`, `complete`).
+    static func cgText(_ step: String) -> String {
+        switch step {
+        case "begin": return "macOS не дала начать запись раскладки"
+        case "complete": return "macOS не приняла запись раскладки"
+        default:
+            let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return "macOS не приняла запись раскладки" }
+            let target = parts[1].hasPrefix("#") ? "" : " «\(parts[1])»"
+            switch parts[0] {
+            case "mode": return "macOS не приняла разрешение экрана\(target)"
+            case "origin": return "macOS не приняла положение экрана\(target)"
+            default: return "macOS не приняла запись раскладки"
+            }
         }
     }
 
@@ -111,6 +154,7 @@ enum DisplayTexts {
         case .differs: "экраны стоят не так, как запомнено, — сначала «Вернуть» (или «Запомнить», если так и надо)"
         case .unknownSlot: "этого экрана нет в запомненной раскладке набора — сначала «Запомнить»"
         case .noSuchOption: "такого разрешения у экрана больше нет — откройте список заново"
+        case .invalidLayout: "запомненная раскладка набора сама недопустима (экраны накладываются или стоят с зазором) — «Запомнить» её заново"
         case .noArrangement: "с этим разрешением экраны не встают вплотную без наложений — расставьте их в «Системных настройках → Мониторы»"
         case .store(let error): storeProblem(error)
         }

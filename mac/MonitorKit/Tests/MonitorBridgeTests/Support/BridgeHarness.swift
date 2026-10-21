@@ -5,6 +5,7 @@ import MonitorCore
 import MonitorDisplays
 import MonitorFeatures
 import Synchronization
+import Testing
 
 /// Подставная система: экраны, режимы, применение. Всё, что у настоящей системы делают CoreGraphics и WindowServer.
 final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Sendable {
@@ -152,19 +153,45 @@ final class BridgeHarness: @unchecked Sendable {
         await settle()
     }
 
-    /// Запускает действие параллельно с ходом часов; когда оно вернулось, часы останавливаются.
-    func call<T: Sendable>(_ body: @escaping @Sendable () async -> T) async -> T {
-        let done = Locked(false)
-        let task = Task { () -> T in
-            let value = await body()
-            done.withLock { $0 = true }
-            return value
+    /// Запускает действие параллельно с ходом часов; когда оно вернулось, часы останавливаются. Не вернулось за `within` секунд
+    /// НАСТОЯЩЕГО времени — тест падает по сроку (`Issue.record`), действие отменяется, итог — «не дождались», а не вечное ожидание
+    /// под общим замком гейта (`.timeLimit` такое ожидание не прерывает).
+    func call(within seconds: Double = 30, _ body: @escaping @Sendable () async -> ActionResult) async -> ActionResult {
+        await finish(Task { await body() }, within: seconds, fallback: .failed("тест не дождался действия"))
+    }
+
+    /// Действие, которое обязано ответить СРАЗУ (отказ посреди другого действия): ждём ответа, не двигая часы, но не дольше `within`
+    /// секунд настоящего времени — сломанный отказ (действие пошло ждать часов) даёт провал по сроку, а не зависание.
+    func answer(within seconds: Double = 5, _ body: @escaping @Sendable () async -> ActionResult) async -> ActionResult {
+        let task = Task { await body() }
+        let result = Locked<ActionResult?>(nil)
+        let watcher = Task { let value = await task.value; result.withLock { $0 = value } }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
+        while ContinuousClock.now < deadline {
+            if let value = result.withLock({ $0 }) { return value }
+            try? await Task.sleep(for: .milliseconds(5))
         }
-        for _ in 0..<600 {
-            if done.withLock({ $0 }) { break }
+        if let value = result.withLock({ $0 }) { return value }
+        task.cancel()
+        watcher.cancel()
+        Issue.record("не ответило сразу (за \(Int(seconds)) с настоящего времени): ждёт часов, а должно было отказать")
+        return .failed("тест не дождался ответа")
+    }
+
+    /// Дождаться уже запущенной задачи, ведя часы, — с тем же потолком настоящего времени.
+    func finish<T: Sendable>(_ task: Task<T, Never>, within seconds: Double = 30, fallback: T) async -> T {
+        let result = Locked<T?>(nil)
+        let watcher = Task { let value = await task.value; result.withLock { $0 = value } }
+        let deadline = ContinuousClock.now.advanced(by: .seconds(seconds))
+        while ContinuousClock.now < deadline {
+            if let value = result.withLock({ $0 }) { return value }
             await settle()
             await clock.advance(by: .milliseconds(500))
         }
-        return await task.value
+        if let value = result.withLock({ $0 }) { return value }
+        task.cancel()
+        watcher.cancel()
+        Issue.record("не дождались за \(Int(seconds)) с настоящего времени")
+        return fallback
     }
 }

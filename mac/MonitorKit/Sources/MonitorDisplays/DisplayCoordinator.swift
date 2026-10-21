@@ -36,8 +36,11 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     var checkPlanning = false
     /// Идёт смена разрешения по выбору владельца (`changeMode`): вторую, проверку записи и «Сохранить» в это время не начинаем.
     var modeChanging = false
-    /// Сколько раз система приняла запись (без ошибки). По нему смена разрешения знает, писала ли она что-нибудь вообще.
-    private(set) var successfulCommits = 0
+    /// Смена разрешения пишет сама: стабилизатор на это время стоит, как при проверке записи, — «Возвращать само» не поставит
+    /// отвергнутый режим ещё раз и не застанет откат посреди своей записи.
+    var modePause = false
+    /// Сон и пробуждение, пришедшие за время паузы (по порядку).
+    var pausedPower: [PowerEvent] = []
     /// Кто ждёт итога «Применить сейчас» (`applyNowAndWait`) и таймеры их сроков.
     private var applyWaiters: [UUID: CheckedContinuation<DisplayLayerStatus, Never>] = [:]
     private var applyWaiterTimers: [UUID: Task<Void, Never>] = [:]
@@ -84,6 +87,12 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     }
 
     public func ingest(_ hint: DisplayHint) {
+        if modePause {
+            // Идёт смена разрешения: колбэки от наших же записей сбор не запускают (как при проверке записи), а сон и пробуждение
+            // запоминаются — сон посреди смены её прерывает, и стабилизатор узнает о нём, когда пауза кончится.
+            if case .power(let event) = hint { pausedPower.append(event) }
+            return
+        }
         handle(.hint(hint))
     }
 
@@ -101,6 +110,40 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
         state.unstablePublished = true
     }
 
+    /// Смена разрешения начинается: стабилизатор замирает (таймеры сняты, колбэки не запускают сбор), слой окон — сразу («неустойчиво»):
+    /// экраны вот-вот сменят размер, и окна поедут вместе с ними.
+    func beginModePause() {
+        modePause = true
+        pausedPower = []
+        for task in timers.values { task.cancel() }
+        timers.removeAll()
+        phaseContinuation.yield(.unstable(since: wallTime()))
+        state.unstablePublished = true
+    }
+
+    /// Смена разрешения кончилась: стабилизатор получает раскладку из файла (новую или возвращённую) и сразу, без тишины, сверяет с ней
+    /// то, что стоит (`snapshot`). Уснули за время смены — узнаёт о сне; проснулись — собирает набор заново, как после пробуждения.
+    /// - Parameter changed: сколько экранов смена поменяла и оставила так (0 — откат или отказ).
+    func endModePause(snapshot: DisplaySnapshot, document: LayoutDocument, changed: Int) {
+        modePause = false
+        state.document = document
+        state.autoApply = document.autoApply && !document.isReadOnly
+        state.phase = .idle
+        let power = pausedPower.last
+        pausedPower = []
+        if let power {
+            handle(.hint(.power(power)))
+        } else {
+            handle(.ownerChangeFinished(snapshot, changed: changed))
+        }
+    }
+
+    /// Последнее событие питания за время паузы — сон.
+    var asleepDuringModePause: Bool {
+        guard let last = pausedPower.last else { return false }
+        return last == .sleep || last == .screensSleep
+    }
+
     /// Проверка записи закончилась: стабилизатор оживает и заново оценивает набор экранов.
     func endCheckPause() {
         checking = false
@@ -111,8 +154,9 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     /// Раскладки изменились (владелец сохранил профиль): перечитать.
     public func reloadDocument() async {
         let document = await store.current()
-        // Пока идёт проверка записи (или координатор остановлен), события не обрабатываются: документ запоминаем, оценка — потом.
-        guard !stopped, !checking else {
+        // Пока идёт проверка записи или смена разрешения (или координатор остановлен), события не обрабатываются: документ
+        // запоминаем, оценка — потом.
+        guard !stopped, !checking, !modePause else {
             state.document = document
             state.autoApply = document.autoApply && !document.isReadOnly
             return
@@ -124,7 +168,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     public func setAutoApply(_ enabled: Bool) async throws {
         try await store.setAutoApply(enabled)
         guard !stopped else { return }
-        if checking {
+        if checking || modePause {
             // Идёт проверка записи: события не обрабатываются, но выбор владельца терять нельзя — иначе окно показывало бы «включено»,
             // а слой остался бы прежним до следующего сохранения раскладки. Запоминаем; набор оценят заново, когда проверка кончится.
             state.autoApply = enabled
@@ -140,6 +184,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     public func applyNowAndWait(timeout: Duration = .seconds(90)) async -> DisplayLayerStatus {
         guard !stopped else { return .failed(.precondition("координатор остановлен")) }
         guard !checking else { return .failed(.precondition("идёт проверка записи")) }
+        guard !modePause else { return .failed(.precondition("идёт смена разрешения")) }
         let id = UUID()
         return await withCheckedContinuation { (continuation: CheckedContinuation<DisplayLayerStatus, Never>) in
             applyWaiters[id] = continuation
@@ -150,17 +195,6 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
             }
             handle(.applyNowRequested)
         }
-    }
-
-    /// Раскладка набора уже переписана (смена разрешения или её откат): тот же путь, что «Применить сейчас», но новый документ стабилизатор
-    /// получает в том же шаге актора, что и просьбу. Через «раскладки изменились» он сначала оценил бы набор по-новому без записи (в тени —
-    /// «стоят не так» и лишнее подтверждение для окон), и только потом начал бы применение.
-    func applyDocumentAndWait(_ document: LayoutDocument, timeout: Duration) async -> DisplayLayerStatus {
-        guard !stopped else { return .failed(.precondition("координатор остановлен")) }
-        guard !checking else { return .failed(.precondition("идёт проверка записи")) }
-        state.document = document
-        state.autoApply = document.autoApply && !document.isReadOnly
-        return await applyNowAndWait(timeout: timeout)
     }
 
     /// Кто-то ждёт итога «Применить сейчас» или просьба ещё в силе: идёт применение по нажатию владельца.
@@ -216,7 +250,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     // MARK: - Ход событий
 
     func handle(_ event: StabilizerEvent) {
-        guard !stopped, !checking else { return }
+        guard !stopped, !checking, !modePause else { return }
         let now = startInstant.duration(to: clock.now)
         let effects = Stabilizer.reduce(&state, event, now: now, wall: wallTime(), config: config)
         for effect in effects { run(effect) }
@@ -253,7 +287,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
             let applier = self.applier
             Task { [weak self] in
                 let result = await applier.commit(plan)
-                await self?.commitFinished(result)
+                await self?.handleAsync(.applyFinished(result))
             }
         case .publish(let phase):
             phaseContinuation.yield(phase)
@@ -275,8 +309,4 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
         handle(event)
     }
 
-    private func commitFinished(_ result: Result<Void, ApplyFailure>) {
-        if case .success = result { successfulCommits += 1 }
-        handle(.applyFinished(result))
-    }
 }

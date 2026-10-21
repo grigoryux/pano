@@ -27,18 +27,18 @@ private final class CGTransaction: DisplayConfigTransaction {
     }
 
     func setOrigin(runtimeID: UInt32, x: Int32, y: Int32) -> Int32 {
-        guard let config else { return -1 }
+        guard let config else { return DisplayConfigCodes.noTransaction }
         return CGConfigureDisplayOrigin(config, runtimeID, x, y).rawValue
     }
 
     func setMode(runtimeID: UInt32, mode: ModeSpec) -> Int32 {
-        guard let config else { return -1 }
-        guard let target = LiveModes.find(runtimeID: runtimeID, matching: mode) else { return -2 }
+        guard let config else { return DisplayConfigCodes.noTransaction }
+        guard let target = LiveModes.find(runtimeID: runtimeID, matching: mode) else { return DisplayConfigCodes.modeNotFound }
         return CGConfigureDisplayWithDisplayMode(config, runtimeID, target, nil).rawValue
     }
 
     func complete(option: ApplyOption) -> Int32 {
-        guard let config else { return -1 }
+        guard let config else { return DisplayConfigCodes.noTransaction }
         let result = CGCompleteDisplayConfiguration(config, option == .permanently ? .permanently : .forSession)
         self.config = nil
         return result.rawValue

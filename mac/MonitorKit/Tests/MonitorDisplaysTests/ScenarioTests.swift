@@ -37,7 +37,11 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
         var rejectModesOf: Set<UInt32> = []
         /// После смены режима панель пересоздаётся (как DisplayLink): пропадает на время и возвращается с новым номером.
         var recreate: [UInt32: (newID: UInt32, hiddenFor: Duration)] = [:]
-        var hidden: (display: ObservedDisplay, until: Duration)?
+        /// После следующей записи экран мигает: пропадает на время и возвращается с тем же номером.
+        var blink: [UInt32: Duration] = [:]
+        var hidden: [(display: ObservedDisplay, until: Duration)] = []
+        /// Режимы, которые панель сама поставит себе в заданное время (приняла, а потом вернула своё).
+        var scheduledModes: [(id: UInt32, mode: ModeSpec, at: Duration)] = []
         /// Что сделать в момент записи (до неё): например, прочитать файл раскладок.
         var onCommit: (@Sendable (ApplyPlan) -> Void)?
         var snapshotCalls = 0
@@ -55,10 +59,16 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
         let now = clock.now.offset
         return state.withLock { inner in
             inner.snapshotCalls += 1
-            if let hidden = inner.hidden, now >= hidden.until {
-                inner.displays.append(hidden.display)
-                inner.hidden = nil
+            for entry in inner.hidden where now >= entry.until { inner.displays.append(entry.display) }
+            inner.hidden.removeAll { now >= $0.until }
+            for change in inner.scheduledModes where now >= change.at {
+                if let index = inner.displays.firstIndex(where: { $0.runtimeID == change.id }) {
+                    inner.displays[index].mode = change.mode
+                    inner.displays[index].bounds.size = CGSize(width: change.mode.width, height: change.mode.height)
+                }
             }
+            let present = Set(inner.displays.map(\.runtimeID))
+            inner.scheduledModes.removeAll { now >= $0.at && present.contains($0.id) }
             return DisplaySnapshot(capturedAt: Date(timeIntervalSince1970: 1_760_000_000), displays: inner.displays, mainID: inner.mainID)
         }
     }
@@ -103,9 +113,14 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
                       let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) else { continue }
                 var display = inner.displays.remove(at: index)
                 display.runtimeID = newID
-                inner.hidden = (display, now + hiddenFor)
+                inner.hidden.append((display, now + hiddenFor))
                 inner.recreate[step.runtimeID] = nil
             }
+            for (id, hiddenFor) in inner.blink {
+                guard let index = inner.displays.firstIndex(where: { $0.runtimeID == id }) else { continue }
+                inner.hidden.append((inner.displays.remove(at: index), now + hiddenFor))
+            }
+            inner.blink.removeAll()
             if inner.revertsLeft > 0, let back = inner.revertTo {
                 inner.revertsLeft -= 1
                 inner.displays = back  // macOS вернула своё до того, как мы успели проверить
@@ -137,6 +152,9 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
     func recreateAfterModeChange(of id: UInt32, newID: UInt32, hiddenFor: Duration) {
         state.withLock { $0.recreate[id] = (newID, hiddenFor) }
     }
+    func blinkAfterNextCommit(_ id: UInt32, for duration: Duration) { state.withLock { $0.blink[id] = duration } }
+    /// Панель сама поставит себе режим `mode` в момент `at` (по ручным часам).
+    func scheduleMode(_ mode: ModeSpec, for id: UInt32, at: Duration) { state.withLock { $0.scheduledModes.append((id, mode, at)) } }
     func onCommit(_ hook: @escaping @Sendable (ApplyPlan) -> Void) { state.withLock { $0.onCommit = hook } }
 
     var commits: [ApplyPlan] { state.withLock { $0.commits } }

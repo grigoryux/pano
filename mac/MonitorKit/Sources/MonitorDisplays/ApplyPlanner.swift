@@ -148,6 +148,12 @@ public enum ApplyPlanner {
         let close = available.filter { wanted.isClose(to: $0) }
         let exact = wanted.hz > 0 ? close.min { abs($0.hz - wanted.hz) < abs($1.hz - wanted.hz) } : close.first
         if let exact { return (exact, false) }
+        // Тот же размер в точках у другого вида (чёткий ↔ нечёткий): расстановка не меняется — это лучшая замена (DisplayLink на Apple
+        // Mx теряет часть чётких режимов). Частота — ближайшая.
+        let samePoints = available.filter { $0.width == wanted.width && $0.height == wanted.height }
+        if let other = wanted.hz > 0 ? samePoints.min(by: { abs($0.hz - wanted.hz) < abs($1.hz - wanted.hz) }) : samePoints.first {
+            return (other, true)
+        }
         let sameKind = available.filter { $0.isHiDPI == wanted.isHiDPI }
         let nearest = sameKind.min {
             abs($0.width - wanted.width) + abs($0.height - wanted.height) < abs($1.width - wanted.width) + abs($1.height - wanted.height)
@@ -174,6 +180,8 @@ public struct DisplayLayoutApplier: LayoutApplier {
             let code = transaction.setMode(runtimeID: step.runtimeID, mode: step.to)
             if code != 0 {
                 transaction.cancel()
+                // «Такого режима у экрана нет» (каталог сменился между планом и записью) — наш отказ, а не отказ системы.
+                if code == DisplayConfigCodes.modeNotFound { return .failure(.modeUnavailable(slot: step.slot, wanted: step.to)) }
                 return .failure(.cg(step: "mode:\(step.slot.rawValue)", code: code))
             }
         }
@@ -191,6 +199,14 @@ public struct DisplayLayoutApplier: LayoutApplier {
         }
         return .success(())
     }
+}
+
+/// Коды отказа самой программы (не CoreGraphics) у `DisplayConfigTransaction`: отрицательные, у CoreGraphics таких нет.
+public enum DisplayConfigCodes {
+    /// Транзакции нет: уже завершена или отменена.
+    public static let noTransaction: Int32 = -1
+    /// У экрана нет нужного режима: каталог сменился между планом и записью.
+    public static let modeNotFound: Int32 = -2
 }
 
 /// Одна открытая транзакция настройки экранов. Живёт только внутри одного `commit` (без `await`), поэтому не `Sendable`.

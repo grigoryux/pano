@@ -201,6 +201,8 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     }
 
     public func applyNow() async -> ActionResult {
+        // Смена разрешения сама пишет раскладку и ждёт итога: «Вернуть» посреди неё подождёт.
+        if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
         let end = await coordinator.applyNowAndWait()
         await refresh()
         return DisplayTexts.applyResult(end)

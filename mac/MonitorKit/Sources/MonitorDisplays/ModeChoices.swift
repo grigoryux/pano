@@ -17,6 +17,8 @@ import MonitorCore
 //  • один вариант на размер в точках; из нескольких — чёткий (Retina: пикселей вдвое больше точек), если он есть;
 //  • частота — нынешняя, если она есть у этого размера, иначе наибольшая;
 //  • размер, который стоит сейчас, представляет сам нынешний режим: что на экране, то и «сейчас» (и выбрать его — «менять нечего»);
+//    если сейчас нечёткий, а у этого размера есть чёткий, — чёткий двойник отдельным вариантом сразу после него (иначе на него не
+//    переключиться);
 //  • «по умолчанию» — ровно один вариант: по флагу системы; нет флага — по флагу «родной» (чёткий раньше); нет и его — самый крупный
 //    нечёткий (пиксели панели);
 //  • от большего к меньшему.
@@ -39,8 +41,8 @@ public struct CatalogMode: Sendable, Hashable {
 
 /// Вариант разрешения для владельца: размер в точках с выбранным режимом.
 public struct ModeChoice: Sendable, Hashable, Identifiable {
-    /// Устойчивый ключ варианта: размер в точках («2048x1280»). Не зависит ни от номера экрана в системе (у панели DisplayLink он новый
-    /// при каждом подключении), ни от частоты: один размер — один вариант.
+    /// Устойчивый ключ варианта: размер в точках («2048x1280»; у чёткого двойника нынешнего нечёткого — «1280x800-hidpi»). Не зависит
+    /// ни от номера экрана в системе (у панели DisplayLink он новый при каждом подключении), ни от частоты.
     public var id: String
     /// Какой режим поставится.
     public var spec: ModeSpec
@@ -74,19 +76,34 @@ public enum ModeChoices {
         }
         let groups = Dictionary(grouping: entries) { Size(width: $0.spec.width, height: $0.spec.height) }
         let sizes = groups.keys.sorted { ($0.width, $0.height) > ($1.width, $1.height) }
-        let picked = sizes.map { size -> (representative: CatalogMode, group: [CatalogMode]) in
+        var picked = sizes.map { size -> (representative: CatalogMode, group: [CatalogMode]) in
             let group = groups[size] ?? []
             return (representative(of: group, current: current), group)
         }
+        // Сейчас стоит нечёткий режим, а у того же размера есть чёткий: иначе на него было бы не переключиться (один вариант на размер,
+        // и этот вариант — нынешний). Чёткий двойник — отдельным вариантом сразу после нынешнего.
+        var sharpTwin: Int?
+        if let current, !current.isHiDPI, let index = picked.firstIndex(where: { $0.representative.spec.isClose(to: current) }) {
+            let sharp = picked[index].group.filter(\.spec.isHiDPI)
+            if !sharp.isEmpty {
+                picked[index].group.removeAll(where: \.spec.isHiDPI)
+                picked.insert((representative(of: sharp, current: current), sharp), at: index + 1)
+                sharpTwin = index + 1
+            }
+        }
         let defaultIndex = defaultChoice(picked)
         return picked.enumerated().map { index, item in
-            ModeChoice(
-                id: id(width: item.representative.spec.width, height: item.representative.spec.height),
+            let size = id(width: item.representative.spec.width, height: item.representative.spec.height)
+            return ModeChoice(
+                id: index == sharpTwin ? size + sharpSuffix : size,
                 spec: item.representative.spec,
                 isCurrent: current.map { item.representative.spec.isClose(to: $0) } ?? false,
                 isDefault: index == defaultIndex)
         }
     }
+
+    /// Хвост ключа у чёткого двойника нынешнего нечёткого режима того же размера («1280x800-hidpi»).
+    public static let sharpSuffix = "-hidpi"
 
     /// Какой режим представляет размер: нынешний (если этот размер стоит сейчас), иначе чёткий, если есть, с нынешней частотой, если есть,
     /// иначе с наибольшей.

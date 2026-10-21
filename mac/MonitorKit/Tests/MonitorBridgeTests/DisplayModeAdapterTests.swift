@@ -89,30 +89,30 @@ struct DisplayModeAdapterTests {
         #expect(await same.call { await same.adapter.setMode("2560x1600", for: "правая") } == .nothingToDo)
 
         let fresh = await harness(saved: false)
-        let unsaved = await fresh.adapter.setMode("1920x1200", for: "правая")
+        let unsaved = await fresh.call { await fresh.adapter.setMode("1920x1200", for: "правая") }
         #expect(unsaved.kind == .refused && unsaved.message?.contains("«Запомнить»") == true, "\(unsaved)")
 
         let h = await harness()
         h.world.set(Screens.swapped())
         await h.reconfigure()
         await h.drive(10)
-        let differs = await h.adapter.setMode("1920x1200", for: "правая")
+        let differs = await h.call { await h.adapter.setMode("1920x1200", for: "правая") }
         #expect(differs.kind == .refused && differs.message?.contains("«Вернуть»") == true, "\(differs)")
         #expect(h.world.commits.isEmpty)
     }
 
-    @Test("Пока разрешение меняется, «Сохранить», «Удалить» и «Проверка записи» отказывают словами")
+    @Test("Пока разрешение меняется, «Сохранить», «Удалить», «Проверка записи» и «Вернуть» отказывают словами")
     func otherActionsWaitForModeChange() async throws {
         let h = await harness()
         let change = Task { await h.adapter.setMode("1920x1200", for: "правая") }
         await h.settle()
         #expect(await h.coordinator.isChangingMode)
-        #expect(await h.adapter.saveCurrentLayout() == .refused(DisplayTexts.modeChangeBusy))
+        #expect(await h.answer { await h.adapter.saveCurrentLayout() } == .refused(DisplayTexts.modeChangeBusy))
         let id = try #require(await h.adapter.profiles().first?.id)
-        #expect(await h.adapter.deleteProfile(id) == .refused(DisplayTexts.modeChangeBusy))
-        #expect(await h.adapter.checkWrite(.nudgeRightmost) == .refused(DisplayTexts.modeChangeBusy))
-        await h.drive(30)
-        #expect(await change.value.kind == .done)
+        #expect(await h.answer { await h.adapter.deleteProfile(id) } == .refused(DisplayTexts.modeChangeBusy))
+        #expect(await h.answer { await h.adapter.checkWrite(.nudgeRightmost) } == .refused(DisplayTexts.modeChangeBusy))
+        #expect(await h.answer { await h.adapter.applyNow() } == .refused(DisplayTexts.modeChangeBusy))
+        #expect(await h.finish(change, fallback: .failed("тест не дождался смены")).kind == .done)
         #expect(await h.adapter.profiles().count == 1, "раскладка не удалена")
     }
 
@@ -123,7 +123,7 @@ struct DisplayModeAdapterTests {
         h.world.failNextCommits(2)
         let result = await h.call { await h.adapter.setMode("1920x1200", for: "правая") }
         #expect(result.kind == .failed, "\(result)")
-        #expect(result.message?.hasPrefix("разрешение 1920×1200 не поставлено: система отказала на записи") == true, "записи не было — панель и не спрашивали: \(result.message ?? "—")")
+        #expect(result.message?.hasPrefix("разрешение 1920×1200 не поставлено: macOS не приняла положение экрана «левая»") == true, "записи не было — панель и не спрашивали, без кодов: \(result.message ?? "—")")
         #expect(result.message?.hasSuffix("запомненная раскладка осталась прежней") == true, "\(result.message ?? "—")")
         #expect(await h.store.current().profiles.map(\.layouts) == before.map(\.layouts))
     }
@@ -158,5 +158,47 @@ struct DisplayModeTextsTests {
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.noProfile))).message?.contains("«Запомнить»") == true)
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .alreadyCurrent)) == .nothingToDo)
         #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .applied, wrote: true)) == .done(count: 1))
+        #expect(DisplayTexts.modeResult(ModeChangeReport(slot: "правая", outcome: .refused(.invalidLayout("зазор")))).message?.contains("«Запомнить»") == true)
+    }
+
+    @Test("Мигнувший другой экран называется добавкой к удаче, смена не отменяется")
+    func appliedWhileOthersMissing() {
+        let one = DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .applied, othersMissing: ["левая"], wrote: true))
+        #expect(one == .done(count: 1, message: "экран «левая» ещё не вернулся — раскладку для него программа поставит, когда он придёт"))
+        let two = DisplayTexts.modeResult(ModeChangeReport(slot: "правая", to: wanted, outcome: .applied, othersMissing: ["левая", "средняя"], wrote: true))
+        #expect(two.message == "экраны «левая», «средняя» ещё не вернулись — раскладку для них программа поставит, когда они придут")
+    }
+
+    @Test("Откат: «осталась прежней» — только если файл и экраны правда вернулись; иначе — что именно не вышло")
+    func rollbackClausesAreHonest() {
+        let restored = ModeChangeReport(slot: "правая", to: wanted, outcome: .displayLost, rolledBack: true, wrote: true)
+        #expect(DisplayTexts.modeResult(restored) == .failed("экран пропал после смены разрешения и не вернулся — запомненная раскладка осталась прежней"))
+        let screensNot = ModeChangeReport(
+            slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: nil), rolledBack: true, screensRestored: false,
+            restoreFailure: .cg(step: "origin:правая", code: 1001), wrote: true)
+        #expect(DisplayTexts.modeResult(screensNot) == .failed(
+            "панель не приняла 1920×1200 — на ней 2560×1600, раскладка в файле возвращена прежней, а экраны — нет: macOS не приняла положение экрана «правая»; «Вернуть» поставит их как запомнено"))
+        let fileNot = ModeChangeReport(slot: "правая", to: wanted, outcome: .rejected(stayed: stayed, failure: nil), rollbackProblem: .conflict, wrote: true)
+        #expect(DisplayTexts.modeResult(fileNot).message?.hasSuffix("запомненную раскладку вернуть прежней не удалось: раскладку набора только что изменило другое действие — повторите") == true)
+        #expect(DisplayTexts.modeResult(fileNot).message?.contains("осталась прежней") == false)
+    }
+
+    @Test("Приняла и вернула; сон посреди смены — правда: запись могла пройти")
+    func revertedAndAsleep() {
+        let reverted = ModeChangeReport(slot: "правая", to: wanted, outcome: .revertedAfterAccept(stayed: stayed), rolledBack: true, screensRestored: true, wrote: true)
+        #expect(DisplayTexts.modeResult(reverted) == .failed("панель приняла 1920×1200, но через несколько секунд вернула 2560×1600 — запомненная раскладка осталась прежней"))
+        let asleepAfterWrite = ModeChangeReport(slot: "правая", to: wanted, outcome: .asleep, rolledBack: true, wrote: true)
+        #expect(DisplayTexts.modeResult(asleepAfterWrite).message == "экраны уснули посреди смены — разрешение могло успеть поставиться; запомненная раскладка осталась прежней, после пробуждения экраны сверятся с ней")
+        let asleepBefore = ModeChangeReport(slot: "правая", to: wanted, outcome: .asleep, rolledBack: true)
+        #expect(DisplayTexts.modeResult(asleepBefore).message?.hasPrefix("экраны уснули до записи — разрешение не поставлено") == true)
+    }
+
+    @Test("Отказ системы — без кодов и без внутренних имён шагов; «режима нет» — не отказ системы")
+    func noCodes() {
+        for failure in [ApplyFailure.cg(step: "mode:правая", code: -2), .cg(step: "origin:#22", code: 1001), .cg(step: "complete", code: 1003)] {
+            let text = DisplayTexts.reason(failure)
+            #expect(text.range(of: #"\d|mode:|origin:|код"#, options: .regularExpression) == nil, "\(text)")
+        }
+        #expect(DisplayTexts.reason(.modeUnavailable(slot: "правая", wanted: wanted)) == "у экрана «правая» нет режима 1920×1200")
     }
 }
