@@ -38,10 +38,12 @@ public actor WindowCoordinator {
         case manual
     }
 
-    /// Запрос прохода, пришедший, пока шёл другой.
+    /// Запрос прохода, пришедший, пока шёл другой. `turn` — номер выбранной расстановки (`arrangementTurn`), к которой он относится:
+    /// проверка и повтор отложенных от прежней выбранной окна не двигают (сверяет сам проход перед планом).
     private struct PassRequest {
         var origin: Origin
         var only: Set<UUID>?
+        var turn: Int
 
         func merged(with other: PassRequest) -> PassRequest {
             let origin: Origin
@@ -54,8 +56,9 @@ public actor WindowCoordinator {
             }
             let only: Set<UUID>?
             if let mine = self.only, let theirs = other.only { only = mine.union(theirs) } else { only = nil }
-            return PassRequest(origin: origin, only: only)
+            return PassRequest(origin: origin, only: only, turn: max(turn, other.turn))
         }
+
     }
 
     private struct Landed {
@@ -190,6 +193,12 @@ public actor WindowCoordinator {
     private var postponedTimer: Wakeup?
     /// Сколько раз подряд проход откладывался из-за смены стола (предел — `maximumDesktopPostponements`).
     private var postponedInARow = 0
+
+    /// Сколько раз сменилась выбранная расстановка текущего набора (выбор, «как новую», удаление выбранной). Проверка и повтор
+    /// отложенных относятся к расстановке, по которой строился их план: сменилась она — они окна не двигают и проход, шедший в момент
+    /// смены, не назначает ни проверку, ни повтор. Иначе через несколько секунд окна сами встали бы по новой расстановке, а выбор окна
+    /// не двигает (двигают «Вернуть» и автовозврат после переподключения).
+    private var arrangementTurn = 0
 
     /// Последний опрос окон, по которому строился план (и поколение фаз экранов): при смене выбранной расстановки призраки и рамки
     /// новой пересчитываются по нему, без нового опроса Accessibility. Только память.
@@ -545,6 +554,9 @@ public actor WindowCoordinator {
         guard let epoch else { return SaveReport(outcome: .displaysNotVerified) }
         guard storeWritable else { return SaveReport(outcome: .readOnlyStore) }
         let gen = generation  // до любого ожидания: набор экранов мог смениться, пока шла проба права
+        // Расстановка, выбранная, когда владелец нажал кнопку: «Запомнить» пишет в неё, «как новую» переносит неоткрытые столы из
+        // неё, даже если за время опроса выбрали другую.
+        let startArrangement = document.profile(for: epoch.fingerprint)?.activeArrangementID
         guard await ensureTrusted() else { return SaveReport(outcome: .noPermission) }
         guard gen == generation else { return SaveReport(outcome: .aborted) }
         if target == .lastGood {
@@ -576,26 +588,37 @@ public actor WindowCoordinator {
         let profile = document.profile(for: epoch.fingerprint)
         let known = profile?.lastGood ?? []
         let isNew = target != .activeArrangement
+        let source = startArrangement.flatMap { id in profile?.arrangements.first { $0.id == id } }
+        // «Запомнить» в расстановку, которую удалили, пока шёл опрос: не воскрешаем её и не пишем в другую.
+        if !isNew, startArrangement != nil, source == nil { return SaveReport(outcome: .arrangementGone) }
         var records = updater.snapshot(scan: scan.windows, areas: areas, knownRecords: known, at: wallDate())
         var merged: DesktopPinning.Result?
         if let layout = scan.reliableLayout {
             // У новой расстановки свои номера записей: перенесённые из выбранной — копии, а не те же записи.
             merged = DesktopPinning.merge(
-                snapshot: records, pinned: profile?.pinned ?? [], lastGood: known, scan: scan, layout: layout,
+                snapshot: records, pinned: source?.records ?? [], lastGood: known, scan: scan, layout: layout,
                 slotBounds: areas.mapValues(\.bounds), copyCarried: isNew)
             records = merged?.records ?? records
         }
         guard !records.isEmpty else { return SaveReport(outcome: .nothingToSave) }
         let date = wallDate()
+        let before = document
         let previous = Set(profile?.activeRecords.map(\.id) ?? [])
         document.withProfile(for: epoch.fingerprint) { profile in
             if case .newArrangement(let name) = target {
                 profile.addArrangement(named: name.isEmpty ? WindowArrangement.defaultName(among: profile.arrangements) : name, records: records, at: date)
+            } else if let source {
+                profile.updateArrangement(source.id, records: records, at: date)
             } else {
-                profile.pin(records, at: date)
+                profile.pin(records, at: date)  // расстановок не было: первая, «Расстановка 1»
             }
         }
-        persist()
+        // Файл не записался — в памяти всё как было: иначе выбрана была бы расстановка, которой нет в файле, и после перезапуска
+        // всё вернулось бы к прежнему без следа.
+        guard persist() else {
+            document = before
+            return SaveReport(outcome: .notWritten)
+        }
         if isNew { forgetArrangementState(previous: previous) }  // выбрана новая: привязанное к записям прежней не годится
         // Перенесённые записи неоткрытых столов — в паре с теми окнами оконного сервера, к которым их назначил перенос.
         for (id, number) in merged?.windowNumbers ?? [:] {
@@ -695,17 +718,20 @@ public actor WindowCoordinator {
     /// Выбранная расстановка текущего набора сменилась (выбор, «как новую», удаление выбранной): всё, что было привязано к записям
     /// прежней, сбрасывается — отложенные и их повтор, «поставлено нами», «то же окно», рамки, призраки. Проверка прежнего возврата и
     /// отложенные повторы отменяются: иначе они двинули бы окна уже по новой расстановке, а выбор окна не двигает. Автовозврат после
-    /// переподключения (если он ждёт своего срока) остаётся: он вернёт выбранную. Счётчики попыток и «владелец сдвинул сам» ведутся по
-    /// номерам записей: у записей новой расстановки они и так с нуля.
+    /// переподключения (ждёт ли он своего срока или отложен из-за смены стола посреди опроса) остаётся: он вернёт выбранную. Счётчики
+    /// попыток и «владелец сдвинул сам» ведутся по номерам записей: у записей новой расстановки они и так с нуля.
     private func forgetArrangementState(previous: Set<UUID>) {
+        arrangementTurn += 1
         ledger.clear()
         retryTimer?.task.cancel()
         retryTimer = nil
         verifyTimer?.task.cancel()
         verifyTimer = nil
-        postponedTimer?.task.cancel()
-        postponedTimer = nil
-        postponedPass = nil
+        if let postponed = postponedPass, postponed.origin != .verified {
+            postponedTimer?.task.cancel()
+            postponedTimer = nil
+            postponedPass = nil
+        }
         if let deferred = deferredPass, deferred.origin != .verified { deferredPass = nil }
         placedHandles = placedHandles.filter { !previous.contains($0.key) }
         pairedWindows = pairedWindows.filter { !previous.contains($0.key) }
@@ -1163,13 +1189,14 @@ public actor WindowCoordinator {
             task: Task {
                 do { try await time.sleepUntil(at) } catch { return }
                 guard gen == generation, let due = ledger.takeDue(at: time.now()) else { return }
-                _ = await performRestore(origin: .pending, dryRun: mode == .shadow, only: Set(due.map(\.recordID)))
+                _ = await performRestore(origin: .pending, dryRun: mode == .shadow, only: Set(due.map(\.recordID)), turn: arrangementTurn)
             },
             at: at
         )
     }
 
-    private func scheduleVerification() {
+    /// Проверка через несколько секунд после применения — того плана, что строился по расстановке `turn`.
+    private func scheduleVerification(turn: Int) {
         verifyTimer?.task.cancel()
         let gen = generation
         let at = time.now() + settings.verificationDelay
@@ -1177,7 +1204,7 @@ public actor WindowCoordinator {
             task: Task {
                 do { try await time.sleepUntil(at) } catch { return }
                 guard gen == generation else { return }
-                _ = await performRestore(origin: .verification, dryRun: false)
+                _ = await performRestore(origin: .verification, dryRun: false, turn: turn)
             },
             at: at
         )
@@ -1192,7 +1219,8 @@ public actor WindowCoordinator {
         restoreTimer = Wakeup(
             task: Task {
                 guard gen == generation else { return }
-                _ = await performRestore(origin: next.origin, dryRun: next.origin == .verification ? false : mode == .shadow, only: next.only)
+                _ = await performRestore(
+                    origin: next.origin, dryRun: next.origin == .verification ? false : mode == .shadow, only: next.only, turn: next.turn)
             },
             at: time.now()
         )
@@ -1328,11 +1356,14 @@ public actor WindowCoordinator {
         await performRestore(origin: .manual, dryRun: dryRun)
     }
 
-    private func performRestore(origin: Origin, dryRun: Bool, only: Set<UUID>? = nil) async -> RestoreReport {
+    /// - Parameter turn: номер выбранной расстановки (`arrangementTurn`), к которой относится проход; `nil` — нынешняя. Проверка и
+    ///   повтор отложенных от прежней выбранной ничего не делают.
+    private func performRestore(origin: Origin, dryRun: Bool, only: Set<UUID>? = nil, turn: Int? = nil) async -> RestoreReport {
         guard let epoch else { return RestoreReport(outcome: .displaysNotVerified) }
+        let passTurn = turn ?? arrangementTurn
         guard !passRunning else {
             if origin != .manual {
-                let request = PassRequest(origin: origin, only: only)
+                let request = PassRequest(origin: origin, only: only, turn: passTurn)
                 deferredPass = deferredPass.map { $0.merged(with: request) } ?? request
             }
             log("window.restore_busy", ["origin": .string(origin.rawValue)])
@@ -1358,8 +1389,14 @@ public actor WindowCoordinator {
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
         let areas = await areaProvider.areas(for: epoch)
         guard gen == generation else { return RestoreReport(outcome: .aborted) }
+        // Проверка и повтор отложенных — продолжение плана прежней выбранной: пока шёл опрос, выбрали другую — окна не трогаем.
+        let continuesAPlan = origin == .verification || origin == .pending
+        guard !continuesAPlan || passTurn == arrangementTurn else {
+            log("window.restore_skipped", ["reason": "arrangement_changed", "origin": .string(origin.rawValue)])
+            return RestoreReport(outcome: .aborted)
+        }
         if !dryRun {
-            guard !scan.desktopsChangedDuringScan else { return postponeForDesktopChange(origin: origin, only: only) }
+            guard !scan.desktopsChangedDuringScan else { return postponeForDesktopChange(origin: origin, only: only, turn: passTurn) }
             postponedInARow = 0
         }
         lastPlanInput = (scan, areas, generation)
@@ -1372,6 +1409,7 @@ public actor WindowCoordinator {
             detectOwnerOverrides(in: scan)
         }
         // План строится по записям на этот момент, а не на начало прохода: за время ожиданий владелец мог править профиль.
+        let planTurn = arrangementTurn
         let records = (document.profile(for: epoch.fingerprint) ?? profile).activeRecords
         let plannedPlacements = Dictionary(records.map { ($0.id, $0.placement) }, uniquingKeysWith: { first, _ in first })
         let plan = RestorePlanner.plan(records: records, scan: scan, areas: areas, options: planOptions(only: only, manual: isManual))
@@ -1431,8 +1469,12 @@ public actor WindowCoordinator {
             if result.outcome == .moved || result.outcome == .clamped {
                 let landedFrame = result.finalFrame ?? move.to
                 journal.append(UndoEntry(recordID: move.recordID, handle: move.handle, original: move.from, landed: landedFrame))
-                epochState.landed[move.recordID] = Landed(handle: move.handle, original: move.from, frame: landedFrame, at: time.now())
-                placedHandles[move.recordID] = move.handle  // поставили сами: пара по столам не рвётся
+                // «Поставлено нами» — только пока запись та же (во время перемещения могли выбрать другую расстановку или перенести
+                // призрака): иначе осталась бы память о записях, которых в выбранной уже нет.
+                if isUnchanged(move.recordID, placement: plannedPlacements[move.recordID], in: epoch) {
+                    epochState.landed[move.recordID] = Landed(handle: move.handle, original: move.from, frame: landedFrame, at: time.now())
+                    placedHandles[move.recordID] = move.handle  // поставили сами: пара по столам не рвётся
+                }
                 forgetMisplaced(recordIDs: [move.recordID])  // окно на месте — рамки нет
                 learnMinimumSize(bundleID: move.bundleID, requested: move.to.size, final: landedFrame.size, before: move.from.size, clamped: result.outcome == .clamped)
             }
@@ -1456,8 +1498,10 @@ public actor WindowCoordinator {
             "aborted": .bool(aborted),
         ])
         lastRestore = summary(origin: origin, dryRun: false, report: report, plan: plan, aborted: aborted)
-        if !aborted {
-            if plan.wouldMove > 0 { scheduleVerification() }
+        // Выбранная расстановка сменилась посреди прохода: план был прежней — ни проверки, ни повтора (окна её записей, которых в
+        // выбранной уже нет, пропущены проверкой «запись та же»).
+        if !aborted, planTurn == arrangementTurn {
+            if plan.wouldMove > 0 { scheduleVerification(turn: planTurn) }
             armUnresponsiveRetry()
         }
         publishStatus()
@@ -1473,11 +1517,11 @@ public actor WindowCoordinator {
     /// одного стола занял бы место окна другого). Ничего не двигаем и ничего не решаем: отложенные остаются отложенными, план и память
     /// о призраках — прежние. Автоматический проход повторяется сам через `spaceSettleDelay` (не больше `maximumDesktopPostponements`
     /// раз подряд), «Вернуть» — честный отказ: владелец нажмёт ещё раз, когда переход закончится.
-    private func postponeForDesktopChange(origin: Origin, only: Set<UUID>?) -> RestoreReport {
+    private func postponeForDesktopChange(origin: Origin, only: Set<UUID>?, turn: Int) -> RestoreReport {
         let retry = origin != .manual && postponedInARow < settings.maximumDesktopPostponements
         if retry {
             postponedInARow += 1
-            schedulePostponedPass(PassRequest(origin: origin, only: only))
+            schedulePostponedPass(PassRequest(origin: origin, only: only, turn: turn))
         }
         log("window.restore_postponed", ["origin": .string(origin.rawValue), "why": "desktop_changed", "retry": .bool(retry)])
         publishStatus()
@@ -1493,7 +1537,8 @@ public actor WindowCoordinator {
             task: Task {
                 do { try await time.sleepUntil(at) } catch { return }
                 guard gen == generation, let next = takePostponedPass() else { return }
-                _ = await performRestore(origin: next.origin, dryRun: next.origin == .verification ? false : mode == .shadow, only: next.only)
+                _ = await performRestore(
+                    origin: next.origin, dryRun: next.origin == .verification ? false : mode == .shadow, only: next.only, turn: next.turn)
             },
             at: at
         )

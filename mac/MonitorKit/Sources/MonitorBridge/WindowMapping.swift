@@ -219,6 +219,8 @@ enum WindowMapping {
             .failed("рабочий стол сменился, пока окна запоминались — нажмите «Запомнить» ещё раз")
         case .aborted: .failed("экраны изменились во время записи — повторите")
         case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
+        case .notWritten: .failed("не удалось записать файл окон — ничего не запомнено")
+        case .arrangementGone: .failed("расстановку удалили, пока окна запоминались — ничего не запомнено")
         }
     }
 

@@ -216,7 +216,7 @@ struct CoordinatorCaptureTests {
 
     @Test("Файл профилей более новой версии не перезаписывается, сохранить окна нельзя")
     func readOnlyStoreIsNeverWritten() async throws {
-        let foreign = #"{"schemaVersion":2,"profiles":{},"extra":[1,2,3]}"#
+        let foreign = #"{"schemaVersion":3,"profiles":{},"extra":[1,2,3]}"#
         let h = try Harness(mode: .shadow, document: nil, windows: arranged, rawStoreContents: foreign)
         #expect(await h.coordinator.status().storeReadOnly)
         #expect(h.events(of: "window.store").first?.fields["state"] == .string("newer_schema"))

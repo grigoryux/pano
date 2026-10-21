@@ -136,12 +136,12 @@ struct WindowsStoreTests {
         return document
     }
 
-    @Test("Нет файла — «первый запуск», документ пустой версии 1")
+    @Test("Нет файла — «первый запуск», документ пустой нынешней схемы (2)")
     func fresh() {
         let dir = TempDir()
         let result = WindowsStore(url: dir.file("windows.json")).load()
         #expect(result == .fresh)
-        #expect(result.document.schemaVersion == 1 && result.document.profiles.isEmpty)
+        #expect(result.document.schemaVersion == 2 && result.document.profiles.isEmpty)
         #expect(result.isWritable)
     }
 
@@ -188,10 +188,10 @@ struct WindowsStoreTests {
     func newerSchemaIsLeftAlone() throws {
         let dir = TempDir()
         let store = WindowsStore(url: dir.file("windows.json"))
-        let foreign = #"{"schemaVersion":2,"profiles":{"x":{"новое":"поле, которого эта сборка не знает"}},"extra":[1,2,3]}"#
+        let foreign = #"{"schemaVersion":3,"profiles":{"x":{"новое":"поле, которого эта сборка не знает"}},"extra":[1,2,3]}"#
         try Data(foreign.utf8).write(to: store.url)
         let result = store.load()
-        #expect(result == .newerSchema(found: 2))
+        #expect(result == .newerSchema(found: 3))
         #expect(!result.isWritable)
         #expect(result.document.profiles.isEmpty)
         #expect(try String(contentsOf: store.url, encoding: .utf8) == foreign)

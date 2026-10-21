@@ -256,6 +256,10 @@ public struct SaveReport: Sendable, Equatable {
         case aborted
         /// «Запомнить как новую»: имя длиннее `WindowArrangement.maximumNameLength` знаков.
         case nameTooLong
+        /// Файл окон не записался: ничего не запомнено (в памяти всё как было).
+        case notWritten
+        /// Расстановку, которую запоминали, удалили, пока шёл опрос окон: ничего не запомнено.
+        case arrangementGone
     }
 
     public var outcome: Outcome
