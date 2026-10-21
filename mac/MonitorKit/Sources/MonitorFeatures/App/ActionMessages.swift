@@ -5,7 +5,7 @@ public struct Banner: Sendable, Equatable, Identifiable {
     public var id: Int
     public var text: String
     public var tone: StatusTone
-    /// Не исчезает само: висит, пока владелец не закроет его крестиком (провал проверки записи — в тексте совет, что делать дальше).
+    /// Не исчезает само: висит, пока владелец не закроет его крестиком (провал проверки мониторов — в тексте совет, что делать дальше).
     public var sticky: Bool
 
     public init(id: Int, text: String, tone: StatusTone, sticky: Bool = false) {
@@ -58,7 +58,7 @@ public enum Activity: Sendable, Equatable {
         case .applyingLayout, .applyingWindows: "Применяю…"
         case .undoing: "Отменяю…"
         case .deleting: "Удаляю…"
-        case .checkingWrite: "Проверяю запись…"
+        case .checkingWrite: "Проверяю мониторы…"
         case .savingArrangement: "Запоминаю…"
         case .switchingArrangement: "Переключаю…"
         case .settingMode: "Меняю разрешение…"
@@ -88,12 +88,13 @@ enum ActionMessages {
         }
     }
 
-    /// Итог «Включить DisplayLink».
+    /// Итог «Запустить DisplayLink Manager». Отказ службы уже говорит, что случилось и что делать («DisplayLink Manager не запустился —
+    /// откройте его из папки «Программы»»): он идёт как есть, без приставки, повторяющей то же название.
     static func displayLinkStarted(_ result: ActionResult) -> (text: String, tone: StatusTone) {
         switch result.kind {
         case .done: ("DisplayLink Manager запускается — монитор появится через несколько секунд", .good)
         case .nothingToDo: ("DisplayLink Manager уже работает", .neutral)
-        case .refused, .failed: ("Не получилось включить DisplayLink: " + (result.message ?? "не удалось"), .bad)
+        case .refused, .failed: (result.message.map(StatusPresenter.capitalized) ?? "Не получилось запустить DisplayLink Manager", .bad)
         }
     }
 
@@ -105,7 +106,7 @@ enum ActionMessages {
         return (head + " · " + windows.text.lowercasedFirst, windows.tone == .neutral ? .good : windows.tone)
     }
 
-    /// Итог смены разрешения: «TriFold-L: 2560×1600 · запомнено» (и добавка службы, если есть: «соседние экраны переставлены вплотную»).
+    /// Итог смены разрешения: «TriFold-L: 2560×1600 · запомнено» (и добавка службы, если есть: «соседние мониторы переставлены вплотную»).
     static func modeSet(_ result: ActionResult, screen: String, option: DisplayModeOption?) -> (text: String, tone: StatusTone) {
         let size = option.map { RussianText.size($0.width, $0.height) } ?? "новое разрешение"
         switch result.kind {
@@ -117,6 +118,7 @@ enum ActionMessages {
     }
 
     enum Subject {
+        /// Запомнить положение мониторов («Запомнить», «Запомнить только мониторы»). Поставить мониторы на места — `applyLayout`.
         case layout
         case windows
         case undo
@@ -137,17 +139,17 @@ enum ActionMessages {
         }
         switch (subject, result.kind) {
         case (.layout, .done):
-            return ("Раскладка запомнена" + (result.count.map { " · \(RussianText.screens($0))" } ?? ""), tone)
+            return ("Мониторы запомнены" + (result.count.map { " · \(RussianText.monitors($0))" } ?? ""), tone)
         case (.layout, .nothingToDo):
-            return ("Раскладка не изменилась", tone)
+            return ("Положение мониторов не изменилось", tone)
         case (.layout, .refused):
-            return ("Раскладку сейчас не сохранить", tone)
+            return ("Мониторы сейчас не запомнить", tone)
         case (.windows, .done):
             return ("Окна запомнены" + (result.count.map { " · \(RussianText.windows($0))" } ?? ""), tone)
         case (.windows, .nothingToDo):
             return ("Окна не изменились", tone)
         case (.windows, .refused):
-            return ("Окна сейчас не сохранить", tone)
+            return ("Окна сейчас не запомнить", tone)
         case (.undo, .done):
             return ("Отменено" + (result.count.map { " · \(RussianText.windows($0))" } ?? ""), tone)
         case (.undo, .nothingToDo):
@@ -169,7 +171,7 @@ enum ActionMessages {
         case (_, .failed):
             let reason = result.message.map { ": \($0)" } ?? ""
             switch subject {
-            case .layout: return ("Не получилось с раскладкой\(reason)", tone)
+            case .layout: return ("Не получилось запомнить мониторы\(reason)", tone)
             case .windows: return ("Не получилось с окнами\(reason)", tone)
             case .undo: return ("Не получилось отменить\(reason)", tone)
             case .profile: return ("Не получилось удалить набор\(reason)", tone)
@@ -178,73 +180,80 @@ enum ActionMessages {
         }
     }
 
-    /// Итог «Запомнить»: раскладка экранов и окна одним сообщением.
+    /// Итог «Запомнить»: мониторы и окна одним сообщением. Окна не запомнились — главное в начале: «Мониторы запомнены, а окна нет: …»
+    /// (число мониторов тут лишнее: строка в панели из меню короткая, и причина важнее).
     /// - Parameter arrangement: какая расстановка обновлена (выбранная до нажатия); `nil` — первая, у неё имени ещё нет.
     static func remembered(
         layout: ActionResult, windows: ActionResult?, permission: PermissionState, arrangement: String? = nil
     ) -> (text: String, tone: StatusTone) {
         guard layout.isSuccess else { return text(for: layout, subject: .layout) }
-        let screens = layout.count.map { RussianText.screens($0) }
+        let monitors = layout.count.map { RussianText.monitors($0) }
         guard let windows else {
-            // Окна не писались: нет права (самое частое) — сказать прямо, чтобы владелец знал, что окна не запомнены.
-            let why = permission == .granted ? "окна не записаны" : "окна не записаны: нужен доступ"
-            return ("Экраны запомнены" + (screens.map { " · \($0)" } ?? "") + " · " + why, .attention)
+            // Окна не запоминались: нет права (самое частое) — сказать прямо, чтобы владелец знал, что окна не запомнены.
+            return (permission == .granted ? "Мониторы запомнены, а окна нет" : "Мониторы запомнены, а окна нет: нужен доступ", .attention)
         }
         switch windows.kind {
         case .done:
-            let parts = [screens, windows.count.map { RussianText.windows($0) }].compactMap { $0 }
+            let parts = [monitors, windows.count.map { RussianText.windows($0) }].compactMap { $0 }
             return (Self.rememberedTitle(arrangement) + (parts.isEmpty ? "" : " · " + parts.joined(separator: " · ")), .good)
         case .nothingToDo:
-            return (Self.rememberedTitle(arrangement) + (screens.map { " · \($0)" } ?? ""), .good)
+            return (Self.rememberedTitle(arrangement) + (monitors.map { " · \($0)" } ?? ""), .good)
         case .refused, .failed:
-            let reason = windows.message.map { StatusPresenter.capitalized($0) } ?? "окна не записались"
-            return ("Экраны запомнены" + (screens.map { " · \($0)" } ?? "") + ", а окна нет: " + reason.lowercasedFirst, .attention)
+            let reason = windows.message.map { ": " + StatusPresenter.capitalized($0).lowercasedFirst } ?? ""
+            return ("Мониторы запомнены, а окна нет" + reason, .attention)
         }
     }
 
-    /// Итог «Вернуть»: что сдвинуто на экранах и что вернулось из окон.
-    /// - Parameter windowsSkipped: почему окон не коснулись (нет права, окна не записаны, слой занят) — тогда «Всё уже на месте» было бы неправдой.
+    /// Итог «Вернуть»: что встало на места — мониторы и окна — одной короткой строкой: «Расстановка «Работа» возвращена · 2 монитора и
+    /// 9 окон». Не получилось — сначала что именно («Мониторы поставлены на места, а окна нет: …»), потом почему.
+    /// - Parameter windowsSkipped: почему окон не коснулись (нет права, окна не записаны, мониторы ещё меняются) — тогда «Всё уже на месте»
+    ///   было бы неправдой.
     /// - Parameter autoRestore: «Возвращать само» — от него зависит, что сказано про окна неоткрытых столов.
-    /// - Parameter arrangement: какая расстановка возвращена, когда их несколько («Расстановка «Работа» возвращена: …»).
+    /// - Parameter arrangement: какая расстановка возвращена, когда их несколько («Расстановка «Работа» возвращена · …»).
     static func restored(
         layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String? = nil, autoRestore: Bool = false,
         arrangement: String? = nil
     ) -> (text: String, tone: StatusTone) {
         let title = "Расстановка" + (arrangement.map { " «\($0)»" } ?? "")
-        guard layout.isSuccess else { return text(for: layout, subject: .layout) }
-        var parts: [String] = []
-        if layout.kind == .done {
-            parts.append(layout.count.map { "экраны сдвинуты (\($0))" } ?? "экраны возвращены")
-        }
+        // Мониторы на места не встали — окна не трогали (они привязаны к мониторам): итог — как у «Поставить мониторы на места».
+        guard layout.isSuccess else { return applyLayout(layout) }
+        let monitorsMoved = layout.kind == .done
         guard let windows else {
             if let skipped = windowsSkipped {
-                let tail = "окна не тронуты: " + skipped.lowercasedFirst
-                return (parts.isEmpty ? "Экраны на месте, " + tail : "Экраны возвращены, " + tail, .attention)
+                let head = monitorsMoved ? "Мониторы поставлены на места" : "Мониторы на местах"
+                return (head + ", а окна не тронуты: " + skipped.lowercasedFirst, .attention)
             }
-            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("\(title) возвращена: " + parts.joined(separator: "; "), .good)
+            return monitorsMoved ? ("Мониторы поставлены на места", .good) : ("Всё уже на месте", .neutral)
         }
         if let refusal = windows.refusal {
-            let head = parts.isEmpty ? "" : "Экраны возвращены, а окна нет: "
-            return (head + (parts.isEmpty ? StatusPresenter.capitalized(refusal) : refusal), .attention)
+            return monitorsMoved
+                ? ("Мониторы поставлены на места, а окна нет: " + refusal.lowercasedFirst, .attention)
+                : (StatusPresenter.capitalized(refusal), .attention)
         }
         let windowsMessage = applyWindows(windows, autoRestore: autoRestore)
-        if windows.planned == 0, parts.isEmpty { return windowsMessage }
+        if windows.planned == 0, !monitorsMoved { return windowsMessage }
         if windows.moved >= windows.planned, windows.reasons.isEmpty {
-            if windows.planned > 0 { parts.append("окна возвращены (\(windows.moved))") }
-            return parts.isEmpty ? ("Всё уже на месте", .neutral) : ("\(title) возвращена: " + parts.joined(separator: "; "), .good)
+            guard windows.planned > 0 else { return ("Мониторы поставлены на места", .good) }
+            let monitors = layout.count.map { RussianText.monitors($0) } ?? "мониторы"
+            let what = monitorsMoved ? "\(monitors) и \(RussianText.windows(windows.moved))" : RussianText.windows(windows.moved)
+            return ("\(title) возвращена · \(what)", .good)
         }
-        parts.append(windowsMessage.text.lowercasedFirst)
+        let parts = (monitorsMoved ? ["мониторы на местах"] : []) + [windowsMessage.text.lowercasedFirst]
         return ("\(title) возвращена не полностью: " + parts.joined(separator: "; "), .attention)
     }
 
-    /// Итог проверки записи раскладки. Работает — зелёное; отказ или «не держится» — красное: владельцу это нужно прочитать.
+    /// Итог проверки мониторов. Работает — зелёное; отказ или «не держится» — красное: владельцу это нужно прочитать. Провал — с
+    /// приставкой «Проверка мониторов:», чтобы в строке «Последнее действие» было видно, о чём речь; если сам итог уже говорит о
+    /// проверке («Мониторы не вернулись на места после проверки…»), приставка его только удлинила бы.
     static func writeCheck(_ result: ActionResult) -> (text: String, tone: StatusTone) {
         let detail = writeCheckDetail(result)
         switch result.kind {
         case .done: return (detail, .good)
         case .nothingToDo: return (detail, .neutral)
         case .refused: return (detail, .attention)
-        case .failed: return ("Проверка записи: " + detail.lowercasedFirst, .bad)
+        case .failed:
+            if detail.localizedCaseInsensitiveContains("провер") { return (detail, .bad) }
+            return ("Проверка мониторов: " + detail.lowercasedFirst, .bad)
         }
     }
 
@@ -252,20 +261,20 @@ enum ActionMessages {
     static func writeCheckDetail(_ result: ActionResult) -> String {
         if let message = result.message { return StatusPresenter.capitalized(message) }
         switch result.kind {
-        case .done: return "Запись раскладки работает"
+        case .done: return "Мониторы держат положение"
         case .nothingToDo: return "Проверять нечего"
         case .refused: return "Проверку сейчас не начать"
         case .failed: return "Не удалось"
         }
     }
 
-    /// Итог «Применить сейчас» для раскладки экранов.
+    /// Итог «Поставить мониторы на места» («Вернуть только мониторы»; и у «Вернуть», когда мониторы не встали).
     static func applyLayout(_ result: ActionResult) -> (text: String, tone: StatusTone) {
         switch result.kind {
-        case .done: (result.message.map(StatusPresenter.capitalized) ?? "Раскладка применена", .good)
-        case .nothingToDo: (result.message.map(StatusPresenter.capitalized) ?? "Раскладка уже верна — менять нечего", .neutral)
-        case .refused: (result.message.map(StatusPresenter.capitalized) ?? "Применять пока нельзя", .attention)
-        case .failed: ("Не получилось применить" + (result.message.map { ": \($0)" } ?? ""), .bad)
+        case .done: (result.message.map(StatusPresenter.capitalized) ?? "Мониторы поставлены на места", .good)
+        case .nothingToDo: (result.message.map(StatusPresenter.capitalized) ?? "Мониторы уже на местах — менять нечего", .neutral)
+        case .refused: (result.message.map(StatusPresenter.capitalized) ?? "Ставить мониторы на места пока нельзя", .attention)
+        case .failed: ("Не получилось поставить мониторы на места" + (result.message.map { ": \($0)" } ?? ""), .bad)
         }
     }
 

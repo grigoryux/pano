@@ -52,7 +52,7 @@ struct DisplayConnectionsAdapterTests {
     func linksOnCanvas() async {
         let h = BridgeHarness(connections: FakeConnectionProbe())
         let canvas = await h.adapter.currentMonitors()
-        #expect(links(canvas) == ["Встроенный дисплей": .direct, "TriFold-L": .direct, "TriFold-M": .direct, "TriFold-R": .displayLink], "\(links(canvas))")
+        #expect(links(canvas) == ["Экран ноутбука": .direct, "TriFold-L": .direct, "TriFold-M": .direct, "TriFold-R": .displayLink], "\(links(canvas))")
         #expect(canvas.displayLink == DisplayLinkState(installed: true, running: true, adapterConnected: true))
     }
 
@@ -92,7 +92,7 @@ struct DisplayConnectionsAdapterTests {
     func unknownWithoutOutputs() async {
         let h = BridgeHarness(connections: FakeConnectionProbe(outputs: nil))
         let canvas = await h.adapter.currentMonitors()
-        #expect(links(canvas) == ["Встроенный дисплей": .direct, "TriFold-L": .unknown, "TriFold-M": .unknown, "TriFold-R": .unknown])
+        #expect(links(canvas) == ["Экран ноутбука": .direct, "TriFold-L": .unknown, "TriFold-M": .unknown, "TriFold-R": .unknown])
     }
 
     @Test("Экран без своего видеовыхода при НЕзапущенном DisplayLink Manager — это не DisplayLink (AirPlay, Sidecar)")

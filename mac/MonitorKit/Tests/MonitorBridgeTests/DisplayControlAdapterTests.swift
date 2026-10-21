@@ -45,7 +45,7 @@ struct DisplayControlAdapterTests {
         #expect(last.status == .idle, "после сохранения экраны уже как в раскладке: \(last.status)")
         let profiles = await h.adapter.profiles()
         #expect(profiles.count == 1 && profiles[0].isCurrent && profiles[0].screens.count == 4)
-        #expect(profiles[0].screens.map(\.name).sorted() == ["TriFold-L", "TriFold-M", "TriFold-R", "Встроенный дисплей"])
+        #expect(profiles[0].screens.map(\.name).sorted() == ["TriFold-L", "TriFold-M", "TriFold-R", "Экран ноутбука"])
         let canvas = await h.adapter.currentMonitors()
         #expect(canvas.connectedCount == 4 && canvas.monitors.count == 4)
     }

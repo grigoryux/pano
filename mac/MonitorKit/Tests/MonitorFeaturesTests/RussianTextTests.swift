@@ -6,22 +6,47 @@ import Testing
 struct RussianTextTests {
     @Test("Форма слова по числу: 1, 2–4, 5–20, 21, 22, 25, 101, 111, 112",
           arguments: [
-              (0, "экранов"), (1, "экран"), (2, "экрана"), (3, "экрана"), (4, "экрана"), (5, "экранов"), (10, "экранов"),
-              (11, "экранов"), (12, "экранов"), (14, "экранов"), (21, "экран"), (22, "экрана"), (25, "экранов"),
-              (101, "экран"), (111, "экранов"), (112, "экранов"), (121, "экран"),
+              (0, "мониторов"), (1, "монитор"), (2, "монитора"), (3, "монитора"), (4, "монитора"), (5, "мониторов"), (10, "мониторов"),
+              (11, "мониторов"), (12, "мониторов"), (14, "мониторов"), (21, "монитор"), (22, "монитора"), (25, "мониторов"),
+              (101, "монитор"), (111, "мониторов"), (112, "мониторов"), (121, "монитор"),
           ])
     func pluralForms(_ number: Int, _ expected: String) {
-        #expect(RussianText.plural(number, one: "экран", few: "экрана", many: "экранов") == expected)
+        #expect(RussianText.plural(number, one: "монитор", few: "монитора", many: "мониторов") == expected)
     }
 
-    @Test("Экраны и окна пишутся с числом")
+    @Test("Мониторы и окна пишутся с числом; устройство — «монитор», не «экран»")
     func countedWords() {
-        #expect(RussianText.screens(4) == "4 экрана")
-        #expect(RussianText.screens(1) == "1 экран")
+        #expect(RussianText.monitors(4) == "4 монитора")
+        #expect(RussianText.monitors(1) == "1 монитор")
+        #expect(RussianText.monitors(5) == "5 мониторов")
+        #expect(RussianText.monitors(21) == "21 монитор")
         #expect(RussianText.windows(9) == "9 окон")
         #expect(RussianText.windows(2) == "2 окна")
         #expect(RussianText.windows(21) == "21 окно")
         #expect(RussianText.outOf(3, 4) == "3 из 4")
+    }
+
+    @Test("«N из M мониторов»: после «из» слово согласуется с общим числом; прежнее имя даёт тот же текст")
+    func monitorsOutOf() {
+        #expect(RussianText.monitorsOutOf(1, 1) == "1 из 1 монитора")
+        #expect(RussianText.monitorsOutOf(2, 2) == "2 из 2 мониторов")
+        #expect(RussianText.monitorsOutOf(3, 4) == "3 из 4 мониторов")
+        #expect(RussianText.monitorsOutOf(3, 21) == "3 из 21 монитора")
+        #expect(RussianText.monitorsOutOf(5, 11) == "5 из 11 мониторов")
+        #expect(RussianText.screensOutOf(3, 4) == "3 из 4 мониторов", "подпись под столом берёт прежнее имя — текст новый")
+    }
+
+    @Test("Где и чей: «на левой», «у левого монитора», «экрана ноутбука»; монитор с другим именем — в кавычках; номер повтора остаётся")
+    func places() {
+        #expect(RussianText.onScreen("левая") == "на левой")
+        #expect(RussianText.onScreen("ноутбук") == "на ноутбуке")
+        #expect(RussianText.onScreen("правая 2") == "на правой 2")
+        #expect(RussianText.onScreen("Dell U2723") == "на мониторе «Dell U2723»")
+        #expect(RussianText.ofMonitor("левая") == "левого монитора")
+        #expect(RussianText.ofMonitor("средняя") == "среднего монитора")
+        #expect(RussianText.ofMonitor("правая 2") == "правого монитора 2")
+        #expect(RussianText.ofMonitor("ноутбук") == "экрана ноутбука")
+        #expect(RussianText.ofMonitor("Dell U2723") == "монитора «Dell U2723»")
     }
 
     @Test("Сколько прошло: секунды, минуты, часы")
@@ -46,11 +71,15 @@ struct RussianTextTests {
         #expect(RussianText.ago(86_400) == nil)
     }
 
-    @Test("Число со знаком пишется настоящим минусом")
-    func signed() {
-        #expect(RussianText.signed(-2048) == "−2048")
-        #expect(RussianText.signed(0) == "0")
-        #expect(RussianText.signed(2056) == "2056")
+    @Test("Сколько прошло из предела: «7 с из 45»; предел больше минуты — «1 мин 5 с из 2 мин»; предел пройден или не задан — без «из»")
+    func elapsedOfLimit() {
+        #expect(RussianText.elapsed(7, of: 45) == "7 с из 45")
+        #expect(RussianText.elapsed(45, of: 45) == "45 с из 45")
+        #expect(RussianText.elapsed(50, of: 45) == "50 с", "программа ещё ждёт, пока мониторы перестанут мигать: «50 с из 45» выглядело бы ошибкой")
+        #expect(RussianText.elapsed(65, of: 120) == "1 мин 5 с из 2 мин")
+        #expect(RussianText.elapsed(7, of: 120) == "7 с из 2 мин")
+        #expect(RussianText.elapsed(7, of: nil) == "7 с")
+        #expect(RussianText.elapsed(-3, of: 45) == "0 с из 45")
     }
 
     @Test("Время и день в заданном часовом поясе: сегодня, вчера, дата")

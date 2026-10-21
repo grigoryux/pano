@@ -3,10 +3,10 @@ import Foundation
 // ═══════════════════════════════════════════════════════════════════════════════
 // Чек-лист прав на панели «Права» (по образцу «Защиты» в DeskOS): по строке на право, у каждой — что проверила
 // программа, одно слово состояния, пояснение и кнопки. Чистая функция от состояния права: тексты и набор кнопок
-// проверяются без экрана.
+// проверяются без экрана. Нужно программе одно право — «Универсальный доступ»; строки про то, что не нужно, нет.
 //
-// ⛔ Кнопка «Выдать доступ…» (`request`) — единственный путь к системному запросу. Всё остальное (проверка,
-// открытие настроек, опрос) запроса не вызывает.
+// ⛔ Кнопка «Выдать доступ…» (`request` здесь и призыв состояния «Нужен доступ к окнам») — единственный путь к системному
+// запросу. Всё остальное (проверка, открытие настроек, опрос) запроса не вызывает.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Кнопка строки чек-листа.
@@ -40,16 +40,17 @@ public struct PermissionRow: Sendable, Equatable, Identifiable {
     public enum Mark: Sendable, Equatable {
         case granted
         case missing
+        /// macOS забыла разрешение (после обновления программы): переключатель нужно выключить и включить снова.
         case earlierBuild
         case checking
-        /// Программе это право не нужно (строка нужна, чтобы владелец это видел).
+        /// Программе это право не нужно.
         case notNeeded
     }
 
     public var id: String
     public var symbol: String
     public var title: String
-    /// Слово состояния справа: «Выдано», «Не выдано», «Выдано прежней сборке».
+    /// Слово состояния справа: «Выдано», «Не выдано», «Нужно включить заново».
     public var value: String
     public var mark: Mark
     /// Пояснение под строкой.
@@ -75,23 +76,22 @@ public struct PermissionRow: Sendable, Equatable, Identifiable {
 
 public enum PermissionChecklist {
     public static let accessibilityID = "accessibility"
-    public static let screenRecordingID = "screenRecording"
 
     /// - Parameters:
     ///   - isChecking: проба идёт прямо сейчас — вместо «Не проверено» показываем «Проверяю…».
     ///   - appName: как программа называется в списке системных настроек (у отладочной сборки имя другое); ставит оболочка.
     public static func rows(for state: PermissionState, isChecking: Bool = false, appName: String = "PANO") -> [PermissionRow] {
-        [accessibility(state, isChecking: isChecking, appName: appName), screenRecording]
+        [accessibility(state, isChecking: isChecking, appName: appName)]
     }
 
     static func accessibility(_ state: PermissionState, isChecking: Bool, appName: String) -> PermissionRow {
         let title = "Универсальный доступ"
         let symbol = "accessibility"
-        let basics = "Нужен, чтобы программа находила окна и возвращала их на места."
+        let basics = "Нужен, чтобы \(appName) находила окна и возвращала их на места."
         if isChecking {
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Проверяю…", mark: .checking,
-                detail: "\(basics) Читаю окна Finder — так видно, что право действует по-настоящему."
+                detail: "\(basics) Проверяю, видны ли окна."
             )
         }
         switch state {
@@ -104,7 +104,7 @@ public enum PermissionChecklist {
         case .granted:
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Выдано", mark: .granted,
-                detail: "Окна читаются: проверено настоящим чтением. Заголовки окон программа берёт только отсюда.",
+                detail: "Всё в порядке: \(appName) видит и двигает окна.",
                 actions: [.recheck]
             )
         case .notGranted:
@@ -114,20 +114,12 @@ public enum PermissionChecklist {
                 actions: [.request, .openSettings], primary: .request
             )
         case .grantedToEarlierBuild:
+            // Переключатель в настройках может быть и включён, и выключен: совет годится для обоих.
             return PermissionRow(
-                id: accessibilityID, symbol: symbol, title: title, value: "Выдано прежней сборке", mark: .earlierBuild,
-                detail: "Раньше право было выдано, а сейчас не действует: переключатель в настройках выключен либо включён для прежней "
-                    + "сборки (сменилась подпись). Включите его; если он уже включён — выключите и включите снова или удалите строку \(appName) "
-                    + "кнопкой «−» и добавьте заново.",
+                id: accessibilityID, symbol: symbol, title: title, value: "Нужно включить заново", mark: .earlierBuild,
+                detail: "macOS забыла разрешение после обновления \(appName). Выключите и снова включите \(appName) в списке «Универсальный доступ».",
                 actions: [.openSettings, .recheck], primary: .openSettings
             )
         }
-    }
-
-    static var screenRecording: PermissionRow {
-        PermissionRow(
-            id: screenRecordingID, symbol: "rectangle.dashed.badge.record", title: "Запись экрана", value: "Не нужна", mark: .notNeeded,
-            detail: "Заголовки окон программа читает через «Универсальный доступ», поэтому macOS не спросит про запись экрана."
-        )
     }
 }

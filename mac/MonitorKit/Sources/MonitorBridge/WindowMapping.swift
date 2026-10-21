@@ -25,7 +25,7 @@ enum WindowMapping {
     static func layerState(_ status: MonitorWindows.WindowStatus, lastReal: RestoreSummary?) -> WindowLayerState {
         let shown: MonitorFeatures.WindowStatus
         if status.storeReadOnly {
-            shown = .unavailable(reason: "файл окон записан более новой версией программы")
+            shown = .unavailable(reason: "файл с расстановками окон записан более новой версией PANO")
         } else if let progress = status.restoring {
             shown = .restoring(done: progress.done, total: progress.total)
         } else if let last = lastReal {
@@ -138,12 +138,12 @@ enum WindowMapping {
         let refusal: String?
         switch report.outcome {
         case .applied, .dryRun: refusal = nil
-        case .noProfile: refusal = "окна для этого набора экранов ещё не записаны"
+        case .noProfile: refusal = "окна для этого набора мониторов ещё не запомнены"
         case .noPermission: refusal = "нужен «Универсальный доступ» — откройте «Права»"
-        case .displaysNotVerified: refusal = "экраны ещё не подтверждены — подождите несколько секунд"
+        case .displaysNotVerified: refusal = notSettled
         case .aborted where report.desktopChanged:
-            refusal = "рабочий стол сменился, пока программа искала окна, — ничего не сдвинуто, нажмите «Вернуть» ещё раз"
-        case .aborted: refusal = "экраны изменились во время возврата окон — повторите"
+            refusal = "рабочий стол сменился посреди поиска окон — ничего не сдвинуто, нажмите «Вернуть» ещё раз"
+        case .aborted: refusal = "мониторы изменились во время возврата окон — повторите"
         case .busy: refusal = "возврат окон уже идёт — подождите"
         }
         if let refusal { return WindowRestoreReport(dryRun: dryRun, planned: 0, moved: 0, refusal: refusal) }
@@ -206,18 +206,21 @@ enum WindowMapping {
         }
     }
 
-    /// Итог «Сохранить окна для этого набора».
+    /// Слой окон ждёт, пока набор мониторов подтвердится: для человека мониторы ещё меняются.
+    static let notSettled = "мониторы ещё меняются — повторите через несколько секунд"
+
+    /// Итог «Запомнить окна для этого набора».
     static func saveResult(_ report: SaveReport) -> ActionResult {
         switch report.outcome {
         case .saved: .done(count: report.records)
-        case .nothingToSave: .refused("нет окон, которые можно записать: откройте нужные программы и расставьте их")
+        case .nothingToSave: .refused("нет окон, которые можно запомнить, — откройте нужные программы")
         case .noPermission: .refused("нужен «Универсальный доступ» — откройте «Права»")
-        case .displaysNotVerified: .refused("экраны ещё не подтверждены — подождите несколько секунд")
-        case .captureClosed: .refused("сейчас запись окон закрыта: экраны или окна ещё приходят в порядок")
-        case .readOnlyStore: .failed("файл окон записан более новой версией программы")
+        case .displaysNotVerified: .refused(notSettled)
+        case .captureClosed: .refused("мониторы или окна ещё встают на места — повторите через несколько секунд")
+        case .readOnlyStore: .failed("файл с расстановками окон записан более новой версией PANO")
         case .aborted where report.desktopChanged:
             .failed("рабочий стол сменился, пока окна запоминались — нажмите «Запомнить» ещё раз")
-        case .aborted: .failed("экраны изменились во время записи — повторите")
+        case .aborted: .failed("мониторы изменились, пока окна запоминались — повторите")
         case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
         case .notWritten: .failed("не удалось записать файл окон — ничего не запомнено")
         case .arrangementGone: .failed("расстановку удалили, пока окна запоминались — ничего не запомнено")
@@ -241,7 +244,7 @@ enum WindowMapping {
         case .notFound: .failed("расстановка не найдена")
         case .emptyName: .refused("имя пустое")
         case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
-        case .readOnlyStore: .failed("файл окон записан более новой версией программы")
+        case .readOnlyStore: .failed("файл с расстановками окон записан более новой версией PANO")
         case .notWritten: .failed("не удалось записать файл окон — ничего не изменилось")
         }
     }
@@ -254,8 +257,8 @@ enum WindowMapping {
         case .nothingToUndo: return .nothingToDo
         case .noPermission: return .refused("нужен «Универсальный доступ» — откройте «Права»")
         case .busy: return .refused("возврат окон ещё идёт — подождите")
-        case .displaysNotVerified: return .refused("экраны ещё не подтверждены — подождите несколько секунд")
-        case .aborted: return .failed("экраны изменились во время отмены — повторите")
+        case .displaysNotVerified: return .refused(notSettled)
+        case .aborted: return .failed("мониторы изменились во время отмены — повторите")
         }
     }
 

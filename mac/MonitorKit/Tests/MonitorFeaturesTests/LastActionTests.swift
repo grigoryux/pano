@@ -29,10 +29,10 @@ struct LastActionTests {
 
     @Test("Строка стоит сразу под состоянием, неактивная, со временем действия; остальные пункты и их порядок не меняются")
     func menuRow() throws {
-        let action = LastAction(id: 1, text: "Раскладка запомнена · 4 экрана", tone: .good, at: now.addingTimeInterval(-10 * 60))
+        let action = LastAction(id: 1, text: "Мониторы запомнены · 4 монитора", tone: .good, at: now.addingTimeInterval(-10 * 60))
         let menu = spec(ActionContext(lastAction: action))
         let row = try #require(lastRow(menu))
-        #expect(row.title == "Последнее действие: Раскладка запомнена · 4 экрана · 15:22")
+        #expect(row.title == "Последнее действие: Мониторы запомнены · 4 монитора · 15:22")
         #expect(row.symbol == "checkmark.circle.fill" && row.tone == .good)
         guard case .status = menu.items[0], case .lastAction = menu.items[1], case .command(let first) = menu.items[2], first.command == .remember else {
             Issue.record("порядок: состояние, последнее действие, «Запомнить»"); return
@@ -56,10 +56,10 @@ struct LastActionTests {
 
     @Test("Длинный текст обрезается многоточием по границе слова (не больше 72 знаков), а время остаётся в конце")
     func longTextIsClipped() throws {
-        let text = String(repeating: "экраны не удалось вернуть на место ", count: 6)  // ~210 знаков
+        let text = String(repeating: "мониторы не вернулись на места ", count: 7)  // ~220 знаков
         let action = LastAction(id: 1, text: text, tone: .bad, at: now)
         let title = try #require(lastRow(spec(ActionContext(lastAction: action)))).title
-        #expect(title.hasPrefix("Последнее действие: экраны не удалось") && title.hasSuffix("… · 15:32"), "\(title)")
+        #expect(title.hasPrefix("Последнее действие: мониторы не вернулись") && title.hasSuffix("… · 15:32"), "\(title)")
         #expect(title.count <= "Последнее действие: ".count + LastAction.menuTextLimit + " · 15:32".count)
 
         let refusal = LastAction(
@@ -102,13 +102,13 @@ struct LastActionTests {
         rig.model.stop()
     }
 
-    @Test("Ошибка и успех тоже запоминаются: «Не получилось с раскладкой: диск полон», потом «Окна запомнены · 9 окон»")
+    @Test("Ошибка и успех тоже запоминаются: «Не получилось запомнить мониторы: диск полон», потом «Окна запомнены · 9 окон»")
     func errorsAndSuccessesAreRemembered() async throws {
         let rig = ModelRig()
         await rig.start()
         rig.displays.saveResult = .failed("диск полон")
         await rig.model.run(.saveLayout)
-        #expect(rig.model.lastAction?.text == "Не получилось с раскладкой: диск полон" && rig.model.lastAction?.tone == .bad)
+        #expect(rig.model.lastAction?.text == "Не получилось запомнить мониторы: диск полон" && rig.model.lastAction?.tone == .bad)
         await rig.model.run(.saveWindows)
         #expect(rig.model.lastAction?.text == "Окна запомнены · 9 окон" && rig.model.lastAction?.tone == .good, "новое действие заменяет прежнее")
         rig.model.stop()
@@ -139,7 +139,7 @@ struct LastActionTests {
         rig.displays.saveResult = .failed("диск полон")
         await rig.model.run(.saveLayout)
         let second = rig.model.lastAction
-        #expect(second?.text == "Не получилось с раскладкой: диск полон")
+        #expect(second?.text == "Не получилось запомнить мониторы: диск полон")
         await rig.waitForSleepers(2)
         await rig.time.advance(301)  // 601 с от первого, 301 от второго: таймер первого отменён
         #expect(rig.model.lastAction == second, "второе на месте")

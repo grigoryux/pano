@@ -7,7 +7,7 @@ import MonitorCore
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public enum RussianText {
-    /// Форма слова по числу: «1 экран», «2 экрана», «5 экранов», «11 экранов», «21 экран».
+    /// Форма слова по числу: «1 монитор», «2 монитора», «5 мониторов», «11 мониторов», «21 монитор».
     public static func plural<Form>(_ number: Int, one: Form, few: Form, many: Form) -> Form {
         let n10 = abs(number) % 10
         let n100 = abs(number) % 100
@@ -16,9 +16,9 @@ public enum RussianText {
         return many
     }
 
-    /// «4 экрана».
-    public static func screens(_ number: Int) -> String {
-        "\(number) \(plural(number, one: "экран", few: "экрана", many: "экранов"))"
+    /// «4 монитора». Устройство для человека — «монитор» (встроенный — «Экран ноутбука»), не «экран» и не «панель».
+    public static func monitors(_ number: Int) -> String {
+        "\(number) \(plural(number, one: "монитор", few: "монитора", many: "мониторов"))"
     }
 
     /// «9 окон».
@@ -26,16 +26,10 @@ public enum RussianText {
         "\(number) \(plural(number, one: "окно", few: "окна", many: "окон"))"
     }
 
-    /// Где: «на левой», «на средней», «на правой», «на ноутбуке» (и с номером: «на левой 2»); экран с другим именем — «на экране
-    /// «Dell U2723»». Имена мест назначает слой экранов (`Identity.baseName`).
+    /// Где: «на левой», «на средней», «на правой», «на ноутбуке» (и с номером: «на левой 2»); монитор с другим именем — «на мониторе
+    /// «Dell U2723»». Имена мест назначает слой экранов (`Identity.baseName`); безымянный монитор там — место «экран».
     public static func onScreen(_ slot: SlotID) -> String {
-        let raw = slot.rawValue
-        var base = raw
-        var suffix = ""
-        if let space = raw.lastIndex(of: " "), Int(raw[raw.index(after: space)...]) != nil {
-            base = String(raw[..<space])
-            suffix = String(raw[space...])
-        }
+        let (base, suffix) = splitNumber(slot.rawValue)
         let place: String? = switch base {
         case "левая": "левой"
         case "средняя": "средней"
@@ -44,19 +38,45 @@ public enum RussianText {
         case "экран": "экране"
         default: nil
         }
-        guard let place else { return "на экране «\(raw)»" }
+        guard let place else { return "на мониторе «\(slot.rawValue)»" }
         return "на \(place)\(suffix)"
     }
 
-    /// Число не отрывается от следующего слова при переносе строки («4 экрана» не разойдётся на две строки): пробел после цифры —
+    /// Чей: «левого монитора», «среднего монитора», «правого монитора», «экрана ноутбука» (и с номером: «левого монитора 2»); монитор с
+    /// другим именем — «монитора «Dell U2723»». Для «разрешение левого монитора», «у правого монитора нет разрешения …».
+    public static func ofMonitor(_ slot: SlotID) -> String {
+        let (base, suffix) = splitNumber(slot.rawValue)
+        let owner: String? = switch base {
+        case "левая": "левого монитора"
+        case "средняя": "среднего монитора"
+        case "правая": "правого монитора"
+        case "ноутбук": "экрана ноутбука"
+        default: nil
+        }
+        guard let owner else { return "монитора «\(slot.rawValue)»" }
+        return "\(owner)\(suffix)"
+    }
+
+    /// «левая 2» → («левая», « 2»): место и номер повтора, который `SlotNamer` дописывает к одинаковым местам.
+    private static func splitNumber(_ raw: String) -> (base: String, suffix: String) {
+        guard let space = raw.lastIndex(of: " "), Int(raw[raw.index(after: space)...]) != nil else { return (raw, "") }
+        return (String(raw[..<space]), String(raw[space...]))
+    }
+
+    /// Число не отрывается от следующего слова при переносе строки («4 монитора» не разойдутся на две строки): пробел после цифры —
     /// неразрывный.
     public static func keepingNumbersWithWords(_ text: String) -> String {
         text.replacing(#/(\d) /#) { match in "\(match.output.1)\u{00A0}" }
     }
 
-    /// «3 из 4 экранов», «1 из 1 экрана», «3 из 21 экрана»: после «из» слово согласуется с общим числом.
+    /// «3 из 4 мониторов», «1 из 1 монитора», «3 из 21 монитора»: после «из» слово согласуется с общим числом.
+    public static func monitorsOutOf(_ part: Int, _ whole: Int) -> String {
+        "\(part) из \(whole) \(plural(whole, one: "монитора", few: "мониторов", many: "мониторов"))"
+    }
+
+    /// Прежнее имя `monitorsOutOf` (им пользуется подпись под столом): текст — «3 из 4 мониторов».
     public static func screensOutOf(_ part: Int, _ whole: Int) -> String {
-        "\(part) из \(whole) \(plural(whole, one: "экрана", few: "экранов", many: "экранов"))"
+        monitorsOutOf(part, whole)
     }
 
     /// «3 из 4» — две величины без единицы.
@@ -78,6 +98,15 @@ public enum RussianText {
         return minutes == 0 ? "\(hours) ч" : "\(hours) ч \(minutes) мин"
     }
 
+    /// Сколько прошло из предела: «7 с из 45», «1 мин 5 с из 2 мин». Предела нет или он уже пройден (программа ждёт, пока мониторы
+    /// перестанут мигать) — только «сколько прошло»: «50 с из 45» выглядело бы ошибкой.
+    public static func elapsed(_ seconds: Int, of limit: Int?) -> String {
+        let total = max(0, seconds)
+        guard let limit, limit > 0, total <= limit else { return elapsed(total) }
+        if limit < 60 { return "\(total) с из \(limit)" }
+        return "\(elapsed(total)) из \(elapsed(limit))"
+    }
+
     /// Давность: «только что», «5 мин назад», «2 ч назад». Больше суток — пустая строка (покажут дату).
     public static func ago(_ seconds: TimeInterval) -> String? {
         let total = max(0, Int(seconds))
@@ -85,11 +114,6 @@ public enum RussianText {
         if total < 3600 { return "\(total / 60) мин назад" }
         if total < 86_400 { return "\(total / 3600) ч назад" }
         return nil
-    }
-
-    /// Число со знаком: настоящий минус (U+2212), а не дефис, — «−2048», «0», «2056».
-    public static func signed(_ value: Int) -> String {
-        value < 0 ? "−\(-value)" : "\(value)"
     }
 
     /// Размер экрана или окна в точках: «2048×1280».

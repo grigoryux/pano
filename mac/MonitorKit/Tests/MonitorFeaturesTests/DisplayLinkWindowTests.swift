@@ -8,7 +8,8 @@ import Testing
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Подключение через DisplayLink в окне (владелец 21.10.2026: «по драйверу подключения в интерфейсе вообще непонятно что и как»):
-// метка у имени монитора, кого ждём и почему, «Включить DisplayLink», когда драйвер выключен. Нажатия — настоящими событиями мыши.
+// метка у имени монитора, кого ждём и почему, «Запустить DisplayLink Manager», когда программа выключена. Нажатия — настоящими
+// событиями мыши.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
@@ -19,24 +20,25 @@ struct DisplayLinkWindowTests {
 
     // MARK: Тексты состояния
 
-    @Test("Ждём монитор DisplayLink: по имени, почему он позже; драйвер выключен — «Включить DisplayLink» вместо ожидания вслепую")
+    @Test("Ждём монитор через DisplayLink: по имени, почему он позже; DisplayLink Manager выключен — «Запустить DisplayLink Manager»")
     func waitingTexts() {
         let late = StatusPresenter.present(
-            waiting, now: now, autoRestore: true, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false))
-        #expect(late.title == "Ждём TriFold-R · 7 с", "\(late.title)")
-        #expect(late.subtitle == "TriFold-R работает через DisplayLink — после сна такие мониторы появляются позже. Раскладку верну, когда он появится")
+            waiting, now: now, autoRestore: true, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false), waitLimit: 45)
+        #expect(late.title == "Ждём TriFold-R · 7 с из 45", "\(late.title)")
+        #expect(late.subtitle == "TriFold-R работает через DisplayLink — после сна такие мониторы появляются позже. Мониторы поставлю на места, когда он появится")
         #expect(late.callToAction == nil)
 
         let off = StatusPresenter.present(
             waiting, now: now, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: true))
         #expect(off.subtitle == "Выключен DisplayLink Manager — без него TriFold-R не появится")
-        #expect(off.callToAction == StatusCallToAction(title: "Включить DisplayLink", command: .startDisplayLink))
+        #expect(off.callToAction == StatusCallToAction(title: "Запустить DisplayLink Manager", command: .startDisplayLink),
+                "кнопка запускает программу — так и названа, полным именем программы")
 
         let plain = StatusPresenter.present(waiting, now: now)
-        #expect(plain.title == "Ждём экраны 3 из 4 · 7 с" && plain.callToAction == nil, "кого ждём, не понять — как прежде")
+        #expect(plain.title == "Ждём ещё 1 монитор · 7 с" && plain.callToAction == nil, "кого ждём, не понять — без имени")
     }
 
-    @Test("Неполный набор: драйвер выключен — «Включить DisplayLink»; работает — проверить провод, «Запомнить», если так и надо")
+    @Test("Неполный набор: DisplayLink Manager выключен — «Запустить DisplayLink Manager»; работает — проверить провод, «Запомнить», если так и надо")
     func incompleteTexts() {
         let off = StatusPresenter.present(
             .incompleteSet(have: 3, want: 4), now: now, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: true))
@@ -80,7 +82,7 @@ struct DisplayLinkWindowTests {
         }
     }
 
-    @Test("Драйвер выключен, правую ждём: «Включить DisplayLink» в окне запускает его — один раз, итог словами")
+    @Test("DisplayLink Manager выключен, правую ждём: «Запустить DisplayLink Manager» в окне запускает его — один раз, итог словами")
     func startFromWindow() async {
         let rig = ModelRig(display: DisplayLayerState(
             status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false))
@@ -98,7 +100,7 @@ struct DisplayLinkWindowTests {
         #expect(rig.model.canvas.displayLink?.running == true, "холст перечитан: драйвер работает")
     }
 
-    @Test("Панель из строки меню: та же кнопка «Включить DisplayLink» доходит до службы")
+    @Test("Панель из строки меню: та же кнопка «Запустить DisplayLink Manager» доходит до службы")
     func startFromPopover() async {
         let rig = ModelRig(display: DisplayLayerState(
             status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false))
@@ -114,14 +116,17 @@ struct DisplayLinkWindowTests {
         await rig.model.waitForActions()
     }
 
-    @Test("Не запустился — итог плохой и говорит почему")
+    @Test("Не запустился — итог плохой и говорит почему, без приставки, повторяющей название программы")
     func startFailure() async {
         let rig = ModelRig()
         rig.displays.startDisplayLinkResult = .failed("DisplayLink Manager не запустился — откройте его из папки «Программы»")
         await rig.start()
         await rig.model.run(.startDisplayLink)
         #expect(rig.model.banner?.tone == .bad)
-        #expect(rig.model.banner?.text == "Не получилось включить DisplayLink: DisplayLink Manager не запустился — откройте его из папки «Программы»")
+        #expect(rig.model.banner?.text == "DisplayLink Manager не запустился — откройте его из папки «Программы»")
+        rig.displays.startDisplayLinkResult = ActionResult(.failed)
+        await rig.model.run(.startDisplayLink)
+        #expect(rig.model.banner?.text == "Не получилось запустить DisplayLink Manager", "служба не сказала почему — общими словами")
         rig.model.stop()
     }
 }

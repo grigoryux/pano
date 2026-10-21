@@ -259,10 +259,10 @@ struct ArrangementsReviewTests {
         await rig.start()
         #expect(rig.model.activeArrangementNameIfMany == nil)
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Расстановка запомнена · 4 экрана · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка запомнена · 4 монитора · 9 окон", "\(rig.model.banner as Any)")
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
         await rig.model.run(.restore)
-        #expect(rig.model.banner?.text == "Расстановка возвращена: окна возвращены (3)", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Расстановка возвращена · 3 окна", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -296,16 +296,16 @@ struct ArrangementsReviewTests {
         rig.model.stop()
     }
 
-    @Test("Смена разрешения: добавка службы к итогу не теряется («соседние экраны переставлены вплотную»), «Что изменится» снимается")
+    @Test("Смена разрешения: добавка службы к итогу не теряется («соседние мониторы переставлены вплотную»), «Что изменится» снимается")
     func modeSetKeepsServiceText() async {
         let rig = ModelRig()
         await rig.start()
         rig.model.windowAppeared()
         #expect(await eventually { rig.model.modeOptions[MonitorFixtures.left] != nil })
-        rig.displays.setModeResult = .done(count: 2, message: "соседние экраны переставлены вплотную")
+        rig.displays.setModeResult = .done(count: 2, message: "соседние мониторы переставлены вплотную")
         rig.model.preview = ChangePreview(layout: nil, windows: nil, createdAt: MonitorFixtures.referenceNow)
         await rig.model.run(.setMode(MonitorFixtures.left, "L-2560"))
-        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · запомнено · соседние экраны переставлены вплотную", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · запомнено · соседние мониторы переставлены вплотную", "\(rig.model.banner as Any)")
         #expect(rig.model.preview == nil)
         rig.model.stop()
     }

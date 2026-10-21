@@ -138,7 +138,7 @@ public enum MonitorLink: Sendable, Equatable {
     case unknown
 }
 
-/// Драйвер DisplayLink на этом Mac (для пояснений в окне и кнопки «Включить DisplayLink»).
+/// DisplayLink Manager на этом Mac (для пояснений в окне и кнопки «Запустить DisplayLink Manager»).
 public struct DisplayLinkState: Sendable, Equatable {
     /// DisplayLink Manager установлен.
     public var installed: Bool
@@ -447,13 +447,13 @@ public struct MonitorsCanvasModel: Sendable, Equatable {
     }
 }
 
-/// Разница между текущей и сохранённой раскладкой («Показать, что изменится»).
+/// Разница между текущим и запомненным положением мониторов («Что изменится»).
 public struct LayoutDiff: Sendable, Equatable {
     public struct Change: Sendable, Equatable, Identifiable {
         public enum Kind: Sendable, Equatable {
             case move(from: CGPoint, to: CGPoint)
             case resize(from: CGSize, to: CGSize)
-            /// Экрана из профиля сейчас нет — его пропустим.
+            /// Монитора из профиля сейчас нет — его пропустим.
             case missing
         }
 
@@ -475,20 +475,30 @@ public struct LayoutDiff: Sendable, Equatable {
             }
         }
 
-        /// «TriFold-L: сдвинуть с (−2048, −1280) на (0, −1280)».
+        /// Словами, без координат: «TriFold-R встанет правее и выше», «TriFold-L: разрешение 1600×1000 сменится на 2048×1280»,
+        /// «TriFold-R не подключён — пропущу его». Два монитора, поменявшиеся местами, одной строкой называет
+        /// `PreviewPresenter.layoutLines`.
         public var text: String {
             switch kind {
             case .move(let from, let to):
-                "\(name): сдвинуть с (\(Self.point(from))) на (\(Self.point(to)))"
+                "\(name) встанет \(Self.direction(from: from, to: to))"
             case .resize(let from, let to):
-                "\(name): сменить размер с \(Self.size(from)) на \(Self.size(to))"
+                "\(name): разрешение \(Self.size(from)) сменится на \(Self.size(to))"
             case .missing:
-                "\(name): экрана сейчас нет — пропущу"
+                "\(name) не подключён — пропущу его"
             }
         }
 
-        private static func point(_ value: CGPoint) -> String {
-            "\(RussianText.signed(Int(value.x.rounded()))), \(RussianText.signed(Int(value.y.rounded())))"
+        /// Куда сдвинется монитор: «правее», «левее и выше». Ось Y вниз (выше — меньше Y). Сдвиг вдоль одной оси, который меньше
+        /// десятой части сдвига вдоль другой, не называется: «левее» на 2056 точек и «выше» на одну — это просто «левее».
+        static func direction(from: CGPoint, to: CGPoint) -> String {
+            let dx = to.x - from.x
+            let dy = to.y - from.y
+            let larger = max(abs(dx), abs(dy))
+            var parts: [String] = []
+            if abs(dx) >= 0.5, abs(dx) >= larger / 10 { parts.append(dx > 0 ? "правее" : "левее") }
+            if abs(dy) >= 0.5, abs(dy) >= larger / 10 { parts.append(dy > 0 ? "ниже" : "выше") }
+            return parts.isEmpty ? "на своё место" : parts.joined(separator: " и ")
         }
 
         private static func size(_ value: CGSize) -> String {
@@ -496,22 +506,35 @@ public struct LayoutDiff: Sendable, Equatable {
         }
     }
 
-    /// Как раскладка запишется в систему, когда владелец нажмёт «Применить сейчас».
+    /// Как положение мониторов запишется в систему, когда владелец нажмёт «Вернуть».
     public enum Persistence: Sendable, Equatable {
-        /// Насовсем: macOS запомнит эту раскладку для этого набора экранов (то же, что перетащить экраны в «Системных настройках»).
+        /// Насовсем: macOS запомнит это положение для этого набора мониторов (то же, что перетащить мониторы в «Системных настройках»).
         case permanent
-        /// Только до выхода из системы: не хватает экрана, есть лишний (телевизор), экраны опознаны неоднозначно или режим подобран приближённо —
-        /// постоянную запись слой не берёт на себя.
+        /// Только до выхода из системы: не хватает монитора, подключён лишний (телевизор), мониторы опознаны неуверенно или разрешение
+        /// подобрано приближённо — постоянную запись слой не берёт на себя. Почему именно — `LayoutDiff.sessionReasons`.
         case session
     }
 
-    public var changes: [Change]
-    /// `nil` — неизвестно (например, нужна смена режима экрана: способ выберет слой при записи).
-    public var persistence: Persistence?
+    /// Почему «Вернуть» поставит мониторы только до выхода из системы — с именами мониторов.
+    public enum SessionReason: Sendable, Equatable {
+        /// Мониторы набора, которые сейчас не подключены.
+        case missing([String])
+        /// Лишние мониторы (не из этого набора), которые пришлось отодвинуть, чтобы не мешали.
+        case extra([String])
+        /// Мониторы на месте, но опознаны неуверенно (одинаковые мониторы не различить наверняка).
+        case uncertain
+    }
 
-    public init(changes: [Change], persistence: Persistence? = nil) {
+    public var changes: [Change]
+    /// `nil` — неизвестно (например, нужна смена разрешения: способ выберет слой при записи).
+    public var persistence: Persistence?
+    /// Почему только до выхода из системы (у «насовсем» пусто; пусто и тогда, когда причину не назвать).
+    public var sessionReasons: [SessionReason]
+
+    public init(changes: [Change], persistence: Persistence? = nil, sessionReasons: [SessionReason] = []) {
         self.changes = changes
         self.persistence = persistence
+        self.sessionReasons = sessionReasons
     }
 
     public var isEmpty: Bool { changes.isEmpty }
@@ -545,37 +568,38 @@ public struct DisplayProfileSummary: Sendable, Equatable, Identifiable {
     }
 }
 
-// MARK: - Проверка записи раскладки
+// MARK: - Проверка мониторов
 
-/// Живая проверка записи раскладки на ЭТИХ панелях: экраны на несколько секунд сдвигаются на сеанс (до выхода из системы) и
-/// возвращаются. Что именно сдвигать, решает слой экранов по тому, какие экраны подключены.
+/// Проверка мониторов (живая проверка записи положения на ЭТИХ мониторах): мониторы на несколько секунд сдвигаются до выхода из системы
+/// и возвращаются. Что именно сдвигать, решает слой экранов по тому, какие мониторы подключены.
 public enum WriteCheck: String, Sendable, Equatable, CaseIterable, Identifiable {
-    /// Две внешние панели одного размера меняются местами (панели, подключённые напрямую).
+    /// Два внешних монитора одного размера меняются местами (мониторы, подключённые напрямую).
     case swapNeighbors
-    /// Крайняя правая внешняя панель сдвигается вниз на 24 точки (панель DisplayLink: держится ли запись, не пересоздаётся ли).
+    /// Крайний правый внешний монитор сдвигается вниз на 24 точки (монитор через DisplayLink: держится ли положение, не
+    /// переподключается ли он).
     case nudgeRightmost
 
     public var id: String { rawValue }
 
-    /// Сколько точек сдвигается панель в проверке «сдвиг».
+    /// Сколько точек сдвигается монитор в проверке «сдвиг».
     public static let nudgePoints = 24
 
     public var title: String {
         switch self {
-        case .swapNeighbors: "Поменять две одинаковые панели местами"
-        case .nudgeRightmost: "Сдвинуть крайнюю правую панель"
+        case .swapNeighbors: "Поменять местами два одинаковых монитора"
+        case .nudgeRightmost: "Сдвинуть крайний правый монитор"
         }
     }
 
     public var hint: String {
         switch self {
-        case .swapNeighbors: "Две соседние панели одного размера на 20 секунд меняются местами и встают обратно. Видно, слушается ли macOS, когда мониторы подключены напрямую."
-        case .nudgeRightmost: "Крайняя правая панель на 20 секунд опускается на 24 точки и встаёт обратно. Если она работает через DisplayLink, видно, держит ли macOS её положение."
+        case .swapNeighbors: "Два соседних монитора одного размера на 20 секунд меняются местами и встают обратно. Так видно, слушается ли macOS, когда мониторы подключены напрямую."
+        case .nudgeRightmost: "Крайний правый монитор на 20 секунд немного опускается и встаёт обратно. Если он подключён через DisplayLink, так видно, держит ли macOS его положение."
         }
     }
 }
 
-/// Итог последней проверки записи: что проверяли, чем кончилось и когда.
+/// Итог последней проверки мониторов: что проверяли, чем кончилось и когда.
 public struct WriteCheckRecord: Sendable, Equatable {
     public var check: WriteCheck
     public var result: ActionResult
@@ -611,7 +635,7 @@ public struct PartialReason: Sendable, Equatable, Hashable {
             case .otherSpace: "другой стол"
             case .minimizedOrFullscreen: "свёрнуто или во весь экран"
             case .ambiguousTwins: "есть двойник, возможна подмена"
-            case .displayMissing: "нет нужного экрана"
+            case .displayMissing: "нет нужного монитора"
             case .couldNotMove: "не удалось сдвинуть"
             case .windowNotFound: "окно не найдено, ждём его"
             case .appNotResponding: "приложение не отвечает"
@@ -898,19 +922,19 @@ public struct RestoreTuning: Sendable, Equatable, Codable {
 
         public var title: String {
             switch self {
-            case .settle: "Тишина после смены экранов"
-            case .settleAfterWake: "Тишина после пробуждения"
-            case .unknownSet: "Ожидание без сохранённой раскладки"
-            case .partialSet: "Сколько ждать неполный набор"
+            case .settle: "Пауза после подключения"
+            case .settleAfterWake: "Пауза после сна"
+            case .unknownSet: "Ожидание новых мониторов"
+            case .partialSet: "Ожидание недостающего монитора"
             }
         }
 
         public var hint: String {
             switch self {
-            case .settle: "Сколько экраны должны молчать, прежде чем программа проверит раскладку."
-            case .settleAfterWake: "То же после сна: экраны после пробуждения собираются дольше."
-            case .unknownSet: "Как долго ждать, прежде чем признать набор экранов незнакомым."
-            case .partialSet: "Сколько ждать недостающий экран, пока программа не скажет, что набор неполный."
+            case .settle: "Сколько ждать, пока мониторы перестанут мигать, прежде чем проверить их положение."
+            case .settleAfterWake: "То же после сна: после пробуждения мониторы подключаются дольше."
+            case .unknownSet: "Сколько ждать, прежде чем считать набор мониторов новым."
+            case .partialSet: "Сколько ждать недостающий монитор, прежде чем сказать, что набор неполный."
             }
         }
 

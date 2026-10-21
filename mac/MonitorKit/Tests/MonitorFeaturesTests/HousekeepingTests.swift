@@ -38,7 +38,7 @@ struct HousekeepingTests {
         await runWriteCheck(rig, .nudgeRightmost)
         #expect(rig.model.lastWriteCheck == done, "«проверять нечего» тоже не итог")
 
-        rig.displays.checkResult = .failed("macOS сразу вернула своё положение экранов — запись на этих панелях не держится")
+        rig.displays.checkResult = .failed("macOS сразу вернула мониторы на прежние места — их положение не держится")
         await runWriteCheck(rig, .swapNeighbors)
         #expect(rig.model.lastWriteCheck?.result.kind == .failed, "провал записывается")
         rig.model.stop()
@@ -56,22 +56,33 @@ struct HousekeepingTests {
 
     // MARK: Залипающий итог
 
-    @Test("Провал проверки записи висит, пока владелец не закроет: за минуту не исчезает, 8-секундного таймера у него нет, строка в меню остаётся")
+    @Test("Провал проверки мониторов висит, пока владелец не закроет: за минуту не исчезает, 8-секундного таймера у него нет, строка в меню остаётся")
     func stickyBanner() async {
         let rig = ModelRig()
         await rig.start()
-        let text = "экраны не удалось вернуть на место (система отказала на записи (смена режима, код 1000)). Расставьте их в «Системных настройках → Мониторы» или выйдите из системы: запись была только на сеанс"
+        // Мониторы не вернулись — два предложения: что случилось и что делать; приставка «Проверка мониторов:» лишняя — о проверке уже сказано.
+        let text = "мониторы не вернулись на места после проверки. Поставьте их в «Системных настройках → Мониторы» или выйдите из системы и войдите снова"
+        let shown = "Мониторы не вернулись на места после проверки. Поставьте их в «Системных настройках → Мониторы» или выйдите из системы и войдите снова"
         rig.displays.checkResult = .failed(text)
         await runWriteCheck(rig)
         #expect(rig.model.banner?.sticky == true && rig.model.banner?.tone == .bad)
-        #expect(rig.model.banner?.text == "Проверка записи: " + text)
+        #expect(rig.model.banner?.text == shown)
         await rig.waitForSleepers(1)  // только таймер строки в меню: 8-секундного таймера у залипшего сообщения нет
         await rig.time.advance(60)
         #expect(rig.model.banner != nil, "через минуту на месте")
         rig.model.dismissBanner()
         #expect(rig.model.banner == nil)
-        #expect(rig.model.lastAction?.text == "Проверка записи: " + text, "строка в меню остаётся")
+        #expect(rig.model.lastAction?.text == shown, "строка в меню остаётся")
         rig.model.stop()
+    }
+
+    @Test("Провал проверки без слова «проверка» в причине — с приставкой «Проверка мониторов:», чтобы в меню было видно, о чём речь")
+    func failurePrefix() {
+        let failed = ActionMessages.writeCheck(.failed("macOS сразу вернула мониторы на прежние места — их положение не держится"))
+        #expect(failed == ("Проверка мониторов: macOS сразу вернула мониторы на прежние места — их положение не держится", .bad))
+        #expect(ActionMessages.writeCheck(.failed("диск полон")).text == "Проверка мониторов: диск полон")
+        #expect(ActionMessages.writeCheck(.done()).text == "Мониторы держат положение")
+        #expect(ActionMessages.writeCheckDetail(.failed("диск полон")) == "Диск полон", "на панели рядом с «Последняя проверка» — без приставки")
     }
 
     @Test("Обычный итог по-прежнему исчезает за 8 секунд; следующее сообщение заменяет залипшее")
@@ -82,7 +93,7 @@ struct HousekeepingTests {
         await runWriteCheck(rig)
         #expect(rig.model.banner?.sticky == true)
         await rig.model.run(.saveLayout)
-        #expect(rig.model.banner?.sticky == false && rig.model.banner?.text == "Раскладка запомнена · 4 экрана", "новое сообщение заменило залипшее")
+        #expect(rig.model.banner?.sticky == false && rig.model.banner?.text == "Мониторы запомнены · 4 монитора", "новое сообщение заменило залипшее")
         await rig.waitForSleepers(2)
         await rig.time.advance(9)
         #expect(await eventually { rig.model.banner == nil })

@@ -153,7 +153,7 @@ struct QuestionTests {
         rig.displays.emit(DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true))
         #expect(await eventually { rig.model.availability.writeCheck })
         rig.model.requestWriteCheck(.nudgeRightmost)
-        rig.displays.emit(.unavailable("слой не подключён"))
+        rig.displays.emit(.unavailable(NotConnected.displaysReason))
         #expect(await eventually { rig.model.pendingWriteCheck == nil })
         rig.model.stop()
     }
@@ -212,7 +212,7 @@ struct QuestionTests {
 
     @Test("Подтверждение недоступного действия вопрос снимает, а не оставляет «мёртвым»: ни экраны, ни профили не тронуты")
     func confirmWhenUnavailableDropsQuestion() async {
-        let rig = ModelRig(display: .unavailable("слой не подключён"))
+        let rig = ModelRig(display: .unavailable(NotConnected.displaysReason))
         await rig.start()
         rig.model.pendingWriteCheck = .swapNeighbors
         rig.model.pendingDeletion = rig.model.profiles[0].id

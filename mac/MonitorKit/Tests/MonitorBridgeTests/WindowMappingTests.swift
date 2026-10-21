@@ -74,7 +74,7 @@ struct WindowMappingTests {
     @Test("Файл окон от более новой версии: слой окон «не работает» с понятной причиной")
     func layerStateReadOnly() {
         let state = WindowMapping.layerState(MonitorWindows.WindowStatus(storeReadOnly: true), lastReal: summary(moved: 2))
-        #expect(state.status == .unavailable(reason: "файл окон записан более новой версией программы"))
+        #expect(state.status == .unavailable(reason: "файл с расстановками окон записан более новой версией PANO"))
     }
 
     // MARK: Призраки
@@ -201,9 +201,9 @@ struct WindowMappingTests {
         func refusal(_ outcome: RestoreReport.Outcome) -> String? {
             WindowMapping.restoreReport(RestoreReport(outcome: outcome), dryRun: false).refusal
         }
-        #expect(refusal(.noProfile)?.contains("не записаны") == true)
+        #expect(refusal(.noProfile) == "окна для этого набора мониторов ещё не запомнены")
         #expect(refusal(.noPermission)?.contains("Универсальный доступ") == true)
-        #expect(refusal(.displaysNotVerified)?.contains("экраны") == true)
+        #expect(refusal(.displaysNotVerified) == "мониторы ещё меняются — повторите через несколько секунд", "без «экраны не подтверждены»")
         #expect(refusal(.aborted) != nil && refusal(.busy) != nil)
         #expect(refusal(.applied) == nil && refusal(.dryRun) == nil)
         let report = WindowMapping.restoreReport(RestoreReport(outcome: .noPermission), dryRun: true)

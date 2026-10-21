@@ -218,6 +218,30 @@ struct MainWindowTests {
         #expect(rig.permissions.requestCount == 0)
     }
 
+    @Test("«Нужен доступ к окнам»: призыв под состоянием «Выдать доступ…» сразу показывает системный запрос — в окне и в панели из меню, ровно один раз")
+    func statusCallToActionRequestsPermission() async {
+        let rig = ModelRig(permission: .notGranted)
+        await rig.start()
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle()
+        #expect(rig.model.presentation.callToAction == StatusCallToAction(title: "Выдать доступ…", command: .requestPermission))
+        #expect(rig.permissions.requestCount == 0, "окно открылось — запроса нет")
+        #expect(await window.click("status.callToAction"))
+        #expect(await eventually { rig.permissions.requestCount == 1 }, "нажатие показало запрос")
+        #expect(rig.model.selectedPane == .now, "без захода в «Права»")
+
+        let popover = HiddenWindow(
+            MenuPopover(model: rig.model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
+            size: NSSize(width: MenuPopover.width, height: 760))
+        defer { popover.close() }
+        await popover.settle()
+        #expect(await popover.click("status.callToAction"))
+        #expect(await eventually { rig.permissions.requestCount == 2 }, "в панели из меню — тот же призыв")
+        await window.settle(200)
+        #expect(rig.permissions.requestCount == 2, "каждое нажатие — ровно один запрос")
+    }
+
     // MARK: «Запомнить», «Вернуть», «Отменить»
 
     @Test("«Запомнить» сохраняет раскладку и окна, «Вернуть» возвращает окна, «Отменить» откатывает: каждая кнопка — своя служба, один раз")
@@ -318,7 +342,7 @@ struct MainWindowTests {
         #expect(rig.model.banner == nil)
     }
 
-    @Test("Нет права на окна: «Запомнить» запоминает экраны и честно говорит, что окна не записаны; службе окон ничего не уходит")
+    @Test("Нет права на окна: «Запомнить» запоминает мониторы и честно говорит, что окна нет; службе окон ничего не уходит")
     func rememberWithoutPermissionRoutes() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
@@ -329,7 +353,7 @@ struct MainWindowTests {
         #expect(await eventually { rig.displays.calls.contains(.saveCurrentLayout) })
         await rig.model.waitForActions()
         #expect(rig.windows.calls.isEmpty)
-        #expect(rig.model.banner?.text == "Экраны запомнены · 4 экрана · окна не записаны: нужен доступ", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы запомнены, а окна нет: нужен доступ", "\(rig.model.banner as Any)")
     }
 
     @Test("Нет раскладки: «Запомнить» — главная кнопка страницы и сохраняет раскладку")
@@ -348,7 +372,7 @@ struct MainWindowTests {
     func callToActionRelaunches() async {
         final class Counter: @unchecked Sendable { var value = 0 }
         let relaunches = Counter()
-        let rig = ModelRig(display: DisplayLayerState(status: .unavailable(reason: "слой не подключён"), hasProfile: false, setIsComplete: false))
+        let rig = ModelRig(display: DisplayLayerState(status: .unavailable(reason: NotConnected.displaysReason), hasProfile: false, setIsComplete: false))
         rig.model.windowOpener = {}
         rig.model.relauncher = { relaunches.value += 1; return true }
         await rig.start()
@@ -749,7 +773,7 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        rig.model.show(("Проверка записи: экраны не удалось вернуть на место. Расставьте их в «Системных настройках → Мониторы»", .bad), sticky: true)
+        rig.model.show(("Мониторы не вернулись на места после проверки. Поставьте их в «Системных настройках → Мониторы» или выйдите из системы и войдите снова", .bad), sticky: true)
         await window.settle(800)  // сообщение выезжает снизу полсекунды: рамка крестика встаёт на место после анимации
         #expect(window.frames.frame("banner.close") != nil, "у залипшего итога есть крестик")
         #expect(await window.click("banner.close"))
@@ -760,7 +784,7 @@ struct MainWindowTests {
         let plainWindow = stage(plain)
         defer { plainWindow.close(); plain.model.stop() }
         await plainWindow.settle()
-        plain.model.show(("Раскладка запомнена · 4 экрана", .good))
+        plain.model.show(("Мониторы запомнены · 4 монитора", .good))
         await plainWindow.settle(800)
         #expect(plain.model.banner != nil && plainWindow.frames.frame("banner.close") == nil, "у обычного итога крестика нет — он исчезает сам")
     }

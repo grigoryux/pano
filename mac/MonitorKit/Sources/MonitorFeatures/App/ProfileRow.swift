@@ -19,24 +19,26 @@ public struct ProfileRow: Sendable, Equatable, Identifiable {
         self.windows = windows
     }
 
-    /// «4 экрана».
-    public var title: String { RussianText.screens(screens.count) }
+    /// «4 монитора».
+    public var title: String { RussianText.monitors(screens.count) }
 
-    /// «Раскладка запомнена сегодня в 15:30».
+    /// «Мониторы запомнены сегодня в 15:30».
     public func layoutLine(now: Date, timeZone: TimeZone = .current) -> String {
-        guard let savedAt else { return "Раскладка запомнена" }
-        return "Раскладка запомнена \(RussianText.dayAndClock(savedAt, now: now, timeZone: timeZone))"
+        guard let savedAt else { return "Мониторы запомнены" }
+        return "Мониторы запомнены \(RussianText.dayAndClock(savedAt, now: now, timeZone: timeZone))"
     }
 
-    /// «Окна: 9, закреплены сегодня в 15:31» / «Окна: 4 (последний удачный снимок), вчера в 12:00» / «Окон нет».
+    /// «9 окон запомнено сегодня в 15:31» (окна выбранной расстановки, запомненные кнопкой); без неё — «4 окна — PANO запомнила сама
+    /// 17.10 в 08:32» (последняя удачная расстановка, которую программа запоминает сама); иначе — «Окна не запомнены».
     public func windowsLine(now: Date, timeZone: TimeZone = .current) -> String {
         if let count = windows?.pinnedCount, let at = windows?.pinnedAt {
-            return "Окна: \(count), закреплены \(RussianText.dayAndClock(at, now: now, timeZone: timeZone))"
+            let verb = RussianText.plural(count, one: "запомнено", few: "запомнены", many: "запомнено")
+            return "\(RussianText.windows(count)) \(verb) \(RussianText.dayAndClock(at, now: now, timeZone: timeZone))"
         }
         if let count = windows?.lastGoodCount, let at = windows?.lastGoodAt {
-            return "Окна: \(count) (последний удачный снимок), \(RussianText.dayAndClock(at, now: now, timeZone: timeZone))"
+            return "\(RussianText.windows(count)) — PANO запомнила сама \(RussianText.dayAndClock(at, now: now, timeZone: timeZone))"
         }
-        return "Окон нет"
+        return "Окна не запомнены"
     }
 
     /// Склеивает раскладки и окна по отпечатку набора. Порядок: набор, подключённый сейчас, первым, дальше — от свежих к старым.

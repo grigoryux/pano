@@ -10,7 +10,7 @@ import Testing
 @MainActor
 @Suite("«Что изменится»: отказ слоя окон и «сдвигать нечего, но не нашла» не выдаются за «Окна уже на местах»", .timeLimit(.minutes(1)))
 struct PreviewTextTests {
-    let refusal = "экраны ещё не подтверждены — подождите несколько секунд"
+    let refusal = "мониторы ещё меняются — повторите через несколько секунд"
     let missed = [PartialReason(.appNotRunning, 2), PartialReason(.otherSpace, 1)]
 
     // MARK: Строки карточки
@@ -18,7 +18,7 @@ struct PreviewTextTests {
     @Test("Отказ слоя: в карточке причина жёлтым (внимание), без зелёной галочки и без «Окна уже на местах»")
     func refusalLines() {
         let lines = PreviewPresenter.windowLines(WindowRestoreReport(dryRun: true, planned: 0, moved: 0, refusal: refusal))
-        #expect(lines.map(\.text) == ["Экраны ещё не подтверждены — подождите несколько секунд"])
+        #expect(lines.map(\.text) == ["Мониторы ещё меняются — повторите через несколько секунд"])
         #expect(lines.map(\.tone) == [.attention] && lines.first?.symbol == "exclamationmark.triangle.fill")
         #expect(!lines.contains { $0.tone == .good || $0.text.contains("на местах") || $0.text.contains("сдвигать нечего") })
     }
@@ -55,7 +55,7 @@ struct PreviewTextTests {
         for dryRun in [true, false] {
             let name = dryRun ? "сухой прогон" : "настоящий"
             let refused = ActionMessages.applyWindows(WindowRestoreReport(dryRun: dryRun, planned: 0, moved: 0, refusal: refusal))
-            #expect(refused == ("Экраны ещё не подтверждены — подождите несколько секунд", .attention), "\(name)")
+            #expect(refused == ("Мониторы ещё меняются — повторите через несколько секунд", .attention), "\(name)")
 
             let notFound = ActionMessages.applyWindows(WindowRestoreReport(dryRun: dryRun, planned: 0, moved: 0, reasons: missed))
             #expect(notFound == ("Сдвигать нечего, но 3 окна не нашла: приложение не запущено (2), другой стол (1)", .attention), "\(name)")
@@ -91,7 +91,7 @@ struct PreviewTextTests {
         let laptop = PartialReason(.otherSpace, 1, desktop: DesktopRef(number: 3, slot: "ноутбук"))
         #expect(laptop.text(autoRestore: true) == "1 окно ждёт стол 3 на ноутбуке: встанет, когда его откроете")
         #expect(PartialReason(.otherSpace, 1, desktop: DesktopRef(number: 2, slot: "левая 2")).text == "1 окно ждёт стол 2 на левой 2")
-        #expect(PartialReason(.otherSpace, 5, desktop: DesktopRef(number: 4, slot: "Dell U2723")).text == "5 окон ждут стол 4 на экране «Dell U2723»")
+        #expect(PartialReason(.otherSpace, 5, desktop: DesktopRef(number: 4, slot: "Dell U2723")).text == "5 окон ждут стол 4 на мониторе «Dell U2723»")
         let unknown = PartialReason(.otherSpace, 1)
         #expect(unknown.text == "1 окно: другой стол" && unknown.text(autoRestore: true) == unknown.text, "стол неизвестен — как раньше")
         #expect(!PartialReason(.appNotRunning, 1, desktop: DesktopRef(number: 2, slot: "левая")).isWaitingForDesktop, "стол — только у «другой стол»")
@@ -125,7 +125,7 @@ struct PreviewTextTests {
         await rig.model.run(.previewChanges)
         let windows = try #require(rig.model.preview?.windows)
         #expect(windows.refusal == refusal && windows.planned == 0)
-        #expect(PreviewPresenter.windowLines(windows).map(\.text) == ["Экраны ещё не подтверждены — подождите несколько секунд"])
+        #expect(PreviewPresenter.windowLines(windows).map(\.text) == ["Мониторы ещё меняются — повторите через несколько секунд"])
         rig.model.stop()
     }
 
