@@ -41,6 +41,7 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         case checkWrite(WriteCheck)
         case setMode(String, SlotID)
         case startDisplayLink
+        case installDisplayLink
     }
 
     private struct Config {
@@ -50,6 +51,8 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         var modeOptions: [SlotID: [DisplayModeOption]] = MonitorFixtures.modeOptions()
         var setModeResult: ActionResult = .done()
         var startDisplayLinkResult: ActionResult = .done()
+        var installDisplayLinkResult: ActionResult = .done()
+        var installGate: Gate?
         var saveResult: ActionResult = .done(count: 4)
         var applyResult: ActionResult = .done()
         var deleteResult: ActionResult = .done()
@@ -189,6 +192,42 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         let result = startDisplayLinkResult
         if result.isSuccess { config.withLock { $0.monitors.displayLink?.running = true } }
         return result
+    }
+
+    public var installDisplayLinkResult: ActionResult {
+        get { config.withLock { $0.installDisplayLinkResult } }
+        set { config.withLock { $0.installDisplayLinkResult = newValue } }
+    }
+
+    /// «Установить DisplayLink» скачивает (доля 0,5), пока ворота не откроют, — тест видит, как идёт скачивание.
+    public var installDisplayLinkGate: Gate? {
+        get { config.withLock { $0.installGate } }
+        set { config.withLock { $0.installGate = newValue } }
+    }
+
+    /// DisplayLink Manager установлен: так тест отмечает, что человек прошёл установщик до конца. Сама «установка» этого не делает — в
+    /// жизни установщик заканчивается позже, чем служба отвечает. Состояния драйвера на холсте не было — появится (не запущен, адаптера нет).
+    public var displayLinkInstalled: Bool {
+        get { config.withLock { $0.monitors.displayLink?.installed ?? false } }
+        set {
+            config.withLock { config in
+                if config.monitors.displayLink != nil {
+                    config.monitors.displayLink?.installed = newValue
+                } else if newValue {
+                    config.monitors.displayLink = DisplayLinkState(installed: true, running: false, adapterConnected: false)
+                }
+            }
+        }
+    }
+
+    /// Установка DisplayLink Manager «как настоящая служба»: доля скачанного 0,5 и 1, итог — заданный. Удача — это «установщик открыт»,
+    /// а не «установлен»: драйвер на холсте не меняется (`displayLinkInstalled` отмечает тест).
+    public func installDisplayLink(progress: @escaping @Sendable (Double) -> Void) async -> ActionResult {
+        record(.installDisplayLink)
+        progress(0.5)
+        if let gate = installDisplayLinkGate { await gate.wait() }
+        progress(1)
+        return installDisplayLinkResult
     }
 
     /// Ставит разрешение «как настоящий слой»: выбранное становится нынешним, а размер экрана на холсте — его размером.

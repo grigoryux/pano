@@ -61,8 +61,10 @@ final class LiveRuntime {
         // подтверждён (первый запуск, неполный набор), — те же, что на холсте окна.
         let windowLayer = LiveWindowLayer.make(paths: paths, events: log, screenSlots: ScreenSlotsAdapter(probe: probe, store: store))
         let windowAdapter = WindowControlAdapter(backend: windowLayer.coordinator, windowsFile: paths.windowsFile)
+        // Установка DisplayLink Manager — только по нажатию владельца: скачать с сайта производителя, проверить подпись, открыть установщик.
         let displayAdapter = DisplayControlAdapter(
             coordinator: displayCoordinator, store: store, probe: probe, sink: log, connections: LiveConnectionProbe(),
+            installer: LiveDisplayLinkInstaller(folder: LiveDisplayLinkInstaller.cacheFolder(for: paths), sink: log),
             autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
 
         let permission = PermissionAdapter(

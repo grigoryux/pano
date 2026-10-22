@@ -35,6 +35,7 @@ public struct NotConnectedDisplays: DisplayControlling {
     public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] { [] }
     public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult { .failed(NotConnected.displaysReason) }
     public func startDisplayLink() async -> ActionResult { .failed(NotConnected.displaysReason) }
+    public func installDisplayLink(progress: @escaping @Sendable (Double) -> Void) async -> ActionResult { .failed(NotConnected.displaysReason) }
 }
 
 public struct NotConnectedWindows: WindowControlling {

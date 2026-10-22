@@ -37,12 +37,14 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     private let wall: @Sendable () -> Date
     private let autoApplyChanged: @Sendable (Bool) async -> Void
     private let connections: (any DisplayConnectionProbing)?
+    private let installer: (any DisplayLinkInstalling)?
     private let broadcast: StateBroadcast<DisplayLayerState>
     private let book: Mutex<Book>
 
     /// - Parameters:
     ///   - autoApplyChanged: вызывается при каждом переключении «автовосстановления»: один переключатель ведёт и экраны, и окна.
     ///   - connections: как подключены мониторы и что с драйвером DisplayLink (только чтение); `nil` — окно об этом не узнаёт.
+    ///   - installer: установка DisplayLink Manager с сайта производителя (по нажатию владельца); `nil` — установки нет.
     public init(
         coordinator: DisplayCoordinator<C>,
         store: LayoutStore,
@@ -50,6 +52,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         sink: any EventSink = NullEventSink(),
         wall: @escaping @Sendable () -> Date = { Date() },
         connections: (any DisplayConnectionProbing)? = nil,
+        installer: (any DisplayLinkInstalling)? = nil,
         autoApplyChanged: @escaping @Sendable (Bool) async -> Void = { _ in }
     ) {
         self.coordinator = coordinator
@@ -58,6 +61,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         self.sink = sink
         self.wall = wall
         self.connections = connections
+        self.installer = installer
         self.autoApplyChanged = autoApplyChanged
         // Пока слой ничего не сказал, честно: «экраны ещё разбираются».
         let initial = DisplayStatus.settling(since: wall())
@@ -354,6 +358,29 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         return await connections.startDriver()
             ? .done()
             : .failed("DisplayLink Manager не запустился — откройте его из папки «Программы»")
+    }
+
+    /// Установка DisplayLink Manager по нажатию владельца: служба скачивает официальный установщик с сайта производителя, проверяет
+    /// подпись и открывает его. Уже установлен — «менять нечего», служба не зовётся. В журнал — только метка итога (`installer` / `page` /
+    /// `failed`): ни адресов, ни путей, ни причины словами (подробности службы — её событие `displaylink.download`).
+    public func installDisplayLink(progress: @escaping @Sendable (Double) -> Void) async -> ActionResult {
+        guard let installer else { return .failed("установка DisplayLink не подключена") }
+        if let connections, await connections.driverStatus().installed { return .nothingToDo }
+        let label: String
+        let result: ActionResult
+        switch await installer.install(progress: progress) {
+        case .openedInstaller:
+            label = "installer"
+            result = .done()
+        case .openedDownloadPage:
+            label = "page"
+            result = .refused("не получилось скачать — открыла страницу DisplayLink, скачайте оттуда")
+        case .failed(let reason):
+            label = "failed"
+            result = .failed(reason)
+        }
+        sink.record(LogEvent("displaylink.install", ["outcome": .string(label)], at: wall()))
+        return result
     }
 
     static func storeProblem(_ error: any Error) -> String {

@@ -95,7 +95,7 @@ let package = Package(
         ),
         .testTarget(
             name: "MonitorMacTests",
-            dependencies: ["MonitorCore", "MonitorWindows", "MonitorMac"],
+            dependencies: ["MonitorCore", "MonitorDisplays", "MonitorWindows", "MonitorMac"],
             swiftSettings: settings
         ),
         .testTarget(
