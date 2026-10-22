@@ -42,6 +42,8 @@ enum LiveFactory {
         model.activateApp = { OwnerAction.bringForward() }
         model.quitHandler = { NSApplication.shared.terminate(nil) }
         model.relauncher = { relaunch() }
+        // Разделы «Системных настроек» (запись экрана для DisplayLink Manager, строка меню) — только по нажатию владельца.
+        model.openSystemSettings = { NSWorkspace.shared.open($0) }
         model.start()
         cached = runtime
         return runtime

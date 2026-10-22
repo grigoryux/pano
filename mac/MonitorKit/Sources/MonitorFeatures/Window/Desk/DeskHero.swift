@@ -4,14 +4,14 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Верх страницы: состояние словами и две главные кнопки — «Запомнить» и «Вернуть» (системные крупные; заметная — та, что сейчас
-// главная). Кнопки всегда в правом верхнем углу: пояснение переносится в левой колонке, а «Отменить» — тихой строкой под
-// кнопками, не сдвигая их. Ниже — стол на подложке: экраны с окнами открытого стола, внизу «Возвращать само», сколько экранов
+// главная). Кнопки всегда в правом верхнем углу: пояснение переносится в левой колонке, а отмена возврата — значком ↶ слева от
+// них, не сдвигая их. Ниже — стол на подложке: экраны с окнами открытого стола, внизу «Возвращать после сна», сколько экранов
 // подключено и «Что изменится». Всё остальное (отдельные шаги) — в «Настройках → Дополнительно».
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Состояние и главные кнопки одной строкой. Кнопки — в правом верхнем углу при любой длине пояснения (колонка кнопок не
-/// сжимается, пояснение переносится слева); «Отменить» — тихой строкой под ними. Раньше `ViewThatFits` выбирал «всё в строку или
-/// всё столбиком», и при длинном пояснении кнопки уезжали под текст к левому краю (проверка дизайна 21.10.2026).
+/// сжимается, пояснение переносится слева); отмена возврата — значком слева от них. Раньше `ViewThatFits` выбирал «всё в строку
+/// или всё столбиком», и при длинном пояснении кнопки уезжали под текст к левому краю (проверка дизайна 21.10.2026).
 struct DeskStatusRow: View {
     let model: AppModel
 
@@ -21,11 +21,12 @@ struct DeskStatusRow: View {
             status(presentation)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .registerFrame("status.text")
-            VStack(alignment: .trailing, spacing: 4) {
-                HeroButtons(model: model)
+            HStack(alignment: .center, spacing: 10) {
+                // Слева от главных: появившись, значок их не сдвигает (колонка прижата к правому краю).
                 if model.availability.undo || model.activity == .undoing {
-                    UndoLink(model: model)
+                    UndoButton(model: model)
                 }
+                HeroButtons(model: model)
             }
             .fixedSize()
         }
@@ -54,7 +55,8 @@ struct DeskStatusRow: View {
                 }
                 if let action = callToAction(presentation) {
                     // «Открыть «Права»», «Перезапустить PANO»: то, что не решается кнопками «Запомнить» и «Вернуть».
-                    CallToActionLink(title: action.title) { model.perform(action.command) }
+                    CallToActionLink(title: model.callToActionTitle(action)) { model.perform(action.command) }
+                        .disabled(model.activity != nil)
                 }
             }
             .motion(Motion.number, value: presentation.title)
@@ -70,7 +72,7 @@ struct DeskStatusRow: View {
     }
 }
 
-/// Стол на подложке: экраны, окна открытого стола, а внизу — «Возвращать само», сколько экранов и «Что изменится».
+/// Стол на подложке: экраны, окна открытого стола, а внизу — «Возвращать после сна», сколько экранов и «Что изменится».
 struct DeskPlate: View {
     let model: AppModel
 
@@ -93,8 +95,8 @@ struct DeskPlate: View {
 
 // MARK: - Действия
 
-/// «Запомнить» и «Вернуть»: системные кнопки у состояния. В панели из строки меню кнопки делят ширину поровну. «Отменить» — не здесь:
-/// тихой строкой под кнопками (`UndoLink` на странице, своя строка в панели), чтобы её появление не сдвигало главные.
+/// «Запомнить» и «Вернуть»: системные кнопки у состояния. В панели из строки меню кнопки делят ширину поровну. Отмена возврата — не
+/// здесь: значком слева от них на странице и в строке состояния в панели (`UndoButton`), чтобы его появление не сдвигало главные.
 struct HeroButtons: View {
     let model: AppModel
     var expands = false
@@ -167,39 +169,47 @@ struct HeroButton: View {
     private var helpText: String {
         switch command {
         // Расстановок несколько — видно, какую обновит «Запомнить» (выбранную), до нажатия, а не из итога после.
-        case .remember: model.activeArrangementNameIfMany.map { "Запомнить, как стоят мониторы и окна сейчас, в расстановку «\($0)»" }
-            ?? "Запомнить, как стоят мониторы и окна сейчас — на всех столах"
-        case .restore: model.activeArrangementNameIfMany.map { "Вернуть мониторы и окна, как в расстановке «\($0)»" }
-            ?? "Вернуть мониторы и окна, как запомнено"
+        case .remember: "Запомнить, как стоят мониторы и окна" + (model.activeArrangementNameIfMany.map { ", — в расстановку «\($0)»" } ?? "")
+        case .restore: "Вернуть мониторы и окна на места" + (model.activeArrangementNameIfMany.map { ", как в расстановке «\($0)»" } ?? "")
         default: title
         }
     }
 }
 
-/// «Отменить последний возврат» на странице: тихая строка-ссылка под главными кнопками (как в панели из строки меню), пока есть что
-/// отменять. Главные кнопки при её появлении не двигаются.
-struct UndoLink: View {
+/// Отменить последний возврат — одним значком ↶ (владелец 22.10.2026: строка «Отменить последний возврат» была лишним текстом), пока
+/// есть что отменять. Что он делает — подсказка при наведении и озвучка. На странице — системная кнопка той же высоты, что «Запомнить»
+/// и «Вернуть», слева от них; в панели из строки меню — тихий значок в строке состояния.
+struct UndoButton: View {
     let model: AppModel
+    /// Тихий круглый значок (панель из строки меню).
+    var quiet = false
+    var frameID = "action.undo"
 
+    @ViewBuilder
     var body: some View {
         let busy = model.activity == .undoing
-        Button {
+        let button = Button {
             model.perform(.undo)
         } label: {
-            Label(busy ? Activity.undoing.title : "Отменить последний возврат", systemImage: busy ? PanoIcon.busy : PanoIcon.undo)
-                .labelStyle(.titleAndIcon)
-                .font(.system(size: 12))
-                .lineLimit(1)
+            Image(systemName: busy ? PanoIcon.busy : PanoIcon.undo)
+                .font(.system(size: quiet ? 13 : 14, weight: .medium))
+                // Высота строки текста главных кнопок: значок той же высоты, что «Запомнить» и «Вернуть» рядом.
+                .frame(minHeight: quiet ? nil : 17)
         }
-        .buttonStyle(QuietLinkButtonStyle())
         .disabled(!model.availability.undo || (model.activity != nil && !busy))
-        .help("Отменить последний возврат окон")
-        .registerFrame("action.undo")
+        .help("Отменить последний возврат")
+        .accessibilityLabel(busy ? Activity.undoing.title : "Отменить последний возврат")
+        .registerFrame(frameID)
+        if quiet {
+            button.buttonStyle(QuietIconButtonStyle(size: 26))
+        } else {
+            button.buttonStyle(.bordered).controlSize(.large)
+        }
     }
 }
 
-/// Низ стола: переключатель «Возвращать само», сколько экранов подключено, «Что изменится» и пояснения. Пока ждём монитор (или набор
-/// неполный), «3 из 4 экранов» и подсказку о погашенных кнопках не повторяем: это уже сказано заголовком состояния.
+/// Низ стола: переключатель «Возвращать после сна», сколько экранов подключено, «Что изменится» и пояснения. Пока ждём монитор (или
+/// набор неполный), «3 из 4 экранов» и подсказку о погашенных кнопках не повторяем: это уже сказано заголовком состояния.
 struct DeskFooter: View {
     let model: AppModel
 
@@ -241,17 +251,13 @@ struct DeskFooter: View {
         }
     }
 
-    /// Что значит оранжевое на столе: рамка — окно не на своём месте; в «Что изменится» пунктир — куда оно встанет.
+    /// Что значит оранжевое на столе: рамка — окно не на месте; в «Что изменится» пунктир — куда оно встанет (его можно перетащить).
     static func misplacedHint(_ count: Int, preview: Bool) -> String {
         let one = RussianText.plural(count, one: true, few: false, many: false)
         if preview {
-            return one
-                ? "Оранжевый пунктир — куда встанет окно. Место можно поправить: перетащите пунктир."
-                : "Оранжевый пунктир — куда встанут окна. Место можно поправить: перетащите пунктир."
+            return one ? "Пунктир — куда встанет окно. Его можно перетащить" : "Пунктир — куда встанут окна. Их можно перетащить"
         }
-        return one
-            ? "Оранжевая рамка — окно не на своём месте. Куда оно встанет, покажет «Что изменится»."
-            : "Оранжевая рамка — окно не на своём месте. Куда встанут окна, покажет «Что изменится»."
+        return "Оранжевая рамка — окно не на месте"
     }
 
     /// Почему главная кнопка не нажимается (если не нажимается).
@@ -277,19 +283,20 @@ private struct PreviewToggle: View {
             if shown { model.dismissPreview() } else { model.perform(.previewChanges) }
         } label: {
             Label(
-                model.activity == .previewing ? "Считаю…" : (shown ? "Скрыть изменения" : "Что изменится"),
+                model.activity == .previewing ? "Считаю…" : (shown ? "Скрыть" : "Что изменится"),
                 systemImage: shown ? PanoIcon.previewHide : PanoIcon.preview
             )
             .labelStyle(.titleAndIcon)
         }
         .buttonStyle(.bordered)
         .disabled(!enabled && !shown)
-        .help(shown ? "Скрыть разницу и места окон" : "Показать, что изменит «Вернуть»: мониторы и места окон. Ничего не меняется")
+        .help(shown ? "Скрыть, что изменится" : "Показать, что сделает «Вернуть». Ничего не двигается")
         .registerFrame("action.previewChanges")
     }
 }
 
-/// «Возвращать само»: переключатель автовосстановления; подпись рядом объясняет, что это значит.
+/// «Возвращать после сна»: переключатель автовосстановления. Прежнее «Возвращать само» не говорило, что возвращается и когда (владелец
+/// 22.10.2026: «не доходит, что это»): заголовок — когда, подпись — что и как.
 struct AutoRestoreSwitch: View {
     let model: AppModel
     /// Переключатель справа от подписи (панель из строки меню); по умолчанию слева, как на странице.
@@ -301,7 +308,7 @@ struct AutoRestoreSwitch: View {
             set: { model.perform(.setAutoRestore($0)) }
         )
         let enabled = model.availability.autoRestore
-        let toggle = Toggle("Возвращать само", isOn: binding)
+        let toggle = Toggle(Self.title, isOn: binding)
             .labelsHidden()
             .toggleStyle(PanoSwitchStyle())
             .controlSize(switchOnRight ? .small : .regular)
@@ -310,9 +317,9 @@ struct AutoRestoreSwitch: View {
         HStack(spacing: 10) {
             if !switchOnRight { toggle }
             VStack(alignment: .leading, spacing: 1) {
-                Text("Возвращать само")
+                Text(Self.title)
                     .font(.system(size: 13, weight: .medium))
-                Text(model.settings.autoRestore ? "после сна и переподключения" : "пока вручную: кнопкой «Вернуть»")
+                Text(Self.subtitle)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -324,4 +331,7 @@ struct AutoRestoreSwitch: View {
         .registerFrame("action.autoRestore")
         .accessibilityElement(children: .contain)
     }
+
+    static let title = "Возвращать после сна"
+    static let subtitle = "Мониторы и окна встанут на места сами"
 }

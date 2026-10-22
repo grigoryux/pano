@@ -11,15 +11,15 @@ public enum ActionHints {
     public static func displays(status: RestoreStatus, context: ActionContext, missing: StatusPresenter.MissingScreen? = nil) -> String? {
         switch status {
         // Причину уже говорит состояние над кнопками: подсказка не повторяет её, а говорит, когда кнопки заработают.
-        case .failed(.displayLayer): return "Кнопки заработают, когда PANO снова начнёт следить за мониторами"
-        case .failed(.storeCorrupt): return "Файл с положением мониторов повреждён — нажмите «Запомнить», чтобы записать заново"
+        case .failed(.displayLayer): return "Кнопки заработают, когда PANO снова увидит мониторы"
+        case .failed(.storeCorrupt): return "Файл с мониторами повреждён — нажмите «Запомнить»"
         default: break
         }
         if context.displayBusy {
             switch status {
-            case .assembling: return missing.map { "Ждём \($0.name)" } ?? "Ждём остальные мониторы набора"
-            case .restoring: return "Идёт возврат — подождите"
-            default: return "Подождите: мониторы ещё меняются"
+            case .assembling: return missing.map { "Ждём \($0.name)" } ?? "Ждём остальные мониторы"
+            case .restoring: return "Возвращаю — подождите"
+            default: return "Мониторы ещё подключаются"
             }
         }
         // Набор неполный, а запомнен целиком (запомненному положению не хватает подключённых мониторов): «Вернуть» ждёт недостающий.
@@ -28,42 +28,42 @@ public enum ActionHints {
             return missing.map { "«Вернуть» заработает, когда подключится \($0.name)" }
                 ?? "«Вернуть» заработает, когда подключатся все мониторы"
         }
-        if !context.hasLayoutProfile { return "Этот набор мониторов ещё не запомнен" }
+        if !context.hasLayoutProfile { return "Мониторы ещё не запомнены" }
         return nil
     }
 
-    /// Подсказка у переключателя «Возвращать само», когда он недоступен.
+    /// Подсказка у переключателя «Возвращать после сна», когда он недоступен.
     public static let autoRestoreUnavailable =
-        "Сейчас переключить нельзя: PANO не следит за мониторами или файл с их положением повреждён."
+        "Сейчас не переключить: PANO не видит мониторы или файл с ними повреждён."
 
     /// Почему проверку мониторов в настройках сейчас не начать (нет — можно, или она уже идёт).
     public static func writeCheck(availability: ActionAvailability, context: ActionContext, isChecking: Bool) -> String? {
         guard !availability.writeCheck, !isChecking else { return nil }
-        if context.displayBusy { return "Подождите: мониторы ещё меняются." }
-        if !context.hasLayoutProfile { return "Сначала нажмите «Запомнить» на главной странице: проверке нужно запомненное положение мониторов." }
-        if !context.setIsComplete { return "Набор неполный — подождите, пока подключатся все мониторы." }
-        return "Сейчас проверку не начать: PANO не следит за мониторами."
+        if context.displayBusy { return "Мониторы ещё подключаются." }
+        if !context.hasLayoutProfile { return "Сначала нажмите «Запомнить»." }
+        if !context.setIsComplete { return "Подключены не все мониторы." }
+        return "Сейчас не начать: PANO не видит мониторы."
     }
 
     /// Подсказка к группе «Окна».
     public static func windows(status: RestoreStatus, context: ActionContext) -> String? {
         switch status {
-        case .failed(.displayLayer): return "Окна ждут, пока PANO снова начнёт следить за мониторами"
+        case .failed(.displayLayer): return "Окна ждут, пока PANO снова увидит мониторы"
         case .failed(.storeCorrupt): return "Окна ждут, пока мониторы запомнят заново"
         case .failed(.displayApplyFailed): return "Окна ждут, пока мониторы встанут на места"
-        case .failed(.axUnresponsive): return "macOS не отвечает на запросы к окнам"
+        case .failed(.axUnresponsive): return "Окна не отвечают"
         case .failed(.windowLayer(let reason)): return StatusPresenter.capitalized(reason)
         default: break
         }
-        if context.displayBusy { return "Подождите: мониторы ещё меняются" }
-        if context.windowsBusy { return "Идёт возврат окон — подождите" }
+        if context.displayBusy { return "Мониторы ещё подключаются" }
+        if context.windowsBusy { return "Возвращаю окна — подождите" }
         switch context.permission {
-        case .notGranted: return "Нужен «Универсальный доступ» — откройте «Права»"
-        case .grantedToEarlierBuild: return "macOS забыла разрешение — откройте «Права»"
+        case .notGranted: return "Нужен доступ к окнам — откройте «Права»"
+        case .grantedToEarlierBuild: return "Включите доступ заново — откройте «Права»"
         case .granted, .unknown: break
         }
-        if !context.setIsComplete { return "Окна запоминаются и возвращаются, когда все мониторы на месте" }
-        if !context.hasWindowProfile { return "Окна для этого набора ещё не запомнены" }
+        if !context.setIsComplete { return "Окна — когда подключатся все мониторы" }
+        if !context.hasWindowProfile { return "Окна ещё не запомнены" }
         return nil
     }
 }

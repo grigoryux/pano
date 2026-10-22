@@ -157,6 +157,55 @@ struct LiveWindowRenders {
         shoot(window, "menu-\(theme)")
     }
 
+    @Test("Отмена возврата значком: на странице слева от «Запомнить», в панели из строки меню — у состояния")
+    func undoIcon() async {
+        let undoable = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true)
+        let rig = ModelRig(windows: undoable)
+        await rig.start()
+        rig.model.windowAppeared()
+        let window = stage(rig, size: NSSize(width: 1120, height: 700))
+        await window.settle(900)
+        shoot(window, "state-undo")
+        window.close()
+        let popover = HiddenWindow(
+            MenuPopover(model: rig.model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
+            size: NSSize(width: MenuPopover.width, height: 700))
+        themed(popover, "dark")
+        await popover.settle(900)
+        shoot(popover, "menu-undo-dark")
+        popover.close()
+        rig.model.stop()
+    }
+
+    @Test("Настройка DisplayLink на новом Mac: «Нужен DisplayLink Manager» и «Монитор через DisplayLink не включился» — на странице и в панели")
+    func displayLinkSetup() async {
+        for (name, installed) in [("setup-not-installed", false), ("setup-no-picture", true)] {
+            let rig = ModelRig(display: DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
+            var canvas = MonitorFixtures.completeSet
+            canvas.monitors.removeAll { $0.slot == MonitorFixtures.right }
+            canvas.displayLink = DisplayLinkState(installed: installed, running: installed, adapterConnected: true)
+            rig.displays.monitors = canvas
+            await rig.start()
+            rig.model.windowAppeared()
+            if installed {
+                await rig.time.advance(40)
+                await rig.model.reloadCanvas()
+            }
+            let window = stage(rig, size: NSSize(width: 1120, height: 560))
+            await window.settle(900)
+            shoot(window, "state-\(name)")
+            window.close()
+            let popover = HiddenWindow(
+                MenuPopover(model: rig.model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
+                size: NSSize(width: MenuPopover.width, height: 520))
+            themed(popover, "dark")
+            await popover.settle(900)
+            shoot(popover, "menu-\(name)")
+            popover.close()
+            rig.model.stop()
+        }
+    }
+
     @Test("Состояния: ждём монитор через DisplayLink при выключенном DisplayLink Manager, нет права, «Что изменится», итог действия")
     func states() async {
         do {

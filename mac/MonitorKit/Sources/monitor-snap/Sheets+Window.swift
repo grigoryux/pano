@@ -41,7 +41,7 @@ func windowSheets() -> [Sheet] {
             values.canvas.desks = MonitorFixtures.desks().withoutMisplaced
         },
 
-        windowSheet(name: "window-now-misplaced", title: "Окно · страница · два окна не на своих местах", subtitle: "Экраны на месте, а два окна сдвинули: оранжевые рамки на плитках и тот же смысл в заголовке — «Вернуть» поставит их обратно, «Запомнить» запомнит так") { _ in },
+        windowSheet(name: "window-now-misplaced", title: "Окно · страница · два окна сдвинуты", subtitle: "Экраны на месте, а два окна сдвинули: оранжевые рамки на плитках и вопрос в заголовке — «Вернуть их на места или запомнить так?»") { _ in },
 
         windowSheet(name: "window-now-viewing-desktop", title: "Окно · страница · на левой показан неоткрытый стол", subtitle: "Владелец нажал точку «2» под плиткой левой панели: плитка показывает окна стола 2, подпись «· стол 2» и точка стола оранжевые, строка стола в карточке отмечена") { values in
             values.viewedDesktops = [MonitorFixtures.left: MonitorFixtures.Desks.left2]

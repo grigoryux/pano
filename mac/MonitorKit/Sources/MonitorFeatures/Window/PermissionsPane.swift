@@ -12,7 +12,7 @@ struct PermissionsPane: View {
     var body: some View {
         PaneContainer(
             title: "Права",
-            subtitle: "Что \(model.appName) нужно от macOS и зачем."
+            subtitle: "Что нужно \(model.appName) от macOS."
         ) {
             RowGroup {
                 let rows = model.checklist

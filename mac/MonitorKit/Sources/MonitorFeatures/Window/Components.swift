@@ -249,6 +249,9 @@ extension AppCommand {
         case .switchArrangement(let id): "switchArrangement.\(id)"
         case .setMode(let slot, let id): "setMode.\(slot.rawValue).\(id)"
         case .startDisplayLink: "startDisplayLink"
+        case .installDisplayLink: "installDisplayLink"
+        case .openScreenRecordingSettings: "openScreenRecordingSettings"
+        case .openMenuBarSettings: "openMenuBarSettings"
         }
     }
 }

@@ -156,7 +156,7 @@ public struct ActionAvailability: Sendable, Equatable {
         case .saveNewArrangement: remember
         case .switchArrangement: restore || applyWindows
         case .setMode: saveLayout
-        case .startDisplayLink: true
+        case .startDisplayLink, .installDisplayLink, .openScreenRecordingSettings, .openMenuBarSettings: true
         case .openWindow, .requestPermission, .openAccessibilitySettings, .recheckPermission, .relaunch, .quit: true
         }
     }
@@ -193,7 +193,7 @@ public struct MenuSpec: Equatable, Sendable {
         /// Что программа сделала последним: «Последнее действие: Раскладка запомнена · 15:42».
         case lastAction(title: String, symbol: String, tone: StatusTone)
         case command(MenuCommand)
-        /// Переключатель «Возвращать само».
+        /// Переключатель «Возвращать после сна».
         case autoRestore(isOn: Bool, enabled: Bool)
 
         public var id: String {
@@ -246,7 +246,7 @@ public struct MenuSpec: Equatable, Sendable {
     }
 
     /// Описание панели для состояния. Порядок: состояние · призыв (если это не «Запомнить»/«Вернуть») · «Последнее действие»
-    /// (10 минут после действия) · «Запомнить» · «Вернуть» · «Отменить» (только когда есть что отменять) · «Возвращать само» ·
+    /// (10 минут после действия) · «Запомнить» · «Вернуть» · «Отменить» (только когда есть что отменять) · «Возвращать после сна» ·
     /// «Перезапустить» (только если поверх открытой поставили новую сборку) · «Настройки» · «Открыть окно» · «Выйти».
     ///
     /// Отдельные «Сохранить раскладку», «Сохранить окна», «Применить раскладку», «Применить окна» и «Показать, что изменится» в панель
@@ -276,7 +276,7 @@ public struct MenuSpec: Equatable, Sendable {
         }
         items.append(.autoRestore(isOn: context.autoRestore, enabled: available.autoRestore))
         if context.updateAvailable {
-            let title = context.updateVersion.map { "Перезапустить — стоит версия \($0)" } ?? "Перезапустить — стоит новая версия"
+            let title = context.updateVersion.map { "Перезапустить — новая версия \($0)" } ?? "Перезапустить — новая версия"
             items.append(.command(command(.relaunch, title, symbol: PanoIcon.relaunch)))
         }
         items.append(.command(command(.openWindow(.settings), "Настройки", symbol: PanoIcon.settings)))
@@ -290,7 +290,8 @@ public struct MenuSpec: Equatable, Sendable {
         case .openWindow(.permissions): PanoIcon.access
         case .relaunch: PanoIcon.relaunch
         case .restore: PanoIcon.restore
-        case .startDisplayLink: PanoIcon.displayLink
+        case .startDisplayLink, .installDisplayLink: PanoIcon.displayLink
+        case .openScreenRecordingSettings, .openMenuBarSettings: PanoIcon.settings
         default: "arrow.right"
         }
     }

@@ -16,12 +16,12 @@ struct ProfilesPane: View {
     var body: some View {
         PaneContainer(
             title: "Расстановки",
-            subtitle: "Для одних и тех же мониторов можно запомнить несколько расстановок окон и включать нужную. После сна и переподключения возвращается выбранная."
+            subtitle: "Разные расстановки окон для одних мониторов. После сна вернётся выбранная."
         ) {
             if model.currentProfile != nil {
-                sectionTitle("Эти мониторы")
+                sectionTitle("Для этих мониторов")
                 if model.arrangements.isEmpty {
-                    HintLine(text: "Окна этих мониторов ещё не запомнены: расставьте их и нажмите «Запомнить».")
+                    HintLine(text: "Пока пусто. Расставьте окна и нажмите «Запомнить».")
                 } else {
                     RowGroup {
                         ForEach(Array(model.arrangements.enumerated()), id: \.element.id) { index, item in
@@ -33,13 +33,13 @@ struct ProfilesPane: View {
                 Button {
                     model.perform(.saveNewArrangement)
                 } label: {
-                    Label(model.activity == .savingArrangement ? Activity.savingArrangement.title : "Запомнить как новую",
+                    Label(model.activity == .savingArrangement ? Activity.savingArrangement.title : "Новая расстановка",
                           systemImage: model.activity == .savingArrangement ? PanoIcon.busy : "plus")
                         .labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(.bordered)
                 .disabled(model.activity != nil || !model.canSaveNewArrangement)
-                .help("Запомнить, как стоят мониторы и окна сейчас, отдельной расстановкой — она станет выбранной")
+                .help("Запомнить, как всё стоит сейчас, новой расстановкой")
                 .registerFrame("arrangements.new")
             }
             if model.profiles.isEmpty {
@@ -52,7 +52,7 @@ struct ProfilesPane: View {
                         ProfileRowView(row: row, model: model)
                     }
                 }
-                HintLine(text: "Новый набор появляется, когда вы нажимаете «Запомнить» с другими подключёнными мониторами.")
+                HintLine(text: "Другие мониторы — другой набор: он запомнится отдельно.")
             }
         }
     }
@@ -73,7 +73,7 @@ struct ProfilesPane: View {
                     .foregroundStyle(Palette.neutral)
                 Text("Расстановок пока нет")
                     .font(Typo.title)
-                Text("Расставьте окна как нужно и запомните: расстановка — это где какие окна стоят на этих мониторах.")
+                Text("Расставьте окна и нажмите «Запомнить».")
                     .font(Typo.row.weight(.regular))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -192,7 +192,7 @@ private struct ArrangementRowView: View {
                             .buttonStyle(.bordered)
                             .fixedSize()
                             .disabled(model.activity != nil || !model.canSwitchArrangement)
-                            .help(model.switchArrangementHint ?? "Окна встанут, как в этой расстановке; она станет выбранной")
+                            .help(model.switchArrangementHint ?? "Окна встанут, как в ней")
                             .registerFrame("arrangement.switch.\(item.id)")
                     }
                 }
@@ -306,15 +306,13 @@ private struct ProfileRowView: View {
                     }
                     DetailsOrQuestion(
                         asking: asking,
-                        question: Text("\(Text("Удалить набор?").fontWeight(.semibold)) Сотрутся положение мониторов и все расстановки окон этого набора"),
+                        question: Text("\(Text("Удалить набор?").fontWeight(.semibold)) Сотрутся и все его расстановки"),
                         frameID: "profile.question"
                     ) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(row.layoutLine(now: model.now, timeZone: timeZone))
-                            Text(row.windowsLine(now: model.now, timeZone: timeZone))
-                        }
-                        .font(Typo.caption)
-                        .foregroundStyle(.secondary)
+                        Text(row.summaryLine(now: model.now, timeZone: timeZone))
+                            .font(Typo.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -357,7 +355,7 @@ private struct ProfileRowView: View {
                 .buttonStyle(.bordered)
                 .fixedSize()
                 .disabled(model.activity != nil || !model.availability.deleteProfile)
-                .help("Удалить набор: сотрутся положение мониторов и все расстановки окон этого набора")
+                .help("Удалить набор и все его расстановки")
                 .registerFrame("profile.delete.\(row.id)")
             }
         }

@@ -11,22 +11,22 @@ struct PersistenceLineTests {
     @Test("Постоянная запись названа «насовсем»; только до выхода из системы — с причиной по именам: кого нет, кто лишний")
     func lines() {
         let permanent = PreviewPresenter.persistenceLine(.permanent)
-        #expect(permanent.text == "«Вернуть» поставит мониторы насовсем: macOS запомнит их положение для этого набора", "\(permanent.text)")
+        #expect(permanent.text == "Мониторы встанут насовсем", "\(permanent.text)")
         #expect(permanent.symbol == "internaldrive" && permanent.tone == .neutral)
 
         let session = PreviewPresenter.persistenceLine(.session)
-        #expect(session.text == "«Вернуть» поставит мониторы только до выхода из системы: набор мониторов не совсем такой, как запомнен",
+        #expect(session.text == "Мониторы встанут только до выхода из системы: набор мониторов не совсем такой, как запомнен",
                 "причина не названа — общими словами, без скобок: \(session.text)")
         #expect(session.symbol == "clock" && session.tone == .neutral)
 
         func reason(_ reasons: [LayoutDiff.SessionReason]) -> String {
             PreviewPresenter.persistenceLine(.session, reasons: reasons).text
         }
-        #expect(reason([.missing(["TriFold-R"])]) == "«Вернуть» поставит мониторы только до выхода из системы: не подключён TriFold-R")
-        #expect(reason([.extra(["LG TV"])]) == "«Вернуть» поставит мониторы только до выхода из системы: подключён лишний монитор — LG TV")
+        #expect(reason([.missing(["TriFold-R"])]) == "Мониторы встанут только до выхода из системы: не подключён TriFold-R")
+        #expect(reason([.extra(["LG TV"])]) == "Мониторы встанут только до выхода из системы: подключён лишний монитор — LG TV")
         #expect(reason([.missing(["TriFold-L", "TriFold-R"]), .extra(["LG TV", "Dell"])])
-                == "«Вернуть» поставит мониторы только до выхода из системы: не подключены TriFold-L и TriFold-R; подключены лишние мониторы — LG TV и Dell")
-        #expect(reason([.uncertain]) == "«Вернуть» поставит мониторы только до выхода из системы: одинаковые мониторы не различить наверняка")
+                == "Мониторы встанут только до выхода из системы: не подключены TriFold-L и TriFold-R; подключены лишние мониторы — LG TV и Dell")
+        #expect(reason([.uncertain]) == "Мониторы встанут только до выхода из системы: одинаковые мониторы не различить наверняка")
         #expect(PreviewPresenter.persistenceLine(.permanent, reasons: [.missing(["TriFold-R"])]).text == permanent.text, "насовсем — причин нет")
     }
 
@@ -56,14 +56,11 @@ struct PersistenceLineTests {
         }
     }
 
-    @Test("Раздел «Мониторы»: пара, поменявшаяся местами, — одной строкой; остальное — по строке; внизу — как запишется")
+    @Test("Раздел «Мониторы»: пара, поменявшаяся местами, — одной строкой; остальное — по строке; внизу — оговорка, если поставятся только до выхода")
     func layoutLines() {
         let swapped = PreviewPresenter.layoutLines(MonitorFixtures.swappedDiff)
-        #expect(swapped.map(\.text) == [
-            "TriFold-L и TriFold-M поменяются местами",
-            "«Вернуть» поставит мониторы насовсем: macOS запомнит их положение для этого набора",
-        ])
-        #expect(swapped.map(\.id) == [0, 1] && swapped.first?.symbol == "arrow.left.arrow.right" && swapped.first?.tone == .progress)
+        #expect(swapped.map(\.text) == ["TriFold-L и TriFold-M поменяются местами"], "«насовсем» — обычный случай, о нём ни слова")
+        #expect(swapped.map(\.id) == [0] && swapped.first?.symbol == "arrow.left.arrow.right" && swapped.first?.tone == .progress)
 
         let right = LayoutDiff.Change(slot: "правая", name: "TriFold-R", kind: .move(from: CGPoint(x: 2056, y: -1421), to: CGPoint(x: 2056, y: -1397)))
         let missing = LayoutDiff.Change(slot: "ноутбук", name: "Экран ноутбука", kind: .missing)
@@ -73,7 +70,7 @@ struct PersistenceLineTests {
             "TriFold-L и TriFold-M поменяются местами",
             "TriFold-R встанет ниже",
             "Экран ноутбука не подключён — пропущу его",
-            "«Вернуть» поставит мониторы только до выхода из системы: не подключён Экран ноутбука",
+            "Мониторы встанут только до выхода из системы: не подключён Экран ноутбука",
         ])
         #expect(mixed.map(\.tone) == [.progress, .progress, .neutral, .neutral])
 
@@ -85,6 +82,6 @@ struct PersistenceLineTests {
         #expect(PreviewPresenter.layoutLines(both).map(\.text) == ["TriFold-L встанет правее", "TriFold-M встанет правее"])
 
         let calm = PreviewPresenter.layoutLines(LayoutDiff(changes: [], persistence: .permanent))
-        #expect(calm.map(\.text) == ["Мониторы уже на местах — менять нечего"] && calm.map(\.tone) == [.good])
+        #expect(calm.map(\.text) == ["Мониторы на местах"] && calm.map(\.tone) == [.good])
     }
 }

@@ -2,7 +2,7 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель «Настройки» — открывается справа (сцены `Settings` нет). Сверху два переключателя, которые нужны всем: «Возвращать само» и
+// Панель «Настройки» — открывается справа (сцены `Settings` нет). Сверху два переключателя, которые нужны всем: «Возвращать после сна» и
 // запуск при входе (macOS ждёт разрешения — кнопка «Открыть «Объекты входа»»), затем «Стекло окна». Всё остальное (отдельные шаги,
 // проверка мониторов, паузы ожидания) спрятано под «Дополнительно»: открывать это нужно редко. Переключатель, ползунок и списки —
 // системные (`PanoSwitchStyle`, `PanoSlider`, `PanoPopUp`: на листе вместо них рисованные копии), кнопки — системные.
@@ -16,16 +16,16 @@ struct SettingsPane: View {
         PaneContainer(title: "Настройки") {
             RowGroup {
                 toggleRow(
-                    title: "Возвращать само",
-                    subtitle: "После сна и переподключения мониторы и окна встают на свои места сами. Когда выключено, без «Вернуть» ничего не двигается — так удобно проверить программу в первые дни.",
+                    title: AutoRestoreSwitch.title,
+                    subtitle: AutoRestoreSwitch.subtitle,
                     isOn: Binding(get: { model.settings.autoRestore }, set: { model.perform(.setAutoRestore($0)) }),
                     testID: "settings.autoRestore",
                     enabled: model.availability.autoRestore
                 )
                 GroupDivider(inset: 14)
                 toggleRow(
-                    title: "Открывать при входе в Mac",
-                    subtitle: "Значок появится в строке меню сам, окно при этом не открывается.",
+                    title: "Запускать при входе в Mac",
+                    subtitle: "PANO включится сама — окно не откроется.",
                     isOn: Binding(get: { model.login.enabled }, set: { model.setLoginItem($0) }),
                     testID: "settings.loginItem"
                 )
@@ -39,6 +39,12 @@ struct SettingsPane: View {
                 HintLine(text: problem, symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
             }
 
+            if model.canvas.displayLink?.installed == true {
+                RowGroup {
+                    displayLinkIconRow
+                }
+            }
+
             RowGroup {
                 glassRow
             }
@@ -46,7 +52,7 @@ struct SettingsPane: View {
             RowGroup {
                 FoldRow(
                     title: "Дополнительно",
-                    subtitle: "Отдельные шаги, проверка мониторов, паузы",
+                    subtitle: "Для проверки и тонкой настройки",
                     isOpen: Binding(get: { model.settingsAdvancedOpen }, set: { model.settingsAdvancedOpen = $0 })
                 )
                 .registerFrame("settings.advanced")
@@ -74,12 +80,36 @@ struct SettingsPane: View {
     /// нужный раздел (по нажатию; PANO фокус не берёт). Разрешили — строка уходит сама.
     private var loginApproval: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HintLine(text: "Осталось разрешить: включите \(model.appName) в «Объектах входа».", symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
+            HintLine(text: "Осталось включить \(model.appName) в «Объектах входа».", symbol: "exclamationmark.triangle.fill", tone: Palette.orange)
             Button("Открыть «Объекты входа»") { model.openLoginItemsSettings() }
                 .buttonStyle(.bordered)
                 .help("Открыть «Системные настройки → Основные → Объекты входа»")
                 .registerFrame("settings.loginItems.open")
         }
+    }
+
+    /// Значок DisplayLink Manager в строке меню: убрать его можно только в «Системных настройках → Строка меню» (у самого DisplayLink
+    /// Manager такой настройки нет, а за другую программу её не переключить) — кнопка открывает нужный раздел, остаётся один переключатель.
+    /// Сам DisplayLink Manager при этом продолжает работать: без него монитор через DisplayLink погас бы.
+    private var displayLinkIconRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Значок DisplayLink Manager")
+                    .font(Typo.row)
+                Text("Можно убрать из строки меню — DisplayLink продолжит работать.")
+                    .font(Typo.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button("Убрать…") { model.perform(.openMenuBarSettings) }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .help("Откроется «Строка меню» в «Системных настройках»: выключите там DisplayLink Manager")
+                .registerFrame("settings.displayLinkIcon")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
     }
 
     /// То, что нужно редко: раскрывается по «Дополнительно».
@@ -92,7 +122,7 @@ struct SettingsPane: View {
                     stepRow(step)
                 }
             }
-            HintLine(text: "«Запомнить» и «Вернуть» на главной странице делают оба шага сразу. Здесь — по одному, если нужно только одно.")
+            HintLine(text: "«Запомнить» и «Вернуть» делают оба шага сразу. Здесь — по одному.")
         }
         section("Проверка мониторов") {
             RowGroup {
@@ -102,7 +132,7 @@ struct SettingsPane: View {
                 }
             }
             if model.activity == .checkingWrite {
-                HintLine(text: "Идёт проверка: мониторы сдвинулись и сами встанут на место, около 25 секунд. Ничего не нажимайте.", symbol: "hourglass", tone: Palette.blue)
+                HintLine(text: "Идёт проверка — около 25 секунд. Мониторы сами встанут на места, ничего не нажимайте.", symbol: "hourglass", tone: Palette.blue)
             } else if let last = model.lastWriteCheck {
                 writeCheckResult(last)
             }
@@ -111,7 +141,7 @@ struct SettingsPane: View {
             ) {
                 HintLine(text: hint)
             }
-            HintLine(text: "Нужно, если после «Вернуть» мониторы встают не туда. Мониторы на 20 секунд сдвинутся и вернутся сами, картинка может моргнуть; насовсем ничего не меняется. Запускайте, когда окна не нужны: пока идёт проверка, всё на экранах движется.")
+            HintLine(text: "Если после «Вернуть» мониторы встают не туда. Они на 20 секунд сдвинутся и вернутся сами, картинка может моргнуть.")
         }
         section("Паузы ожидания") {
             RowGroup {
@@ -121,7 +151,7 @@ struct SettingsPane: View {
                 }
             }
             HStack(alignment: .center, spacing: 12) {
-                HintLine(text: "Изменение действует со следующего ожидания.")
+                HintLine(text: "Действует со следующего раза.")
                 Spacer(minLength: 8)
                 Button("Сбросить") { model.resetTuning() }
                     .buttonStyle(.bordered)
@@ -193,15 +223,9 @@ struct SettingsPane: View {
     /// «Стекло окна»: насколько окно прозрачное (как ползунок в DeskOS). Окно меняется сразу, файл пишется, когда ползунок отпустили.
     private var glassRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Стекло окна")
-                    .font(Typo.row)
-                // Что левее и что правее — сказано подписями у самого ползунка.
-                Text("Сквозь окно виден рабочий стол.")
-                    .font(Typo.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            // Что левее и что правее — сказано подписями у самого ползунка: пояснение строкой было бы лишним текстом.
+            Text("Стекло окна")
+                .font(Typo.row)
             HStack(spacing: 10) {
                 Text("плотнее")
                     .font(Typo.caption)

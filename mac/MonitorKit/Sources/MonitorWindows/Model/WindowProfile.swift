@@ -36,13 +36,24 @@ public struct WindowArrangement: Codable, Sendable, Equatable, Identifiable {
         return name.count > maximumNameLength ? .tooLong : .valid(name)
     }
 
-    /// «Расстановка N»: N — порядковый номер новой (расстановок + 1), а если это имя занято — следующий свободный. Так называется
-    /// расстановка, которой владелец не дал имени: третья по счёту — «Расстановка 3», даже если у первых двух свои имена.
+    /// Имя расстановки, которой владелец не дал своего: по порядку («Первая», «Вторая», …), занятое — следующее свободное
+    /// (`ArrangementNames.next`): третья по счёту — «Третья», даже если у первых двух свои имена.
     public static func defaultName(among existing: [WindowArrangement]) -> String {
-        let taken = Set(existing.map(\.name))
-        var number = existing.count + 1
-        while taken.contains("Расстановка \(number)") { number += 1 }
-        return "Расстановка \(number)"
+        ArrangementNames.next(taken: existing.map(\.name))
+    }
+
+    /// Прежние имена по умолчанию («Расстановка 2») — порядковыми («Вторая»), если такое имя не занято: рядом со словом «Расстановка»
+    /// в окне они читались как «Расстановка «Расстановка 2»». Имена от владельца не трогаются.
+    static func renamingOldDefaults(_ arrangements: [WindowArrangement]) -> [WindowArrangement] {
+        var taken = Set(arrangements.map(\.name))
+        return arrangements.map { item in
+            guard let renamed = ArrangementNames.migrated(item.name), !taken.contains(renamed) else { return item }
+            taken.remove(item.name)
+            taken.insert(renamed)
+            var copy = item
+            copy.name = renamed
+            return copy
+        }
     }
 }
 
@@ -57,7 +68,7 @@ public struct WindowArrangement: Codable, Sendable, Equatable, Identifiable {
 /// Для восстановления берётся выбранная расстановка («закреплённое», `pinned`), а когда расстановок нет — последнее хорошее.
 ///
 /// Файл: пишутся `arrangements` и выбранная (схема 2, см. `WindowsDocument`). Файл схемы 1 (без `arrangements`) читается так: его
-/// `pinned` — одна расстановка «Расстановка 1», выбранная.
+/// `pinned` — одна расстановка «Первая», выбранная. Прежние имена по умолчанию («Расстановка 2») читаются порядковыми («Вторая»).
 public struct WindowProfile: Codable, Sendable, Equatable {
     public enum Layer: String, Codable, Sendable {
         case pinned
@@ -82,7 +93,7 @@ public struct WindowProfile: Codable, Sendable, Equatable {
         self.lastGood = []
     }
 
-    /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать само»); `nil` — расстановок нет.
+    /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать после сна»); `nil` — расстановок нет.
     public var activeArrangement: WindowArrangement? {
         activeArrangementID.flatMap { id in arrangements.first { $0.id == id } }
     }
@@ -108,7 +119,7 @@ public struct WindowProfile: Codable, Sendable, Equatable {
         pinned ?? lastGood
     }
 
-    /// «Запомнить»: записи ВЫБРАННОЙ расстановки заменяются этими; расстановок нет — создаётся первая («Расстановка 1») и
+    /// «Запомнить»: записи ВЫБРАННОЙ расстановки заменяются этими; расстановок нет — создаётся первая («Первая») и
     /// становится выбранной. Пустой список не запоминается.
     public mutating func pin(_ records: [WindowRecord], at date: Date) {
         guard !records.isEmpty else { return }
@@ -247,11 +258,11 @@ public struct WindowProfile: Codable, Sendable, Equatable {
         generationStartedAt = try container.decodeIfPresent(Date.self, forKey: .generationStartedAt)
         if let stored = try container.decodeIfPresent([WindowArrangement].self, forKey: .arrangements) {
             // Пустые расстановки не бывают (запоминается только непустое): попавшие в файл руками — отбрасываются.
-            arrangements = stored.filter { !$0.records.isEmpty }
+            arrangements = WindowArrangement.renamingOldDefaults(stored.filter { !$0.records.isEmpty })
             let active = try container.decodeIfPresent(String.self, forKey: .activeArrangement)
             activeArrangementID = arrangements.contains { $0.id == active } ? active : arrangements.first?.id
         } else if let pinned = try container.decodeIfPresent([WindowRecord].self, forKey: .pinned), !pinned.isEmpty {
-            // Файл прежней сборки: закреплённое — одна расстановка «Расстановка 1», выбранная.
+            // Файл прежней сборки: закреплённое — одна расстановка «Первая», выбранная.
             let migrated = WindowArrangement(
                 id: Self.migratedArrangementID(fingerprint), name: WindowArrangement.defaultName(among: []), records: pinned,
                 savedAt: try container.decodeIfPresent(Date.self, forKey: .pinnedAt))

@@ -73,7 +73,7 @@ struct ToolbarAccessButton: View {
         let spec = model.toolbarSpec
         let attention = spec.access == .needsAttention
         let selected = spec.selected == .permissions
-        let help = attention ? "Нужен доступ к окнам: открыть «Права»" : "Права"
+        let help = attention ? "Нужен доступ к окнам — открыть «Права»" : "Права"
         switch chrome {
         case .system:
             if attention {
@@ -168,8 +168,8 @@ struct ToolbarRelaunchButton: View {
 
     var body: some View {
         let title = model.relaunching ? "Перезапускаю…" : (model.toolbarSpec.relaunch ?? "Перезапустить")
-        let help = model.installedUpdate?.version.map { "Установлена версия \($0) — программа работает со старой" }
-            ?? "Установлена новая версия — программа работает со старой"
+        let help = model.installedUpdate?.version.map { "Стоит версия \($0) — перезапустите, чтобы она заработала" }
+            ?? "Стоит новая версия — перезапустите, чтобы она заработала"
         switch chrome {
         case .system:
             Button { model.perform(.relaunch) } label: {

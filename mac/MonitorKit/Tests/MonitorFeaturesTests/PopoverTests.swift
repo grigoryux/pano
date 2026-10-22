@@ -84,7 +84,7 @@ struct PopoverTests {
         #expect(rig.windows.calls.filter { $0 == .undo }.count == 1)
     }
 
-    @Test("«Возвращать само»: системный переключатель достижим и включает автовосстановление")
+    @Test("«Возвращать после сна»: системный переключатель достижим и включает автовосстановление")
     func autoRestoreSwitch() async throws {
         let rig = ModelRig(settings: AppSettingsValues(autoRestore: false))
         await rig.start()
@@ -144,7 +144,7 @@ struct PopoverTests {
         #expect(line.height > 20 && line.height < 34, "в две строки: \(line.height)")
     }
 
-    @Test("Последнее действие видно в панели строкой, даже когда окна нет")
+    @Test("Последнее действие — строкой в панели, только когда что-то не вышло: удача уже видна по состоянию (владелец 22.10.2026: текста многовато)")
     func lastActionLine() async {
         let rig = ModelRig()
         await rig.start()
@@ -152,8 +152,11 @@ struct PopoverTests {
         defer { window.close(); rig.model.stop() }
         await window.settle()
         #expect(window.frames.frame("popover.lastAction") == nil)
-        rig.model.show(("Мониторы запомнены · 4 монитора", .good))
+        rig.model.show(("Запомнила", .good))
         await window.settle(300)
-        #expect(await window.frame("popover.lastAction") != nil)
+        #expect(window.frames.frame("popover.lastAction") == nil, "удача — без строки")
+        rig.model.show(("Не вышло запомнить мониторы: диск полон", .bad))
+        await window.settle(300)
+        #expect(await window.frame("popover.lastAction") != nil, "неудача — строкой")
     }
 }

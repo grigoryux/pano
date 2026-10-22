@@ -34,40 +34,37 @@ struct ArrangementsWindowTests {
         #expect(!rig.displays.calls.contains(.applyNow), "экраны не двигаются: их раскладка у расстановок общая")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
         #expect(rig.model.activeArrangement?.name == "Монтаж")
-        #expect(rig.model.banner?.text.hasPrefix("Расстановка «Монтаж» включена · ") == true, "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
 
         #expect(await window.click("arrangement.arr-edit"))
         await rig.model.waitForActions()
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1, "нажатие на выбранную ничего не делает")
     }
 
-    @Test("В конце строки расстановок тихо сказано, сколько окон в выбранной; выбрали другую — подпись про неё")
-    func summaryOfActive() async throws {
+    @Test("Строка расстановок без числа окон (владелец: меньше текста): «Расстановка · капсулы · Новая»; сколько окон — в подсказке капсулы")
+    func noSummaryInRow() async throws {
         let rig = ModelRig()
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        let summary = try #require(await window.frame("arrangement.summary"), "подпись в строке расстановок")
         let new = try #require(await window.frame("arrangement.new"))
-        #expect(summary.minX >= new.maxX, "подпись — в конце строки, после «Запомнить как новую»")
-        #expect(ArrangementChips.summary(try #require(rig.model.activeArrangement)) == "9 окон на 4 столах")
-        #expect(await window.click("arrangement.arr-edit"))
-        await rig.model.waitForActions()
-        #expect(ArrangementChips.summary(try #require(rig.model.activeArrangement)) == "6 окон на 2 столах", "подпись — о выбранной")
-        #expect(await window.frame("arrangement.summary") != nil)
+        let work = try #require(await window.frame("arrangement.arr-work"))
+        #expect(new.minX >= work.maxX, "«Новая» — в конце строки")
+        #expect(window.frames.frame("arrangement.summary") == nil, "подписи «9 окон на 4 столах» в строке нет")
+        #expect(ArrangementChips.summary(try #require(rig.model.activeArrangement)) == "9 окон на 4 столах", "число окон — в подсказке")
     }
 
-    @Test("«Запомнить» при нескольких расстановках называет обновлённую по имени")
+    @Test("«Запомнить» при нескольких расстановках — коротко «Запомнила»: какую обновит, сказано в подсказке кнопки")
     func rememberNamesArrangement() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 монитора · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
-    @Test("«Запомнить как новую»: экраны, затем окна новой расстановкой «Расстановка 3»; она становится выбранной")
+    @Test("«Новая»: экраны, затем окна новой расстановкой «Третья»; она становится выбранной")
     func newChipSavesArrangement() async {
         let rig = ModelRig()
         await rig.start()
@@ -75,11 +72,11 @@ struct ArrangementsWindowTests {
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
         #expect(await window.click("arrangement.new"))
-        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Расстановка 3")) })
+        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третья")) })
         await rig.model.waitForActions()
         #expect(rig.displays.calls.contains(.saveCurrentLayout), "раскладка экранов общая для расстановок — запоминается тоже")
-        #expect(rig.model.activeArrangement?.name == "Расстановка 3")
-        #expect(rig.model.banner?.text.hasPrefix("Новая расстановка «Расстановка 3» запомнена") == true, "\(rig.model.banner as Any)")
+        #expect(rig.model.activeArrangement?.name == "Третья")
+        #expect(rig.model.banner?.text == "Запомнила как новую — «Третья»", "\(rig.model.banner as Any)")
     }
 
     @Test("Без доступа к окнам новую расстановку не запомнить: капсула погашена, нажатие ничего не делает")
@@ -164,7 +161,7 @@ struct ArrangementsWindowTests {
         menu.performActionForItem(at: index)
         #expect(await eventually { setModeCalls(rig) == [.setMode("L-2560", MonitorFixtures.left)] })
         await rig.model.waitForActions()
-        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · запомнено", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600", "\(rig.model.banner as Any)")
         #expect(rig.model.modeOptions[MonitorFixtures.left]?.first(where: \.isCurrent)?.id == "L-2560", "список перечитан: новое — «сейчас»")
         #expect(setModeCalls(rig).count == 1)
     }

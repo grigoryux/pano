@@ -72,7 +72,7 @@ struct ModeChangeTests {
         #expect(atCommit.withLock { $0 }?.mode == smaller, "в момент записи в файле: \(atCommit.withLock { $0 }.map { "\($0.mode)" } ?? "—")")
     }
 
-    @Test("★ «Возвращать само» включено: после смены разрешения переподключение не возвращает прежнее")
+    @Test("★ «Возвращать после сна» включено: после смены разрешения переподключение не возвращает прежнее")
     func autoRestoreKeepsNewMode() async throws {
         let h = try await settled(autoApply: true)
         let report = await change(h, "правая", to: "1920x1200")
@@ -85,7 +85,7 @@ struct ModeChangeTests {
         #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect, "\(h.statuses.last as Any)")
     }
 
-    @Test("★ После перезапуска программы «Возвращать само» тоже не возвращает прежнее: новое разрешение в файле, а не только в памяти")
+    @Test("★ После перезапуска программы «Возвращать после сна» тоже не возвращает прежнее: новое разрешение в файле, а не только в памяти")
     func autoRestoreAfterRestartKeepsNewMode() async throws {
         let h = try await settled(autoApply: true)
         let report = await change(h, "правая", to: "1920x1200")
@@ -148,7 +148,7 @@ struct ModeChangeTests {
         #expect(display(h, named: "TriFold-R")?.mode == ModeFixture.currentR, "последним вернул 2560×1600")
     }
 
-    @Test("Предохранитель автоматики остаётся: после череды нажатий владельца «Возвращать само» не пишет раскладку пятый раз за 5 минут")
+    @Test("Предохранитель автоматики остаётся: после череды нажатий владельца «Возвращать после сна» не пишет раскладку пятый раз за 5 минут")
     func automaticApplyStaysRateLimited() async throws {
         let h = try await settled(autoApply: true)
         for id in ["1920x1200", "1600x1000", "2560x1440", "2560x1600"] {
@@ -227,7 +227,7 @@ struct ModeChangeTests {
 
     // MARK: Автоматика стоит, пока идёт смена
 
-    @Test("Пока идёт смена, «Возвращать само» не пишет: колбэки посреди неё ничего не запускают, откат не застаёт чужую запись")
+    @Test("Пока идёт смена, «Возвращать после сна» не пишет: колбэки посреди неё ничего не запускают, откат не застаёт чужую запись")
     func automationIsHeldDuringTheChange() async throws {
         let h = try await settled(autoApply: true)
         h.world.rejectModes(of: 10)

@@ -23,36 +23,36 @@ struct TextsTests {
 
     // MARK: Обещания
 
-    @Test("Ждём мониторы: «Мониторы поставлю на места…» обещано только при включённом автовосстановлении; при выключенном — «покажу, что изменится»")
+    @Test("Ждём мониторы: ничего не обещаем ни при каком положении «Возвращать после сна» — пояснения нет (владелец: меньше текста)")
     func assemblingPromise() {
         let status = RestoreStatus.assembling(have: 3, want: 4, since: now.addingTimeInterval(-7))
-        #expect(present(status, autoRestore: true).subtitle == "Мониторы поставлю на места, когда подключатся все")
-        #expect(present(status, autoRestore: false).subtitle == "Когда подключатся все мониторы, покажу, что изменится")
-        let model = AppModel.showcase {
-            $0.setStatus(status)
-            $0.settings.autoRestore = false
-        }
-        #expect(model.presentation.subtitle == "Когда подключатся все мониторы, покажу, что изменится", "модель передаёт своё значение переключателя")
-        model.setAutoRestore(true)
-        #expect(model.presentation.subtitle == "Мониторы поставлю на места, когда подключатся все")
+        #expect(present(status, autoRestore: true).subtitle == nil)
+        #expect(present(status, autoRestore: false).subtitle == nil)
     }
 
-    @Test("Предел ожидания в заголовке — из настройки «Ожидание недостающего монитора»: модель передаёт её значение")
-    func assemblingLimitFromSettings() {
+    @Test("Предел ожидания в заголовке не показываем: «Ждём TriFold-R · 7 с» при любой настройке «Ожидание недостающего монитора»")
+    func assemblingWithoutLimit() {
         let model = AppModel.showcase {
             $0.setStatus(.assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)))
             $0.canvas = MonitorFixtures.lateRight(waitingFor: 7)
         }
-        #expect(model.presentation.title == "Ждём TriFold-R · 7 с из 45", "по умолчанию ждём 45 с")
+        #expect(model.presentation.title == "Ждём TriFold-R · 7 с")
         model.setTuning(.partialSet, to: 120)
-        #expect(model.presentation.title == "Ждём TriFold-R · 7 с из 2 мин", "поменяли настройку — предел в заголовке тот же")
+        #expect(model.presentation.title == "Ждём TriFold-R · 7 с")
     }
 
-    @Test("«Мониторы стоят не так»: при выключенном «Возвращать само» так и сказано, при включённом — без утверждения, что оно выключено")
+    @Test("«Мониторы стоят не так»: при выключенном «Возвращать после сна» — «Нажмите «Вернуть»», при включённом пояснения нет (встанут сами); модель передаёт своё значение переключателя")
     func layoutDiffersSubtitle() {
         let status = RestoreStatus.layoutDiffers(changes: 2)
-        #expect(present(status, autoRestore: false).subtitle == "Само не возвращаю: сдвинула бы 2 монитора. Нажмите «Вернуть»")
-        #expect(present(status, autoRestore: true).subtitle == "Сдвинула бы 2 монитора", "включили, а слой ещё не принял значение: не говорим «выключено»")
+        #expect(present(status, autoRestore: false).subtitle == "Нажмите «Вернуть»")
+        #expect(present(status, autoRestore: true).subtitle == nil)
+        let model = AppModel.showcase {
+            $0.setStatus(status)
+            $0.settings.autoRestore = false
+        }
+        #expect(model.presentation.subtitle == "Нажмите «Вернуть»")
+        model.setAutoRestore(true)
+        #expect(model.presentation.subtitle == nil)
     }
 
     @Test("Нет раскладки: подсказка называет кнопку той подписью, что стоит в панели и на странице")
@@ -61,13 +61,13 @@ struct TextsTests {
         let remember = try #require(spec.command(.remember)).title
         let subtitle = try #require(present(.noProfile).subtitle)
         #expect(subtitle.contains("«\(remember)»"), "\(subtitle)")
-        #expect(subtitle == "Расставьте окна как нужно и нажмите «Запомнить»")
+        #expect(subtitle == "Расставьте окна и нажмите «Запомнить»")
     }
 
     @Test("«Возвращаю…» без счётчика, пока сделано ноль: ни «0 из 2» в подписи, ни «0/2» на значке; с настоящим счётчиком — как было")
     func restoringWithoutCounterAtZero() {
         let zero = present(.restoring(done: 0, total: 2))
-        #expect(zero.compact == "Возвращаю…" && zero.title == "Возвращаю всё на места", "это и мониторы, и окна — не «расстановку»")
+        #expect(zero.compact == "Возвращаю…" && zero.title == "Возвращаю на места…", "это и мониторы, и окна — не «расстановку»")
         #expect(zero.subtitle == nil)
         #expect(zero.glyph == MenuBarGlyph(symbol: "display.2", badge: .symbol("ellipsis")), "число на значке не рисуется")
         #expect(!zero.help.contains("0 из") && !zero.compact.contains("0 из") && zero.tone == .progress)
@@ -137,13 +137,13 @@ struct TextsTests {
             }
         }
         clean(ActionHints.autoRestoreUnavailable, "переключатель автовосстановления")
-        #expect(ActionHints.autoRestoreUnavailable == "Сейчас переключить нельзя: PANO не следит за мониторами или файл с их положением повреждён.")
-        #expect(present(.failed(.displayLayer(reason: "нет связи"))).title == "PANO не следит за мониторами")
-        #expect(present(.failed(.windowLayer(reason: "нет связи"))).title == "PANO не следит за окнами")
+        #expect(ActionHints.autoRestoreUnavailable == "Сейчас не переключить: PANO не видит мониторы или файл с ними повреждён.")
+        #expect(present(.failed(.displayLayer(reason: "нет связи"))).title == "PANO не видит мониторы")
+        #expect(present(.failed(.windowLayer(reason: "нет связи"))).title == "PANO не видит окна")
         #expect(ActionHints.windows(status: .failed(.displayLayer(reason: "нет связи")), context: ActionContext())
-                == "Окна ждут, пока PANO снова начнёт следить за мониторами")
+                == "Окна ждут, пока PANO снова увидит мониторы")
         #expect(ActionHints.displays(status: .failed(.displayLayer(reason: "нет связи")), context: ActionContext())
-                == "Кнопки заработают, когда PANO снова начнёт следить за мониторами", "причину говорит состояние — подсказка её не повторяет")
+                == "Кнопки заработают, когда PANO снова увидит мониторы", "причину говорит состояние — подсказка её не повторяет")
     }
 
     @Test("Глоссарий: в состояниях, подсказках и итогах нет «раскладки», «экранов-мониторов», «панелей», «слоя», «сборки», «снимка», «сеанса», «драйвера» и координат")
@@ -164,7 +164,7 @@ struct TextsTests {
         for (name, status) in MonitorFixtures.allStatuses(now: now) {
             for autoRestore in [false, true] {
                 for who in [nil, missing, off] {
-                    let p = StatusPresenter.present(status, now: now, timeZone: zone, autoRestore: autoRestore, missing: who, waitLimit: 45)
+                    let p = StatusPresenter.present(status, now: now, timeZone: zone, autoRestore: autoRestore, missing: who)
                     clean(p.title, "\(name) заголовок"); clean(p.subtitle, "\(name) пояснение"); clean(p.compact, "\(name) короткая подпись")
                     clean(p.callToAction?.title, "\(name) призыв")
                 }
@@ -198,10 +198,10 @@ struct TextsTests {
             ActionHints.writeCheck(availability: ActionAvailability.make(status: status, context: context), context: context, isChecking: checking)
         }
         #expect(hint(ActionContext()) == nil, "проверка доступна — подсказки нет")
-        #expect(hint(ActionContext(displayBusy: true), status: .settling) == "Подождите: мониторы ещё меняются.")
-        #expect(hint(ActionContext(hasLayoutProfile: false), status: .noProfile) == "Сначала нажмите «Запомнить» на главной странице: проверке нужно запомненное положение мониторов.")
-        #expect(hint(ActionContext(setIsComplete: false), status: .incompleteSet(have: 3, want: 4)) == "Набор неполный — подождите, пока подключатся все мониторы.")
-        #expect(hint(ActionContext(), status: .failed(.displayLayer(reason: "x"))) == "Сейчас проверку не начать: PANO не следит за мониторами.")
+        #expect(hint(ActionContext(displayBusy: true), status: .settling) == "Мониторы ещё подключаются.")
+        #expect(hint(ActionContext(hasLayoutProfile: false), status: .noProfile) == "Сначала нажмите «Запомнить».")
+        #expect(hint(ActionContext(setIsComplete: false), status: .incompleteSet(have: 3, want: 4)) == "Подключены не все мониторы.")
+        #expect(hint(ActionContext(), status: .failed(.displayLayer(reason: "x"))) == "Сейчас не начать: PANO не видит мониторы.")
         #expect(hint(ActionContext(displayBusy: true), status: .settling, checking: true) == nil, "проверка уже идёт — о ней говорит другая строка")
     }
 
@@ -215,9 +215,9 @@ struct TextsTests {
             let renamed = PermissionChecklist.rows(for: state, appName: "Тестовая программа")[0]
             #expect(renamed.detail.contains("Тестовая программа") && !renamed.detail.contains("PANO"), "\(state): имя взято из параметра")
         }
-        #expect(PermissionChecklist.rows(for: .notGranted, appName: "PANO (dev)")[0].detail.contains("включите PANO (dev) в списке «Универсальный доступ»"))
-        #expect(PermissionChecklist.rows(for: .grantedToEarlierBuild, appName: "PANO (dev)")[0].detail.contains("снова включите PANO (dev) в списке «Универсальный доступ»"))
-        #expect(PermissionChecklist.rows(for: .granted, appName: "PANO (dev)")[0].detail == "Всё в порядке: PANO (dev) видит и двигает окна.")
+        #expect(PermissionChecklist.rows(for: .notGranted, appName: "PANO (dev)")[0].detail.contains("включите PANO (dev) в списке"))
+        #expect(PermissionChecklist.rows(for: .grantedToEarlierBuild, appName: "PANO (dev)")[0].detail.contains("снова включите PANO (dev) в списке"))
+        #expect(PermissionChecklist.rows(for: .granted, appName: "PANO (dev)")[0].detail == "Всё в порядке.")
 
         let model = AppModel.showcase { $0.permission = .notGranted }
         #expect(model.appName == "PANO", "в тестах — по умолчанию")

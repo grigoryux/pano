@@ -392,7 +392,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     }
 
     /// Новая расстановка — у набора, по которому слой работает сейчас (`isCurrent`; у заготовок — полный), выбранной становится она.
-    /// Пустое имя — «Расстановка N» с первым свободным N, имя длиннее 40 знаков — отказ, подтверждённого набора нет — отказ (как у слоя).
+    /// Пустое имя — по порядку («Третья»), первое свободное, имя длиннее 40 знаков — отказ, подтверждённого набора нет — отказ (как у слоя).
     public func saveNewArrangement(named name: String) async -> ActionResult {
         record(.saveNewArrangement(name))
         let result = arrangementResult
@@ -403,12 +403,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
             let id = "new-\(config.nextArrangement)"
             config.nextArrangement += 1
             var title = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            if title.isEmpty {
-                let taken = Set(config.info[set].arrangements.map(\.name))
-                var number = config.info[set].arrangements.count + 1
-                while taken.contains("Расстановка \(number)") { number += 1 }
-                title = "Расстановка \(number)"
-            }
+            if title.isEmpty { title = ArrangementNames.next(taken: config.info[set].arrangements.map(\.name)) }
             for index in config.info[set].arrangements.indices { config.info[set].arrangements[index].isActive = false }
             config.info[set].arrangements.append(ArrangementInfo(id: id, name: title, windows: 9, desktops: 4, savedAt: nil, isActive: true))
             return true

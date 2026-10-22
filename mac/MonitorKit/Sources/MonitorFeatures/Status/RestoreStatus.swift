@@ -56,10 +56,20 @@ public enum RestoreStatus: Sendable, Equatable {
 }
 
 extension RestoreStatus {
-    /// Спокойное состояние: ничего не ждём и не чиним — «всё на месте» или «расстановка возвращена».
+    /// Уступает шагу настройки DisplayLink (без драйвера монитор не появится вовсе): спокойные, «не запомнено», «нужен доступ», ожидание,
+    /// неполный набор и частичный возврат. Не уступают — работа, «стоят не так» и сбои.
+    var yieldsToSetup: Bool {
+        switch self {
+        case .idle, .paused, .applied, .noProfile, .needsPermission, .assembling, .incompleteSet, .partial: true
+        case .settling, .restoring, .layoutDiffers, .failed: false
+        }
+    }
+
+    /// Спокойное состояние: ничего не ждём и не чиним — «Всё на месте» (в том числе после возврата и при выключенном «Возвращать
+    /// после сна»).
     var isCalm: Bool {
         switch self {
-        case .idle, .applied: true
+        case .idle, .paused, .applied: true
         default: false
         }
     }

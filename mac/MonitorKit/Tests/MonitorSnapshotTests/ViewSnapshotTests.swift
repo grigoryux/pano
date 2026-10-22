@@ -190,7 +190,7 @@ struct ViewSnapshotTests {
             let model = AppModel.showcase { $0.pane = pane }
             for scheme in [ColorScheme.light, .dark] {
                 let output = try #require(render(PaneView(pane: pane, model: model), width: 720, scheme: scheme), "\(pane): \(scheme)")
-                #expect(output.png.count > 15_000, "\(pane): непустая")
+                #expect(output.png.count > 10_000, "\(pane): непустая (тексты стали короче — пустой лист весит в разы меньше)")
                 let pixels = try #require(Pixels(output.image))
                 #expect(pixels.count(isForbiddenSignYellow) == 0, "\(pane) в \(scheme): нет «запрещающего знака»")
             }

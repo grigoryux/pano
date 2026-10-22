@@ -11,16 +11,16 @@ import Testing
 struct RememberRestoreTests {
     // MARK: Запомнить
 
-    @Test("«Запомнить»: сначала мониторы, затем окна (закрепляются), одно сообщение «Расстановка «Работа» запомнена · 4 монитора · 9 окон»")
+    @Test("«Запомнить»: сначала мониторы, затем окна (закрепляются), одно короткое сообщение «Запомнила»")
     func rememberSavesLayoutThenWindows() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.windows.calls == [.saveWindows(pinned: true)])
-        #expect(rig.model.banner?.text == "Расстановка «Работа» запомнена · 4 монитора · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
-        #expect(rig.model.lastAction?.text == "Расстановка «Работа» запомнена · 4 монитора · 9 окон", "в меню — то же сообщение")
+        #expect(rig.model.lastAction?.text == "Запомнила", "в меню — то же сообщение")
         #expect(rig.model.activity == nil)
         rig.model.stop()
     }
@@ -31,7 +31,7 @@ struct RememberRestoreTests {
         await rig.start()
         await rig.model.run(.remember)
         #expect(rig.windows.calls.isEmpty, "без права слой окон не зовём")
-        #expect(rig.model.banner?.text == "Мониторы запомнены, а окна нет: нужен доступ", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила мониторы, а окна — нет: нужен доступ", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -54,7 +54,7 @@ struct RememberRestoreTests {
         await rig.start()
         rig.windows.saveResult = .refused("нет окон, которые можно запомнить, — откройте нужные программы")
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Мониторы запомнены, а окна нет: нет окон, которые можно запомнить, — откройте нужные программы",
+        #expect(rig.model.banner?.text == "Запомнила мониторы, а окна — нет: нет окон, которые можно запомнить, — откройте нужные программы",
                 "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
@@ -88,7 +88,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(rig.displays.calls.contains(.applyNow))
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена · 2 монитора и 9 окон", "у набора две расстановки — итог называет выбранную: \(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Вернула на места", "удача — коротко: \(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
         rig.model.stop()
     }
@@ -101,17 +101,17 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(!rig.displays.calls.contains(.applyNow), "раскладка верна — полный цикл с паузой на тишину не нужен")
         #expect(rig.windows.calls == [.restoreNow(dryRun: false)])
-        #expect(rig.model.banner?.text == "Расстановка «Работа» возвращена · 3 окна", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Вернула на места", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
-    @Test("Всё уже на месте: ни экраны, ни окна не сдвигаются — «Окна уже на местах»")
+    @Test("Всё уже на месте: ни экраны, ни окна не сдвигаются — «Окна на местах»")
     func restoreNothingToDo() async {
         let rig = ModelRig()
         await rig.start()
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 0, moved: 0)
         await rig.model.run(.restore)
-        #expect(rig.model.banner?.text == "Окна уже на местах", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Окна на местах", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .neutral)
         rig.model.stop()
     }
@@ -124,7 +124,7 @@ struct RememberRestoreTests {
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 0, moved: 0)
         await rig.model.run(.restore)
         #expect(rig.displays.calls.contains(.applyNow))
-        #expect(rig.model.banner?.text == "Окна уже на местах", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Окна на местах", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -136,7 +136,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(rig.windows.calls.isEmpty)
         #expect(rig.model.banner?.tone == .bad)
-        #expect(rig.model.banner?.text == "Не получилось поставить мониторы на места: macOS вернула своё положение мониторов", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Не вышло вернуть мониторы: macOS вернула своё положение мониторов", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
@@ -148,7 +148,7 @@ struct RememberRestoreTests {
             dryRun: false, planned: 9, moved: 7, reasons: [PartialReason(.appNotRunning, 2)])
         await rig.model.run(.restore)
         let text = rig.model.banner?.text ?? ""
-        #expect(text.hasPrefix("Расстановка «Работа» возвращена не полностью: "), "\(text)")
+        #expect(text == "Вернула не всё: вернула 7 окон из 9", "\(text)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -160,7 +160,7 @@ struct RememberRestoreTests {
         rig.displays.applyResult = .done(count: 2)
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 0, moved: 0, refusal: "мониторы ещё меняются — повторите через несколько секунд")
         await rig.model.run(.restore)
-        #expect(rig.model.banner?.text == "Мониторы поставлены на места, а окна нет: мониторы ещё меняются — повторите через несколько секунд", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Вернула мониторы, а окна — нет: мониторы ещё меняются — повторите через несколько секунд", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -172,7 +172,7 @@ struct RememberRestoreTests {
         rig.displays.applyResult = .done(count: 2)
         await rig.model.run(.restore)
         #expect(rig.windows.calls.isEmpty, "без права слой окон не зовём")
-        #expect(rig.model.banner?.text == "Мониторы поставлены на места, а окна не тронуты: нужен «Универсальный доступ» — откройте «Права»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Вернула мониторы, а окна не тронула: нужен доступ к окнам — откройте «Права»", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -184,7 +184,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(!rig.displays.calls.contains(.applyNow))
         #expect(rig.windows.calls.isEmpty)
-        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронуты: нужен «Универсальный доступ» — откройте «Права»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронула: нужен доступ к окнам — откройте «Права»", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -195,7 +195,7 @@ struct RememberRestoreTests {
         await rig.start()
         await rig.model.run(.restore)
         #expect(rig.windows.calls.isEmpty)
-        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронуты: доступ к окнам ещё не проверен", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронула: доступ к окнам ещё не проверен", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }

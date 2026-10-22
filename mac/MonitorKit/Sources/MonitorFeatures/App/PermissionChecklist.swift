@@ -87,37 +87,37 @@ public enum PermissionChecklist {
     static func accessibility(_ state: PermissionState, isChecking: Bool, appName: String) -> PermissionRow {
         let title = "Универсальный доступ"
         let symbol = "accessibility"
-        let basics = "Нужен, чтобы \(appName) находила окна и возвращала их на места."
+        let basics = "Нужен, чтобы двигать окна."
         if isChecking {
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Проверяю…", mark: .checking,
-                detail: "\(basics) Проверяю, видны ли окна."
+                detail: basics
             )
         }
         switch state {
         case .unknown:
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Не проверено", mark: .checking,
-                detail: "\(basics) Проверка ничего не показывает и ничего не запрашивает.",
+                detail: basics,
                 actions: [.recheck], primary: .recheck
             )
         case .granted:
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Выдано", mark: .granted,
-                detail: "Всё в порядке: \(appName) видит и двигает окна.",
+                detail: "Всё в порядке.",
                 actions: [.recheck]
             )
         case .notGranted:
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Не выдано", mark: .missing,
-                detail: "\(basics) Нажмите «Выдать доступ…» — macOS покажет запрос; затем включите \(appName) в списке «Универсальный доступ».",
+                detail: "\(basics) Нажмите «Выдать доступ…» и включите \(appName) в списке.",
                 actions: [.request, .openSettings], primary: .request
             )
         case .grantedToEarlierBuild:
             // Переключатель в настройках может быть и включён, и выключен: совет годится для обоих.
             return PermissionRow(
                 id: accessibilityID, symbol: symbol, title: title, value: "Нужно включить заново", mark: .earlierBuild,
-                detail: "macOS забыла разрешение после обновления \(appName). Выключите и снова включите \(appName) в списке «Универсальный доступ».",
+                detail: "macOS сбросила его после обновления. Выключите и снова включите \(appName) в списке.",
                 actions: [.openSettings, .recheck], primary: .openSettings
             )
         }

@@ -20,7 +20,7 @@ struct PermissionChecklistTests {
         let granted = row(.granted)
         #expect(granted.value == "Выдано" && granted.mark == .granted)
         #expect(granted.actions == [.recheck] && granted.primary == nil)
-        #expect(granted.detail == "Всё в порядке: PANO видит и двигает окна.")
+        #expect(granted.detail == "Всё в порядке.")
 
         let missing = row(.notGranted)
         #expect(missing.value == "Не выдано" && missing.mark == .missing)
@@ -31,7 +31,7 @@ struct PermissionChecklistTests {
         #expect(earlier.value == "Нужно включить заново" && earlier.mark == .earlierBuild)
         #expect(earlier.actions == [.openSettings, .recheck] && earlier.primary == .openSettings)
         #expect(!earlier.actions.contains(.request), "залипшее право запросом не лечится: запрос не появится")
-        #expect(earlier.detail == "macOS забыла разрешение после обновления PANO. Выключите и снова включите PANO в списке «Универсальный доступ».",
+        #expect(earlier.detail == "macOS сбросила его после обновления. Выключите и снова включите PANO в списке.",
                 "совет для залипшего права — без слов разработчика («сборка», «подпись»), годится и для включённого, и для выключенного переключателя")
 
         let checking = row(.notGranted, checking: true)
@@ -72,34 +72,34 @@ struct PermissionChecklistTests {
 struct ActionMessagesTests {
     @Test("Служба прислала свой текст — берём его, иначе обычная фраза с числом")
     func defaultsAndOverrides() {
-        #expect(ActionMessages.text(for: .done(count: 4), subject: .layout).text == "Мониторы запомнены · 4 монитора")
-        #expect(ActionMessages.text(for: .done(), subject: .layout).text == "Мониторы запомнены")
-        #expect(ActionMessages.text(for: .failed("диск полон"), subject: .layout) == ("Не получилось запомнить мониторы: диск полон", .bad))
-        #expect(ActionMessages.text(for: .done(count: 9), subject: .windows).text == "Окна запомнены · 9 окон")
-        #expect(ActionMessages.text(for: .done(count: 1), subject: .undo).text == "Отменено · 1 окно")
+        #expect(ActionMessages.text(for: .done(count: 4), subject: .layout).text == "Запомнила мониторы")
+        #expect(ActionMessages.text(for: .done(), subject: .layout).text == "Запомнила мониторы")
+        #expect(ActionMessages.text(for: .failed("диск полон"), subject: .layout) == ("Не вышло запомнить мониторы: диск полон", .bad))
+        #expect(ActionMessages.text(for: .done(count: 9), subject: .windows).text == "Запомнила окна")
+        #expect(ActionMessages.text(for: .done(count: 1), subject: .undo).text == "Отменила")
         #expect(ActionMessages.text(for: .done(message: "сохранено в 15:30"), subject: .layout).text == "Сохранено в 15:30")
         #expect(ActionMessages.text(for: .nothingToDo, subject: .undo).text == "Отменять нечего")
         #expect(ActionMessages.text(for: .refused("набор неполный"), subject: .layout) == ("Набор неполный", .attention))
-        #expect(ActionMessages.text(for: .failed("диск полон"), subject: .windows) == ("Не получилось с окнами: диск полон", .bad))
-        #expect(ActionMessages.text(for: ActionResult(.failed), subject: .profile).text == "Не получилось удалить набор")
+        #expect(ActionMessages.text(for: .failed("диск полон"), subject: .windows) == ("Не вышло с окнами: диск полон", .bad))
+        #expect(ActionMessages.text(for: ActionResult(.failed), subject: .profile).text == "Не вышло удалить набор")
     }
 
     @Test("Применение окон: настоящий и сухой прогон, все вернулись и не все")
     func applyWindows() {
-        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: true, planned: 9, moved: 0)) == ("Сдвинула бы 9 окон", .progress))
+        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: true, planned: 9, moved: 0)) == ("Сдвину 9 окон", .progress))
         #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: true, planned: 0, moved: 0)).tone == .neutral)
-        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 9, moved: 9)) == ("Окна возвращены · 9 окон", .good))
+        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 9, moved: 9)) == ("Вернула 9 окон", .good))
         #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 9, moved: 7, reasons: [PartialReason(.otherSpace, 2)]))
             == ("Вернула 7 окон из 9", .attention))
-        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 0, moved: 0)).text == "Окна уже на местах")
+        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 0, moved: 0)).text == "Окна на местах")
     }
 
     @Test("Поставить мониторы на места: готово, уже на местах, отказ, ошибка — словами «мониторы», не «раскладка»")
     func applyLayout() {
-        #expect(ActionMessages.applyLayout(.done()) == ("Мониторы поставлены на места", .good))
-        #expect(ActionMessages.applyLayout(.nothingToDo) == ("Мониторы уже на местах — менять нечего", .neutral))
+        #expect(ActionMessages.applyLayout(.done()) == ("Вернула мониторы", .good))
+        #expect(ActionMessages.applyLayout(.nothingToDo) == ("Мониторы уже на местах", .neutral))
         #expect(ActionMessages.applyLayout(.refused("нет правого монитора")) == ("Нет правого монитора", .attention))
-        #expect(ActionMessages.applyLayout(.failed("macOS вернула своё")) == ("Не получилось поставить мониторы на места: macOS вернула своё", .bad))
+        #expect(ActionMessages.applyLayout(.failed("macOS вернула своё")) == ("Не вышло вернуть мониторы: macOS вернула своё", .bad))
     }
 
     @Test("Надписи на кнопках, пока действие идёт")
@@ -124,25 +124,23 @@ struct ProfileRowTests {
         #expect(ProfileRow.merge(display: [], windows: MonitorFixtures.windowProfiles()).isEmpty, "окна без раскладки в список не попадают")
     }
 
-    @Test("Подписи набора: число мониторов, когда мониторы запомнены, сколько окон и кем запомнено — без «снимков» и «закреплены»")
+    @Test("Подпись набора — одной строкой: число мониторов; когда запомнено и сколько окон, кем запомнены окна — без «снимков» и «закреплены»")
     func lines() {
         let rows = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
         #expect(rows[0].title == "4 монитора")
-        #expect(rows[0].layoutLine(now: now, timeZone: zone) == "Мониторы запомнены сегодня в 15:30")
-        #expect(rows[0].windowsLine(now: now, timeZone: zone) == "9 окон запомнено сегодня в 15:31")
-        #expect(rows[1].layoutLine(now: now, timeZone: zone) == "Мониторы запомнены вчера в 11:32")
+        #expect(rows[0].summaryLine(now: now, timeZone: zone) == "Запомнено сегодня в 15:30 · 9 окон")
+        #expect(rows[1].summaryLine(now: now, timeZone: zone) == "Запомнено вчера в 11:32 · 5 окон")
         #expect(rows[2].title == "1 монитор")
-        #expect(rows[2].windowsLine(now: now, timeZone: zone) == "4 окна — PANO запомнила сама 17.10 в 08:32")
+        #expect(rows[2].summaryLine(now: now, timeZone: zone) == "Запомнено 17.10 в 08:32 · 4 окна, запомнила сама")
         let bare = ProfileRow(id: "x", screens: [], savedAt: nil, isCurrent: false, windows: nil)
-        #expect(bare.layoutLine(now: now, timeZone: zone) == "Мониторы запомнены")
-        #expect(bare.windowsLine(now: now, timeZone: zone) == "Окна не запомнены")
+        #expect(bare.summaryLine(now: now, timeZone: zone) == "Запомнено · окна не запомнены")
         func pinned(_ count: Int) -> String {
             ProfileRow(id: "x", screens: [], savedAt: nil, isCurrent: false, windows: WindowProfileInfo(setID: "x", pinnedCount: count, pinnedAt: now))
-                .windowsLine(now: now, timeZone: zone)
+                .summaryLine(now: now, timeZone: zone)
         }
-        #expect(pinned(1) == "1 окно запомнено сегодня в 15:32")
-        #expect(pinned(3) == "3 окна запомнены сегодня в 15:32")
-        #expect(pinned(21) == "21 окно запомнено сегодня в 15:32")
+        #expect(pinned(1) == "Запомнено · 1 окно")
+        #expect(pinned(3) == "Запомнено · 3 окна")
+        #expect(pinned(21) == "Запомнено · 21 окно")
     }
 }
 

@@ -75,9 +75,9 @@ struct LastActionTests {
 
     @Test("Время — в часовом поясе владельца")
     func timeZoneIsUsed() {
-        let action = LastAction(id: 1, text: "Окна запомнены · 9 окон", tone: .good, at: now)
-        #expect(action.menuTitle(timeZone: MonitorFixtures.timeZone) == "Последнее действие: Окна запомнены · 9 окон · 15:32")
-        #expect(action.menuTitle(timeZone: .gmt) == "Последнее действие: Окна запомнены · 9 окон · 08:32")
+        let action = LastAction(id: 1, text: "Запомнила окна", tone: .good, at: now)
+        #expect(action.menuTitle(timeZone: MonitorFixtures.timeZone) == "Последнее действие: Запомнила окна · 15:32")
+        #expect(action.menuTitle(timeZone: .gmt) == "Последнее действие: Запомнила окна · 08:32")
     }
 
     // MARK: Модель
@@ -108,9 +108,9 @@ struct LastActionTests {
         await rig.start()
         rig.displays.saveResult = .failed("диск полон")
         await rig.model.run(.saveLayout)
-        #expect(rig.model.lastAction?.text == "Не получилось запомнить мониторы: диск полон" && rig.model.lastAction?.tone == .bad)
+        #expect(rig.model.lastAction?.text == "Не вышло запомнить мониторы: диск полон" && rig.model.lastAction?.tone == .bad)
         await rig.model.run(.saveWindows)
-        #expect(rig.model.lastAction?.text == "Окна запомнены · 9 окон" && rig.model.lastAction?.tone == .good, "новое действие заменяет прежнее")
+        #expect(rig.model.lastAction?.text == "Запомнила окна" && rig.model.lastAction?.tone == .good, "новое действие заменяет прежнее")
         rig.model.stop()
     }
 
@@ -139,7 +139,7 @@ struct LastActionTests {
         rig.displays.saveResult = .failed("диск полон")
         await rig.model.run(.saveLayout)
         let second = rig.model.lastAction
-        #expect(second?.text == "Не получилось запомнить мониторы: диск полон")
+        #expect(second?.text == "Не вышло запомнить мониторы: диск полон")
         await rig.waitForSleepers(2)
         await rig.time.advance(301)  // 601 с от первого, 301 от второго: таймер первого отменён
         #expect(rig.model.lastAction == second, "второе на месте")

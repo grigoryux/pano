@@ -31,21 +31,21 @@ struct AppModelTests {
         rig.model.stop()
     }
 
-    @Test("Ждём монитор: «Ждём ещё 1 монитор · 7 с из 45» (предел — из настроек), секунды тикают, а вернулся набор — таймер замолкает")
+    @Test("Ждём монитор: «Ждём ещё 1 монитор · 7 с», секунды тикают, а вернулся набор — таймер замолкает")
     func assemblingTicks() async {
         let rig = ModelRig()
         await rig.start()
         let since = rig.time.now.addingTimeInterval(-7)
         rig.displays.emit(DisplayLayerState(status: .assembling(have: 3, want: 4, since: since), hasProfile: true, setIsComplete: false))
         #expect(await eventually { rig.model.status == .assembling(have: 3, want: 4, since: since) })
-        #expect(rig.model.presentation.title == "Ждём ещё 1 монитор · 7 с из 45")
+        #expect(rig.model.presentation.title == "Ждём ещё 1 монитор · 7 с")
         #expect(rig.model.presentation.glyph.badge == .text("3/4"))
 
         await rig.waitForSleepers()
         await rig.advance(1)
-        #expect(await eventually { rig.model.presentation.title == "Ждём ещё 1 монитор · 8 с из 45" }, "секунда прошла — строка обновилась без события службы")
+        #expect(await eventually { rig.model.presentation.title == "Ждём ещё 1 монитор · 8 с" }, "секунда прошла — строка обновилась без события службы")
         await rig.advance(4)
-        #expect(await eventually { rig.model.presentation.title == "Ждём ещё 1 монитор · 12 с из 45" })
+        #expect(await eventually { rig.model.presentation.title == "Ждём ещё 1 монитор · 12 с" })
         #expect(rig.time.clock.sleeperCount == 1, "тикает один таймер")
 
         rig.displays.emit(DisplayLayerState(status: .applied(at: rig.time.now), hasProfile: true, setIsComplete: true))
@@ -80,7 +80,7 @@ struct AppModelTests {
         )
         model.start()
         #expect(await eventually { model.status == .failed(.displayLayer(reason: NotConnected.displaysReason)) })
-        #expect(model.presentation.title == "PANO не следит за мониторами")
+        #expect(model.presentation.title == "PANO не видит мониторы")
         #expect(model.presentation.subtitle == "Не получилось начать следить за мониторами — перезапустите PANO")
         #expect(model.presentation.callToAction == StatusCallToAction(title: "Перезапустить PANO", command: .relaunch))
         #expect(await eventually { model.permission == .unknown }, "проверять нечем — право «не проверено»")
@@ -183,7 +183,7 @@ struct AppModelTests {
         await rig.model.run(.saveLayout)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.displays.calls.filter { $0 == .saveCurrentLayout }.count == 1)
-        #expect(rig.model.banner?.text == "Мониторы запомнены · 4 монитора")
+        #expect(rig.model.banner?.text == "Запомнила мониторы")
         #expect(rig.model.banner?.tone == .good)
         #expect(rig.model.activity == nil)
         rig.model.stop()
@@ -195,15 +195,15 @@ struct AppModelTests {
         await rig.start()
         await rig.model.run(.applyLayout)
         #expect(rig.displays.calls.contains(.applyNow))
-        #expect(rig.model.banner?.text == "Мониторы поставлены на места")
+        #expect(rig.model.banner?.text == "Вернула мониторы")
 
         await rig.model.run(.applyWindows)
         #expect(rig.windows.calls.contains(.restoreNow(dryRun: false)))
-        #expect(rig.model.banner?.text == "Окна возвращены · 9 окон")
+        #expect(rig.model.banner?.text == "Вернула 9 окон")
 
         await rig.model.run(.undo)
         #expect(rig.windows.calls.contains(.undo))
-        #expect(rig.model.banner?.text == "Отменено · 9 окон")
+        #expect(rig.model.banner?.text == "Отменила")
         rig.model.stop()
     }
 
@@ -271,11 +271,11 @@ struct AppModelTests {
         #expect(rig.model.banner?.tone == .attention)
         rig.displays.saveResult = .failed("диск полон")
         await rig.model.run(.saveLayout)
-        #expect(rig.model.banner?.text == "Не получилось запомнить мониторы: диск полон")
+        #expect(rig.model.banner?.text == "Не вышло запомнить мониторы: диск полон")
         #expect(rig.model.banner?.tone == .bad)
         rig.displays.applyResult = .nothingToDo
         await rig.model.run(.applyLayout)
-        #expect(rig.model.banner?.text == "Мониторы уже на местах — менять нечего")
+        #expect(rig.model.banner?.text == "Мониторы уже на местах")
         rig.model.stop()
     }
 
@@ -375,7 +375,7 @@ struct AppModelTests {
         #expect(rig.displays.calls.contains(.deleteProfile(target)))
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
         #expect(rig.model.profiles.count == 2 && !rig.model.profiles.contains { $0.id == target }, "список перечитан")
-        #expect(rig.model.banner?.text == "Набор мониторов удалён")
+        #expect(rig.model.banner?.text == "Удалила набор мониторов")
         #expect(rig.model.pendingDeletion == nil)
         rig.model.stop()
     }
@@ -402,7 +402,7 @@ struct AppModelTests {
         await rig.model.confirmDeletion()
         #expect(rig.windows.calls.isEmpty, "окна стираются только вслед за раскладкой")
         #expect(rig.model.profiles.count == 3)
-        #expect(rig.model.banner?.text == "Не получилось удалить набор: файл занят")
+        #expect(rig.model.banner?.text == "Не вышло удалить набор: файл занят")
         rig.model.stop()
     }
 
@@ -560,7 +560,7 @@ struct AppModelTests {
         }
         await rig.start()
         #expect(rig.model.installedUpdate == InstalledUpdate(version: "0.1.0 (75)"))
-        #expect(rig.model.menuSpec.command(.relaunch)?.title == "Перезапустить — стоит версия 0.1.0 (75)")
+        #expect(rig.model.menuSpec.command(.relaunch)?.title == "Перезапустить — новая версия 0.1.0 (75)")
         #expect(quits == 0 && relaunches == 0)
         rig.model.perform(.quit)
         #expect(quits == 1)
@@ -598,12 +598,12 @@ struct AppModelTests {
 
     @Test("Окна не на своих местах — в заголовке, только пока окно открыто: с закрытым окном столы не свежие, заголовок без числа")
     func misplacedOnlyWhileWindowIsOpen() async {
-        let rig = ModelRig()  // «Возвращать само» включено, возвратов не было — спокойное состояние; в заготовке два окна в рамке
+        let rig = ModelRig()  // «Возвращать после сна» включено, возвратов не было — спокойное состояние; в заготовке два окна в рамке
         await rig.start()
         #expect(await eventually { rig.model.canvas.desks.misplacedOnOpenDesktops == 2 })
         #expect(rig.model.presentation.title == "Всё на месте", "окно закрыто — слой окон столы не держит, число не свежее")
         rig.model.windowAppeared()
-        #expect(rig.model.presentation.title == "2 окна не на своих местах")
+        #expect(rig.model.presentation.title == "2 окна сдвинуты")
         rig.model.windowDisappeared()
         #expect(rig.model.presentation.title == "Всё на месте")
         rig.model.stop()

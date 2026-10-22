@@ -23,23 +23,23 @@ struct PreviewTextTests {
         #expect(!lines.contains { $0.tone == .good || $0.text.contains("на местах") || $0.text.contains("сдвигать нечего") })
     }
 
-    @Test("Сдвигать нечего, а окна не нашлись: заголовок «Сдвигать нечего, но 3 окна не нашла» и причины строками ниже, всё внимание")
+    @Test("Сдвигать нечего, а окна не нашлись: заголовок «Не нашла 3 окна» и причины строками ниже, всё внимание")
     func missedLines() {
         let lines = PreviewPresenter.windowLines(WindowRestoreReport(dryRun: true, planned: 0, moved: 0, reasons: missed))
-        #expect(lines.map(\.text) == ["Сдвигать нечего, но 3 окна не нашла", "2 окна: приложение не запущено", "1 окно: другой стол"])
+        #expect(lines.map(\.text) == ["Не нашла 3 окна", "2 окна: программа закрыта", "1 окно: на другом столе"])
         #expect(lines.allSatisfy { $0.tone == .attention })
         #expect(!lines.contains { $0.text.contains("на местах") }, "это не «на местах»")
     }
 
-    @Test("Сдвигать нечего и причин нет — зелёное «Окна уже на местах — сдвигать нечего»; есть что сдвигать — «Сдвинула бы 9 окон» и причины")
+    @Test("Сдвигать нечего и причин нет — зелёное «Окна на местах»; есть что сдвигать — «Сдвину 9 окон» и причины")
     func calmAndPlannedLines() {
         let calm = PreviewPresenter.windowLines(WindowRestoreReport(dryRun: true, planned: 0, moved: 0))
-        #expect(calm.map(\.text) == ["Окна уже на местах — сдвигать нечего"] && calm.map(\.tone) == [.good])
+        #expect(calm.map(\.text) == ["Окна на местах"] && calm.map(\.tone) == [.good])
         let planned = PreviewPresenter.windowLines(WindowRestoreReport(dryRun: true, planned: 9, moved: 0, reasons: [PartialReason(.otherSpace, 2)]))
-        #expect(planned.map(\.text) == ["Сдвинула бы 9 окон", "2 окна: другой стол"])
+        #expect(planned.map(\.text) == ["Сдвину 9 окон", "2 окна: на другом столе"])
         #expect(planned.map(\.tone) == [.progress, .attention])
         let zeroCount = PreviewPresenter.windowLines(WindowRestoreReport(dryRun: true, planned: 0, moved: 0, reasons: [PartialReason(.otherSpace, 0)]))
-        #expect(zeroCount.map(\.text) == ["Окна уже на местах — сдвигать нечего"], "причина с нулём окон — не причина")
+        #expect(zeroCount.map(\.text) == ["Окна на местах"], "причина с нулём окон — не причина")
     }
 
     @Test("Строки пронумерованы по порядку: список в карточке не путает одинаковые тексты")
@@ -58,60 +58,60 @@ struct PreviewTextTests {
             #expect(refused == ("Мониторы ещё меняются — повторите через несколько секунд", .attention), "\(name)")
 
             let notFound = ActionMessages.applyWindows(WindowRestoreReport(dryRun: dryRun, planned: 0, moved: 0, reasons: missed))
-            #expect(notFound == ("Сдвигать нечего, но 3 окна не нашла: приложение не запущено (2), другой стол (1)", .attention), "\(name)")
+            #expect(notFound == ("Не нашла 3 окна: программа закрыта (2), на другом столе (1)", .attention), "\(name)")
 
             let single = ActionMessages.applyWindows(WindowRestoreReport(dryRun: dryRun, planned: 0, moved: 0, reasons: [PartialReason(.appNotRunning, 2)]))
-            #expect(single == ("Сдвигать нечего, но 2 окна не нашла: приложение не запущено", .attention), "\(name): одна причина — число только в начале")
+            #expect(single == ("Не нашла 2 окна: программа закрыта", .attention), "\(name): одна причина — число только в начале")
 
             let calm = ActionMessages.applyWindows(WindowRestoreReport(dryRun: dryRun, planned: 0, moved: 0))
-            #expect(calm.tone == .neutral && calm.text.hasPrefix("Окна уже на местах"), "\(name)")
+            #expect(calm == ("Окна на местах", .neutral), "\(name)")
         }
-        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: true, planned: 9, moved: 0, reasons: missed)) == ("Сдвинула бы 9 окон", .progress))
-        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 9, moved: 9)) == ("Окна возвращены · 9 окон", .good))
+        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: true, planned: 9, moved: 0, reasons: missed)) == ("Сдвину 9 окон", .progress))
+        #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 9, moved: 9)) == ("Вернула 9 окон", .good))
         #expect(ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 9, moved: 7, reasons: missed)) == ("Вернула 7 окон из 9", .attention))
     }
 
     @Test("Заголовок и список причин: четыре причины — все названы по порядку, число окон складывается")
     func headlineAndReasonList() {
         let reasons = [PartialReason(.appNotRunning, 2), PartialReason(.otherSpace, 3), PartialReason(.minimizedOrFullscreen, 1), PartialReason(.windowNotFound, 4)]
-        #expect(ActionMessages.nothingToMoveHeadline(reasons) == "Сдвигать нечего, но 10 окон не нашла")
-        #expect(ActionMessages.nothingToMove(reasons) == "Сдвигать нечего, но 10 окон не нашла: приложение не запущено (2), другой стол (3), свёрнуто или во весь экран (1), окно не найдено, ждём его (4)")
-        #expect(ActionMessages.nothingToMoveHeadline([PartialReason(.otherSpace, 1)]) == "Сдвигать нечего, но 1 окно не нашла")
+        #expect(ActionMessages.nothingToMoveHeadline(reasons) == "Не нашла 10 окон")
+        #expect(ActionMessages.nothingToMove(reasons) == "Не нашла 10 окон: программа закрыта (2), на другом столе (3), свёрнуто или во весь экран (1), не нашла — жду (4)")
+        #expect(ActionMessages.nothingToMoveHeadline([PartialReason(.otherSpace, 1)]) == "Не нашла 1 окно")
     }
 
     // MARK: Окна неоткрытого стола
 
-    @Test("Окна известного неоткрытого стола найдены: «ждут стол 2 на левой», а что делать — по «Возвращать само»")
+    @Test("Окна известного неоткрытого стола найдены: «ждут стол 2 на левой», а что делать — по «Возвращать после сна»")
     func waitingForDesktopTexts() {
         let left = PartialReason(.otherSpace, 2, desktop: DesktopRef(number: 2, slot: "левая"))
         #expect(left.text == "2 окна ждут стол 2 на левой")
-        #expect(left.text(autoRestore: true) == "2 окна ждут стол 2 на левой: встанут, когда его откроете")
+        #expect(left.text(autoRestore: true) == "2 окна ждут стол 2 на левой: встанут, когда откроете")
         #expect(left.text(autoRestore: false) == "2 окна ждут стол 2 на левой: откройте его и нажмите «Вернуть»",
                 "в режиме тени повтор отложенных сухой: само окно не встанет")
         let laptop = PartialReason(.otherSpace, 1, desktop: DesktopRef(number: 3, slot: "ноутбук"))
-        #expect(laptop.text(autoRestore: true) == "1 окно ждёт стол 3 на ноутбуке: встанет, когда его откроете")
+        #expect(laptop.text(autoRestore: true) == "1 окно ждёт стол 3 на ноутбуке: встанет, когда откроете")
         #expect(PartialReason(.otherSpace, 1, desktop: DesktopRef(number: 2, slot: "левая 2")).text == "1 окно ждёт стол 2 на левой 2")
         #expect(PartialReason(.otherSpace, 5, desktop: DesktopRef(number: 4, slot: "Dell U2723")).text == "5 окон ждут стол 4 на мониторе «Dell U2723»")
         let unknown = PartialReason(.otherSpace, 1)
-        #expect(unknown.text == "1 окно: другой стол" && unknown.text(autoRestore: true) == unknown.text, "стол неизвестен — как раньше")
+        #expect(unknown.text == "1 окно: на другом столе" && unknown.text(autoRestore: true) == unknown.text, "стол неизвестен — как раньше")
         #expect(!PartialReason(.appNotRunning, 1, desktop: DesktopRef(number: 2, slot: "левая")).isWaitingForDesktop, "стол — только у «другой стол»")
     }
 
-    @Test("Сдвигать нечего: окна неоткрытого стола не «не нашла» — по столу, без повтора «другой стол»")
+    @Test("Сдвигать нечего: окна неоткрытого стола не «не нашла» — по столу, без повтора «на другом столе»")
     func nothingToMoveWithDesktops() {
         let desk2 = PartialReason(.otherSpace, 2, desktop: DesktopRef(number: 2, slot: "левая"))
         let desk3 = PartialReason(.otherSpace, 1, desktop: DesktopRef(number: 3, slot: "ноутбук"))
         let notRunning = PartialReason(.appNotRunning, 1)
-        #expect(ActionMessages.nothingToMoveHeadline([desk2, notRunning]) == "Сдвигать нечего, но 1 окно не нашла")
+        #expect(ActionMessages.nothingToMoveHeadline([desk2, notRunning]) == "Не нашла 1 окно")
         #expect(ActionMessages.nothingToMoveHeadline([desk2]) == "Сдвигать нечего")
         #expect(ActionMessages.nothingToMove([desk2, desk3], autoRestore: false)
-                == "Сдвигать нечего — 2 окна ждут стол 2 на левой: откройте его и нажмите «Вернуть»; 1 окно ждёт стол 3 на ноутбуке: откройте его и нажмите «Вернуть»")
+                == "2 окна ждут стол 2 на левой: откройте его и нажмите «Вернуть»; 1 окно ждёт стол 3 на ноутбуке: откройте его и нажмите «Вернуть»")
         #expect(ActionMessages.nothingToMove([notRunning, desk2], autoRestore: true)
-                == "Сдвигать нечего, но 1 окно не нашла: приложение не запущено; 2 окна ждут стол 2 на левой: встанут, когда его откроете")
+                == "Не нашла 1 окно: программа закрыта; 2 окна ждут стол 2 на левой: встанут, когда откроете")
         let banner = ActionMessages.applyWindows(WindowRestoreReport(dryRun: false, planned: 0, moved: 0, reasons: [desk2]), autoRestore: true)
-        #expect(banner == ("Сдвигать нечего — 2 окна ждут стол 2 на левой: встанут, когда его откроете", .attention))
+        #expect(banner == ("2 окна ждут стол 2 на левой: встанут, когда откроете", .attention))
         let lines = PreviewPresenter.windowLines(WindowRestoreReport(dryRun: true, planned: 0, moved: 0, reasons: [notRunning, desk2]), autoRestore: false)
-        #expect(lines.map(\.text) == ["Сдвигать нечего, но 1 окно не нашла", "1 окно: приложение не запущено",
+        #expect(lines.map(\.text) == ["Не нашла 1 окно", "1 окно: программа закрыта",
                                        "2 окна ждут стол 2 на левой: откройте его и нажмите «Вернуть»"])
     }
 
@@ -129,13 +129,13 @@ struct PreviewTextTests {
         rig.model.stop()
     }
 
-    @Test("«Применить окна»: сдвигать нечего, часть окон не нашлась — сообщение называет причины, а не «Окна уже на местах»")
+    @Test("«Вернуть только окна»: сдвигать нечего, часть окон не нашлась — сообщение называет причины, а не «Окна на местах»")
     func applyWindowsBannerNamesReasons() async {
         let rig = ModelRig()
         await rig.start()
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 0, moved: 0, reasons: missed)
         await rig.model.run(.applyWindows)
-        #expect(rig.model.banner?.text == "Сдвигать нечего, но 3 окна не нашла: приложение не запущено (2), другой стол (1)")
+        #expect(rig.model.banner?.text == "Не нашла 3 окна: программа закрыта (2), на другом столе (1)")
         #expect(rig.model.banner?.tone == .attention)
         #expect(rig.model.lastAction?.text == rig.model.banner?.text, "и в меню то же")
         rig.model.stop()

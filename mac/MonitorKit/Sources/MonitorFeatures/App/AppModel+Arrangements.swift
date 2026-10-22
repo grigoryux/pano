@@ -3,7 +3,7 @@ import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Несколько расстановок окон на один набор экранов (решение владельца 21.10.2026): «Работа», «Монтаж» — разные положения окон
-// по рабочим столам для тех же мониторов. Выбранную возвращают «Вернуть» и «Возвращать само», «Запомнить» обновляет выбранную,
+// по рабочим столам для тех же мониторов. Выбранную возвращают «Вернуть» и «Возвращать после сна», «Запомнить» обновляет выбранную,
 // «Запомнить как новую» добавляет ещё одну. Включить другую — одно нажатие: выбрать и сразу поставить окна, как в ней.
 // И выбор разрешения экрана: ставится и сразу запоминается в раскладке набора.
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -21,8 +21,8 @@ extension AppModel {
     /// Выбранная расстановка подключённого набора.
     public var activeArrangement: ArrangementInfo? { arrangements.first(where: \.isActive) }
 
-    /// Имя выбранной расстановки, когда их больше одной: итоги и состояние называют её («Расстановка «Работа» возвращена»).
-    /// Одна — без имени: выбирать не из чего.
+    /// Имя выбранной расстановки, когда их больше одной: подсказки у «Запомнить» и «Вернуть» называют её. Одна — без имени: выбирать
+    /// не из чего.
     public var activeArrangementNameIfMany: String? { arrangements.count > 1 ? activeArrangement?.name : nil }
 
     /// «Запомнить как новую»: как «Запомнить», но окна нужны обязательно (без права расстановка была бы пустой).
@@ -36,15 +36,12 @@ extension AppModel {
     /// Почему другую расстановку сейчас не включить (подсказка у капсул); `nil` — можно.
     public var switchArrangementHint: String? {
         guard !canSwitchArrangement else { return nil }
-        return windowsHint ?? layoutHint ?? "Сейчас окна не поставить — подождите несколько секунд"
+        return windowsHint ?? layoutHint ?? "Подождите пару секунд"
     }
 
-    /// Имя новой расстановки: «Расстановка N» — первое свободное (так же считает слой окон).
+    /// Имя новой расстановки: по порядку («Третья»), первое свободное — так же считает слой окон.
     func nextArrangementName() -> String {
-        let taken = Set(arrangements.map(\.name))
-        var number = arrangements.count + 1
-        while taken.contains("Расстановка \(number)") { number += 1 }
-        return "Расстановка \(number)"
+        ArrangementNames.next(taken: arrangements.map(\.name))
     }
 
     /// «Запомнить как новую»: раскладка экранов (она общая для расстановок набора), затем окна — новой расстановкой.
@@ -132,10 +129,10 @@ extension AppModel {
 
     /// Чем плохо имя (текст для владельца); `nil` — годится.
     static func renameProblem(_ name: String, id: String, among list: [ArrangementInfo]) -> String? {
-        if name.isEmpty { return "Имя расстановки не может быть пустым" }
-        if name.count > maximumArrangementName { return "Имя длиннее \(maximumArrangementName) знаков — сократите его" }
+        if name.isEmpty { return "Впишите имя" }
+        if name.count > maximumArrangementName { return "Имя — не длиннее \(maximumArrangementName) знаков" }
         if list.contains(where: { $0.id != id && $0.name.compare(name, options: .caseInsensitive) == .orderedSame }) {
-            return "Расстановка «\(name)» уже есть — выберите другое имя"
+            return "«\(name)» уже есть — нужно другое имя"
         }
         return nil
     }
@@ -167,9 +164,9 @@ extension AppModel {
         let result = await windows.deleteArrangement(id)
         await reloadProfiles()
         if result.isSuccess {
-            var text = "Расстановка" + (item.map { " «\($0.name)»" } ?? "") + " удалена"
+            var text = item.map { "Удалила расстановку «\($0.name)»" } ?? "Удалила расстановку"
             if item?.isActive == true {
-                if let now = activeArrangement { text += " · выбрана «\(now.name)»" }
+                if let now = activeArrangement { text += " · теперь «\(now.name)»" }
                 preview = nil  // «Что изменится» считалось по удалённой
             }
             show((text, .neutral))
@@ -206,11 +203,11 @@ extension AppModel {
     public var modeUnavailableReason: String? {
         guard let lock = modeLock else { return nil }
         switch lock {
-        case .displaysBusy, .assembling, .layerDown: return layoutHint ?? "Мониторы ещё меняются — подождите несколько секунд"
-        case .waitingForMonitors: return "Подключены не все мониторы набора — подождите, пока подключатся все"
-        case .nothingSaved: return "Сначала «Запомнить»: разрешение запоминается вместе с положением этих мониторов"
-        case .differs: return "Мониторы стоят не так, как запомнено: сначала «Вернуть» (или «Запомнить», если так и надо)"
-        case .notConfirmed: return "Положение мониторов не удалось подтвердить: сначала «Вернуть»"
+        case .displaysBusy, .assembling, .layerDown: return layoutHint ?? "Мониторы ещё подключаются"
+        case .waitingForMonitors: return "Подключены не все мониторы"
+        case .nothingSaved: return "Сначала нажмите «Запомнить»"
+        case .differs: return "Мониторы стоят не так — сначала «Вернуть» или «Запомнить»"
+        case .notConfirmed: return "Сначала нажмите «Вернуть»"
         }
     }
 

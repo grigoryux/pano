@@ -122,7 +122,7 @@ struct PreviewCard: View {
                     .registerFrame("preview.close")
                 }
                 if preview.layout == nil && preview.windows == nil {
-                    HintLine(text: "Сравнивать не с чем: положение этих мониторов не запомнено.")
+                    HintLine(text: "Сравнивать не с чем: мониторы ещё не запомнены.")
                 } else {
                     if let layout = preview.layout {
                         section("Мониторы") {

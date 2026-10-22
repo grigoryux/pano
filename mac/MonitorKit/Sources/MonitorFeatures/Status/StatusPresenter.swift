@@ -1,4 +1,5 @@
 import Foundation
+import MonitorDesign
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Как состояние выглядит для человека: заголовок, пояснение, значок, смысл цвета, значок в строке меню с «3/4».
@@ -79,6 +80,19 @@ public struct StatusPresentation: Sendable, Equatable {
     }
 }
 
+/// Шаг настройки монитора через DisplayLink (новый Mac): установить DisplayLink Manager, запустить его, разрешить ему запись экрана. По
+/// одному шагу за раз — заголовок и одна кнопка (владелец 22.10.2026: «минимум действий и когнитивной нагрузки»).
+public enum DisplayLinkSetup: Sendable, Equatable {
+    /// Адаптер DisplayLink подключён, а DisplayLink Manager не установлен.
+    case notInstalled
+    /// Установщик скачан и открыт — человек проходит его шаги.
+    case installerOpened
+    /// Установлен, но не запущен (и кого ждём, не известно — иначе об этом говорит «Ждём …»).
+    case off
+    /// Запущен и адаптер подключён, а монитор через DisplayLink так ни разу и не появился: почти всегда — нет разрешения на запись экрана.
+    case noPicture
+}
+
 public enum StatusPresenter {
     /// Кого не хватает в наборе: по имени (когда понятно, кого), подключён ли он через DisplayLink (после сна такие мониторы приходят
     /// позже) и не выключен ли DisplayLink Manager (без него монитор не появится вовсе — тогда кнопка «Запустить DisplayLink Manager»).
@@ -94,36 +108,38 @@ public enum StatusPresenter {
         }
     }
 
-    /// Призыв «Запустить DisplayLink Manager»: программа DisplayLink Manager выключена, а ждут монитор, подключённый через DisplayLink.
+    /// Призыв «Запустить DisplayLink Manager» — полным именем программы, как она называется в «Программах» (словарь окна, проверка
+    /// дизайна 21.10.2026): DisplayLink Manager выключен, а без него монитор через DisplayLink не появится.
     static let startDisplayLink = StatusCallToAction(title: "Запустить DisplayLink Manager", command: .startDisplayLink)
 
     /// Значок в строке меню, когда нужен доступ к окнам: основной значок программы с восклицательным знаком (монитор с замком
     /// читался как «экран заблокирован»).
     static let permissionGlyph = MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark"))
 
+    /// Тексты — коротко (владелец 22.10.2026: «коротко и предельно понятно»): заголовок — состояние в несколько слов, пояснение — только
+    /// когда без него непонятно, что делать.
     /// - Parameters:
     ///   - now: «сейчас» — от него считаются секунды ожидания.
     ///   - timeZone: пояс для «сегодня в 14:32» (в тестах задан явно).
-    ///   - autoRestore: включено ли «Возвращать само». От него зависит, что обещают тексты: при выключенном программа мониторы
-    ///     на места не ставит, а только показывает, что изменится, — обещать «поставлю» нельзя. Умолчание — выключено (так и в настройках).
+    ///   - autoRestore: включено ли «Возвращать после сна». От него зависит, что обещают тексты: при выключенном программа мониторы
+    ///     на места сама не ставит — обещать «поставлю» нельзя. Умолчание — выключено (так и в настройках).
     ///   - misplacedWindows: окна открытых столов не на своих местах (`DesksSnapshot.misplacedOnOpenDesktops`). В спокойном
-    ///     состоянии («всё на месте», «расстановка возвращена») заголовок тогда говорит про эти окна: зелёная галочка спорила бы
-    ///     с оранжевыми рамками на столе. Остальные состояния важнее и остаются как есть.
-    /// - Parameter arrangement: выбранная расстановка, когда их у набора несколько: «Расстановка «Работа» возвращена» — видно, какая
-    ///   вернулась после сна (ради этого их и заводят). Одна — без имени.
-    /// - Parameter missing: кого не хватает в наборе (для «Ждём TriFold-R» и «Подключено N из M мониторов»).
-    /// - Parameter waitLimit: сколько секунд программа ждёт недостающий монитор (настройка «Ожидание недостающего монитора»):
-    ///   «Ждём TriFold-R · 7 с из 45». `nil` — без предела: «7 с».
+    ///     состоянии заголовок тогда говорит про эти окна: зелёная галочка спорила бы с оранжевыми рамками на столе.
+    ///   - missing: кого не хватает в наборе (для «Ждём TriFold-R» и «Подключено 3 из 4 мониторов»).
+    ///   - setup: шаг настройки DisplayLink — важнее спокойных состояний, «не запомнено», «нужен доступ» и ожидания (без драйвера монитор
+    ///     не появится вовсе); уступает только работе («Возвращаю…»), «стоят не так» и сбоям.
     public static func present(
         _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0,
-        arrangement: String? = nil, missing: MissingScreen? = nil, waitLimit: Int? = nil
+        missing: MissingScreen? = nil, setup: DisplayLinkSetup? = nil
     ) -> StatusPresentation {
+        // «Выключен» с известным пропавшим монитором точнее скажет само ожидание: «Ждём TriFold-R · 7 с / Выключен DisplayLink Manager…».
+        if let setup, status.yieldsToSetup, !(setup == .off && missing?.displayLinkOff == true) { return displayLink(setup) }
         if misplacedWindows > 0, status.isCalm { return misplaced(misplacedWindows) }
         switch status {
         case .needsPermission(.notGranted):
             return StatusPresentation(
                 title: "Нужен доступ к окнам",
-                subtitle: "Выдайте «Универсальный доступ» — без него окна не вернуть",
+                subtitle: "Без него окна не вернуть",
                 compact: "Нужен доступ",
                 symbol: "accessibility",
                 tone: .attention,
@@ -133,8 +149,8 @@ public enum StatusPresenter {
             )
         case .needsPermission(.grantedToEarlierBuild):
             return StatusPresentation(
-                title: "Нужно включить доступ заново",
-                subtitle: "macOS забыла разрешение после обновления. Выключите и снова включите PANO в списке «Универсальный доступ»",
+                title: "Включите доступ заново",
+                subtitle: "macOS сбросила его после обновления",
                 compact: "Нужен доступ",
                 symbol: "accessibility",
                 tone: .attention,
@@ -142,30 +158,30 @@ public enum StatusPresenter {
                 // Запрос тут не поможет (macOS его не покажет): нужен переключатель в настройках — к нему ведёт панель «Права».
                 callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
             )
-        case .idle:
+        case .idle, .paused:
+            // Само выключено — это видно по переключателю «Возвращать после сна» рядом и по паузе на значке в строке меню.
             return StatusPresentation(
                 title: "Всё на месте",
-                subtitle: "Слежу за мониторами и окнами",
+                subtitle: nil,
                 compact: "Всё на месте",
                 symbol: "checkmark.circle.fill",
                 tone: .good,
-                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol)
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: status == .paused ? .symbol("pause.fill") : nil)
             )
         case .settling:
             return StatusPresentation(
-                title: "Мониторы меняются",
-                subtitle: "Жду, пока всё успокоится",
-                compact: "Мониторы меняются",
+                title: "Мониторы подключаются…",
+                subtitle: nil,
+                compact: "Подключаются…",
                 symbol: "hourglass",
                 tone: .progress,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("ellipsis"))
             )
         case .restoring(0, _):
             // «0 из 2» не бывает настоящим числом: положение мониторов пишется одной транзакцией, и «сделано» у неё нет (а у окон в
-            // самом начале возврата ещё ни одно не встало). Счётчик — только когда он правда считает; иначе просто «Возвращаю…».
-            // Это и мониторы, и окна, поэтому заголовок — про всё сразу.
+            // самом начале возврата ещё ни одно не встало). Счётчик — только когда он правда считает.
             return StatusPresentation(
-                title: "Возвращаю всё на места",
+                title: "Возвращаю на места…",
                 subtitle: nil,
                 compact: "Возвращаю…",
                 symbol: "arrow.counterclockwise",
@@ -174,7 +190,7 @@ public enum StatusPresenter {
             )
         case .restoring(let done, let total):
             return StatusPresentation(
-                title: "Возвращаю расстановку" + (arrangement.map { " «\($0)»" } ?? ""),
+                title: "Возвращаю окна",
                 subtitle: RussianText.outOf(done, total),
                 compact: "Возвращаю · \(RussianText.outOf(done, total))",
                 symbol: "arrow.counterclockwise",
@@ -182,30 +198,19 @@ public enum StatusPresenter {
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(done)/\(total)"))
             )
         case .applied(let at):
-            let when = at.map { capitalized(RussianText.dayAndClock($0, now: now, timeZone: timeZone)) } ?? "Только что"
             return StatusPresentation(
-                title: "Расстановка" + (arrangement.map { " «\($0)»" } ?? "") + " возвращена",
-                subtitle: when,
+                title: "Всё на месте",
+                subtitle: "Вернула " + (at.map { RussianText.dayAndClock($0, now: now, timeZone: timeZone) } ?? "только что"),
                 compact: "Вернула",
                 symbol: "checkmark.circle.fill",
                 tone: .good,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("checkmark"))
             )
-        case .paused:
+        case .layoutDiffers:
             return StatusPresentation(
-                title: "Само не возвращаю",
-                subtitle: "Без «Вернуть» ничего не двигаю. Включите «Возвращать само», когда проверите",
-                compact: "Выключено",
-                symbol: "pause.circle.fill",
-                tone: .neutral,
-                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("pause.fill"))
-            )
-        case .layoutDiffers(let changes):
-            return StatusPresentation(
-                title: "Мониторы стоят не так, как запомнено",
-                subtitle: autoRestore
-                    ? "Сдвинула бы \(RussianText.monitors(changes))"
-                    : "Само не возвращаю: сдвинула бы \(RussianText.monitors(changes)). Нажмите «Вернуть»",
+                title: "Мониторы стоят не так",
+                // Само включено — встанут сами; выключено — нужна кнопка.
+                subtitle: autoRestore ? nil : "Нажмите «Вернуть»",
                 compact: "Мониторы не на местах",
                 symbol: "arrow.left.arrow.right",
                 tone: .attention,
@@ -216,41 +221,35 @@ public enum StatusPresenter {
             let subtitle: String
             var action = StatusCallToAction(title: "Запомнить", command: .remember)
             if let missing, missing.displayLinkOff {
-                subtitle = "Нет \(missing.name): выключен DisplayLink Manager — без него этот монитор не появится"
+                subtitle = "Выключен DisplayLink Manager — без него \(missing.name) не появится"
                 action = Self.startDisplayLink
             } else if let missing, missing.viaDisplayLink {
-                subtitle = "Нет \(missing.name) — он работает через DisplayLink: проверьте его провод USB-C. Если так и надо, нажмите «Запомнить»"
+                subtitle = "Проверьте провод \(missing.name) или нажмите «Запомнить»"
             } else {
                 // «Запомнить» на неполном наборе запоминает его отдельно: большой набор остаётся как был.
-                let whom = missing?.name ?? "недостающий монитор"
-                subtitle = "Подключите \(whom) или нажмите «Запомнить» — этот набор мониторов запомнится отдельно"
+                subtitle = "Подключите \(missing?.name ?? "недостающий монитор") или нажмите «Запомнить»"
             }
             return StatusPresentation(
                 title: "Подключено \(RussianText.monitorsOutOf(have, want))",
                 subtitle: subtitle,
-                compact: "Неполный набор",
+                compact: "Не все мониторы",
                 symbol: "display.trianglebadge.exclamationmark",
                 tone: .attention,
                 glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(have)/\(want)")),
                 callToAction: action
             )
         case .assembling(let have, let want, let since):
-            let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)), of: waitLimit)
+            let waited = RussianText.elapsed(Int(now.timeIntervalSince(since)))
             // Не хватает одного и понятно, кого, — ждём его по имени: «Ждём TriFold-R», иначе — сколько ещё: «Ждём ещё 2 монитора».
             let named = want - have == 1 ? missing : nil
             let whom = named?.name ?? "ещё \(RussianText.monitors(max(1, want - have)))"
-            let subtitle: String
+            var subtitle: String?
             var action: StatusCallToAction?
             if let missing, missing.displayLinkOff {
                 subtitle = "Выключен DisplayLink Manager — без него \(missing.name) не появится"
                 action = Self.startDisplayLink
-            } else if let missing, missing.viaDisplayLink {
-                subtitle = "\(missing.name) работает через DisplayLink — после сна такие мониторы появляются позже. "
-                    + (autoRestore ? "Мониторы поставлю на места, когда он появится" : "Когда появится, покажу, что изменится")
-            } else {
-                subtitle = autoRestore
-                    ? "Мониторы поставлю на места, когда подключатся все"
-                    : "Когда подключатся все мониторы, покажу, что изменится"
+            } else if let named, named.viaDisplayLink {
+                subtitle = "Он через DisplayLink — появляется позже"
             }
             return StatusPresentation(
                 title: "Ждём \(whom) · \(waited)",
@@ -272,9 +271,9 @@ public enum StatusPresenter {
             )
         case .noProfile:
             return StatusPresentation(
-                title: "Этот набор мониторов ещё не запомнен",
+                title: "Мониторы ещё не запомнены",
                 // «Запомнить» запоминает и мониторы, и окна одним нажатием.
-                subtitle: "Расставьте окна как нужно и нажмите «Запомнить»",
+                subtitle: "Расставьте окна и нажмите «Запомнить»",
                 compact: "Не запомнено",
                 symbol: "square.and.arrow.down",
                 tone: .progress,
@@ -283,8 +282,8 @@ public enum StatusPresenter {
             )
         case .failed(.storeCorrupt):
             return StatusPresentation(
-                title: "Файл с положением мониторов повреждён",
-                subtitle: "Старый файл отложен в сторону, само не возвращаю. Нажмите «Запомнить», чтобы записать заново",
+                title: "Файл с мониторами повреждён",
+                subtitle: "Нажмите «Запомнить» — запишу заново",
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
@@ -294,7 +293,7 @@ public enum StatusPresenter {
         case .failed(.axUnresponsive):
             return StatusPresentation(
                 title: "Окна не отвечают",
-                subtitle: "macOS не ответила на запрос к окнам. Подождите или проверьте доступ",
+                subtitle: "Подождите или проверьте доступ",
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
@@ -303,7 +302,7 @@ public enum StatusPresenter {
             )
         case .failed(.displayLayer(let reason)):
             return StatusPresentation(
-                title: "PANO не следит за мониторами",
+                title: "PANO не видит мониторы",
                 subtitle: capitalized(reason),
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",
@@ -313,7 +312,7 @@ public enum StatusPresenter {
             )
         case .failed(.displayApplyFailed(let reason)):
             return StatusPresentation(
-                title: "Не получилось поставить мониторы на места",
+                title: "Мониторы не встали на места",
                 subtitle: capitalized(reason),
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",
@@ -323,7 +322,7 @@ public enum StatusPresenter {
             )
         case .failed(.windowLayer(let reason)):
             return StatusPresentation(
-                title: "PANO не следит за окнами",
+                title: "PANO не видит окна",
                 subtitle: capitalized(reason),
                 compact: "Ошибка",
                 symbol: "exclamationmark.octagon.fill",
@@ -336,15 +335,38 @@ public enum StatusPresenter {
 
     private static let failureGlyph = MenuBarGlyph(symbol: "display.trianglebadge.exclamationmark")
 
+    /// Шаг настройки DisplayLink: что не так — заголовком, почему это важно — пояснением, что сделать — одной кнопкой.
+    static func displayLink(_ setup: DisplayLinkSetup) -> StatusPresentation {
+        let why = "Без него монитор через DisplayLink не включится"
+        let (title, subtitle, action): (String, String, StatusCallToAction) = switch setup {
+        case .notInstalled:
+            ("Нужен DisplayLink Manager", why, StatusCallToAction(title: "Установить", command: .installDisplayLink))
+        case .installerOpened:
+            ("Установите DisplayLink Manager", "Пройдите шаги установщика — он открыт", StatusCallToAction(title: "Скачать заново", command: .installDisplayLink))
+        case .off:
+            ("DisplayLink Manager выключен", why, startDisplayLink)
+        case .noPicture:
+            ("Монитор через DisplayLink не включился", "Разрешите DisplayLink Manager запись экрана",
+             StatusCallToAction(title: "Открыть настройки", command: .openScreenRecordingSettings))
+        }
+        return StatusPresentation(
+            title: title,
+            subtitle: subtitle,
+            compact: "Нужен DisplayLink",
+            symbol: PanoIcon.displayLink,
+            tone: .attention,
+            glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark")),
+            callToAction: action
+        )
+    }
+
     /// Спокойно по мониторам, но окна открытых столов стоят не там, где запомнены (сдвинули руками, открыли новые): что делать —
-    /// выбор владельца, поэтому обе кнопки названы, а ни одна не навязана. Цвет — «не на месте», как рамки на столе.
+    /// выбор владельца, поэтому вопрос, а не совет — ответ на него две кнопки рядом. Цвет — «не на месте», как рамки на столе.
     static func misplaced(_ count: Int) -> StatusPresentation {
         let one = RussianText.plural(count, one: true, few: false, many: false)
         return StatusPresentation(
-            title: one ? "\(RussianText.windows(count)) не на своём месте" : "\(RussianText.windows(count)) не на своих местах",
-            subtitle: one
-                ? "«Вернуть» поставит его обратно, «Запомнить» запомнит так"
-                : "«Вернуть» поставит их обратно, «Запомнить» запомнит так",
+            title: "\(RussianText.windows(count)) " + RussianText.plural(count, one: "сдвинуто", few: "сдвинуты", many: "сдвинуто"),
+            subtitle: one ? "Вернуть его на место или запомнить так?" : "Вернуть их на места или запомнить так?",
             compact: "Окна не на местах",
             symbol: "macwindow",
             tone: .attention,
@@ -355,7 +377,7 @@ public enum StatusPresenter {
     /// Причины одной строкой: первые две, остальные — «и ещё N». Окна неоткрытого стола — с тем, что делать (по режиму).
     static func partialSubtitle(_ reasons: [PartialReason], autoRestore: Bool = false) -> String {
         let reasons = reasons.filter { $0.count > 0 }
-        guard !reasons.isEmpty else { return "Остальные окна не нашлись" }
+        guard !reasons.isEmpty else { return "Остальные не нашла" }
         let shown = reasons.prefix(2).map { $0.text(autoRestore: autoRestore) }.joined(separator: "; ")
         let rest = reasons.count - 2
         return rest > 0 ? "\(shown); и ещё \(rest)" : shown

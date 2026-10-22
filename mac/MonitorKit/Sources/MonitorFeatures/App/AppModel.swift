@@ -104,6 +104,19 @@ public final class AppModel {
     /// Какие экраны и какого размера были, когда читались разрешения (`modeOptionsKeyNow`).
     @ObservationIgnored var modeOptionsKey: [SlotID: CGSize]?
 
+    // MARK: Настройка DisplayLink (новый Mac)
+    /// Установщик DisplayLink Manager скачан и открыт в этом запуске: пока его не прошли, окно говорит «Пройдите шаги установщика».
+    public internal(set) var displayLinkInstallerOpened = false
+    /// Сколько скачано (0…1), пока идёт «Установить».
+    public internal(set) var displayLinkDownload: Double?
+    /// DisplayLink Manager запущен, адаптер подключён, а монитор через DisplayLink так и не появился дольше `displayLinkPictureGrace`.
+    public internal(set) var displayLinkNoPicture = false
+    @ObservationIgnored var displayLinkNoPictureSince: Date?
+    /// Монитор через DisplayLink в этом запуске уже показывался: значит, разрешение есть, и пропажа — это провод или сон, а не настройка.
+    @ObservationIgnored var displayLinkPictureSeen = false
+    /// Открыть раздел «Системных настроек» (по нажатию владельца). В программе его ставит оболочка, в тестах — пусто или запись вызовов.
+    @ObservationIgnored public var openSystemSettings: @MainActor (URL) -> Void = { _ in }
+
     public var selectedPane: Pane = .now {
         didSet {
             if selectedPane != .now { inspectorPane = selectedPane }
@@ -183,11 +196,9 @@ public final class AppModel {
     public var presentation: StatusPresentation {
         // Окна не на своих местах — только пока окно открыто: тогда слой окон следит за столами и число свежее. С закрытым окном
         // слой окна не держит (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
-        // Предел ожидания недостающего монитора — из настроек («Ждём TriFold-R · 7 с из 45»).
         StatusPresenter.present(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore,
-            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, arrangement: activeArrangementNameIfMany,
-            missing: missingScreen, waitLimit: settings.tuning.partialSetSeconds)
+            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, missing: missingScreen, setup: displayLinkSetup)
     }
 
     public var actionContext: ActionContext {
@@ -356,6 +367,7 @@ public final class AppModel {
         // Не менять значение, когда оно то же: опрос раз в 4 с иначе перерисовывал бы страницу впустую.
         let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList, displayLink: shown.displayLink)
         if fresh != canvas { canvas = fresh }
+        updateDisplayLinkPicture()
         dropStalePreview()
         dropStaleViewedDesktops()
         applyDimming()

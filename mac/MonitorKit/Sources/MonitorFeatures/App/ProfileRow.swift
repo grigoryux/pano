@@ -22,23 +22,14 @@ public struct ProfileRow: Sendable, Equatable, Identifiable {
     /// «4 монитора».
     public var title: String { RussianText.monitors(screens.count) }
 
-    /// «Мониторы запомнены сегодня в 15:30».
-    public func layoutLine(now: Date, timeZone: TimeZone = .current) -> String {
-        guard let savedAt else { return "Мониторы запомнены" }
-        return "Мониторы запомнены \(RussianText.dayAndClock(savedAt, now: now, timeZone: timeZone))"
-    }
-
-    /// «9 окон запомнено сегодня в 15:31» (окна выбранной расстановки, запомненные кнопкой); без неё — «4 окна — PANO запомнила сама
-    /// 17.10 в 08:32» (последняя удачная расстановка, которую программа запоминает сама); иначе — «Окна не запомнены».
-    public func windowsLine(now: Date, timeZone: TimeZone = .current) -> String {
-        if let count = windows?.pinnedCount, let at = windows?.pinnedAt {
-            let verb = RussianText.plural(count, one: "запомнено", few: "запомнены", many: "запомнено")
-            return "\(RussianText.windows(count)) \(verb) \(RussianText.dayAndClock(at, now: now, timeZone: timeZone))"
-        }
-        if let count = windows?.lastGoodCount, let at = windows?.lastGoodAt {
-            return "\(RussianText.windows(count)) — PANO запомнила сама \(RussianText.dayAndClock(at, now: now, timeZone: timeZone))"
-        }
-        return "Окна не запомнены"
+    /// Одной строкой (владелец 22.10.2026: меньше текста): «Запомнено сегодня в 15:30 · 9 окон» (окна выбранной расстановки, запомненные
+    /// кнопкой); без неё — «… · 4 окна, запомнила сама» (последняя удачная расстановка, которую программа запоминает сама); окон нет —
+    /// «… · окна не запомнены».
+    public func summaryLine(now: Date, timeZone: TimeZone = .current) -> String {
+        let when = savedAt.map { "Запомнено " + RussianText.dayAndClock($0, now: now, timeZone: timeZone) } ?? "Запомнено"
+        if let count = windows?.pinnedCount, windows?.pinnedAt != nil { return when + " · " + RussianText.windows(count) }
+        if let count = windows?.lastGoodCount, windows?.lastGoodAt != nil { return when + " · " + RussianText.windows(count) + ", запомнила сама" }
+        return when + " · окна не запомнены"
     }
 
     /// Склеивает раскладки и окна по отпечатку набора. Порядок: набор, подключённый сейчас, первым, дальше — от свежих к старым.

@@ -116,8 +116,8 @@ struct LayerBusyTests {
         }
         #expect(model.status == .failed(.axUnresponsive))
         #expect(!model.availability.saveLayout && !model.availability.applyLayout)
-        #expect(model.layoutHint == "Подождите: мониторы ещё меняются", "кнопки выключены не молча, хотя общее состояние — отказ окон")
-        #expect(model.windowsHint == "macOS не отвечает на запросы к окнам")
+        #expect(model.layoutHint == "Мониторы ещё подключаются", "кнопки выключены не молча, хотя общее состояние — отказ окон")
+        #expect(model.windowsHint == "Окна не отвечают")
         #expect(model.menuSpec.command(.remember)?.enabled == false && model.menuSpec.command(.restore)?.enabled == false,
                 "в панели из строки меню «Запомнить» и «Вернуть» погашены тем же правилом")
     }
@@ -128,17 +128,17 @@ struct LayerBusyTests {
     func hintsFollowLayerBusy() {
         let masked = RestoreStatus.failed(.axUnresponsive)
         let displayBusy = ActionContext(setIsComplete: false, displayBusy: true)
-        #expect(ActionHints.displays(status: masked, context: displayBusy) == "Подождите: мониторы ещё меняются")
-        #expect(ActionHints.displays(status: .assembling(have: 3, want: 4, since: now), context: displayBusy) == "Ждём остальные мониторы набора")
+        #expect(ActionHints.displays(status: masked, context: displayBusy) == "Мониторы ещё подключаются")
+        #expect(ActionHints.displays(status: .assembling(have: 3, want: 4, since: now), context: displayBusy) == "Ждём остальные мониторы")
         let late = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false)
         #expect(ActionHints.displays(status: .assembling(have: 3, want: 4, since: now), context: displayBusy, missing: late) == "Ждём TriFold-R",
                 "кого ждём, известно — по имени, а не «остальные мониторы»")
-        #expect(ActionHints.displays(status: .restoring(done: 0, total: 2), context: displayBusy) == "Идёт возврат — подождите")
+        #expect(ActionHints.displays(status: .restoring(done: 0, total: 2), context: displayBusy) == "Возвращаю — подождите")
 
         let windowsBusy = ActionContext(windowsBusy: true)
         #expect(ActionHints.displays(status: .restoring(done: 1, total: 9), context: windowsBusy) == nil, "мониторы не заняты — подсказки нет")
-        #expect(ActionHints.windows(status: .restoring(done: 1, total: 9), context: windowsBusy) == "Идёт возврат окон — подождите")
-        #expect(ActionHints.windows(status: .settling, context: ActionContext(displayBusy: true)) == "Подождите: мониторы ещё меняются")
+        #expect(ActionHints.windows(status: .restoring(done: 1, total: 9), context: windowsBusy) == "Возвращаю окна — подождите")
+        #expect(ActionHints.windows(status: .settling, context: ActionContext(displayBusy: true)) == "Мониторы ещё подключаются")
     }
 
     @Test("Неполный набор, запомненный целиком: «„Вернуть“ заработает, когда подключится TriFold-R», а не «ничего не запомнено»")
@@ -150,9 +150,9 @@ struct LayerBusyTests {
         #expect(ActionHints.displays(status: status, context: waiting) == "«Вернуть» заработает, когда подключатся все мониторы",
                 "кого не хватает, не понять — без имени")
         let nothing = ActionContext(hasLayoutProfile: false, setIsComplete: false)
-        #expect(ActionHints.displays(status: status, context: nothing) == "Этот набор мониторов ещё не запомнен", "и правда ничего нет")
+        #expect(ActionHints.displays(status: status, context: nothing) == "Мониторы ещё не запомнены", "и правда ничего нет")
         let complete = ActionContext(hasLayoutProfile: false, setIsComplete: true, savedLayoutWaitsForScreens: true)
-        #expect(ActionHints.displays(status: .noProfile, context: complete) == "Этот набор мониторов ещё не запомнен", "набор полный: ждать нечего")
+        #expect(ActionHints.displays(status: .noProfile, context: complete) == "Мониторы ещё не запомнены", "набор полный: ждать нечего")
         let have = ActionContext(hasLayoutProfile: true, setIsComplete: false)
         #expect(ActionHints.displays(status: status, context: have, missing: right) == "«Вернуть» заработает, когда подключится TriFold-R")
     }
@@ -171,6 +171,6 @@ struct LayerBusyTests {
             $0.canvas = MonitorFixtures.completeSet
         }
         #expect(!nothing.actionContext.savedLayoutWaitsForScreens)
-        #expect(nothing.layoutHint == "Этот набор мониторов ещё не запомнен")
+        #expect(nothing.layoutHint == "Мониторы ещё не запомнены")
     }
 }

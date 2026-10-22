@@ -35,8 +35,8 @@ struct ArrangementsReviewTests {
         #expect(rig.model.profiles.filter(\.isCurrent).map(\.id) == ["2be8d5a90c11"], "«Подключён сейчас» — ровно у одного набора")
         #expect(rig.model.arrangements.map(\.name) == ["Без правой"], "капсулы — расстановки набора, по которому работает слой окон")
         await rig.model.run(.saveNewArrangement)
-        #expect(rig.windows.calls.contains(.saveNewArrangement("Расстановка 2")), "имя считается по расстановкам этого набора")
-        #expect(rig.model.arrangements.map(\.name) == ["Без правой", "Расстановка 2"], "новая — у того же набора: капсула появилась")
+        #expect(rig.windows.calls.contains(.saveNewArrangement("Вторая")), "имя считается по расстановкам этого набора")
+        #expect(rig.model.arrangements.map(\.name) == ["Без правой", "Вторая"], "новая — у того же набора: капсула появилась")
         rig.model.stop()
     }
 
@@ -173,11 +173,11 @@ struct ArrangementsReviewTests {
         rig.model.arrangementDraft = String(repeating: "я", count: 41)
         rig.model.commitRename()
         #expect(rig.model.renamingArrangement == "arr-edit" && rig.model.arrangementDraft.count == 41, "набранное не пропало")
-        #expect(rig.model.banner?.text == "Имя длиннее 40 знаков — сократите его", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Имя — не длиннее 40 знаков", "\(rig.model.banner as Any)")
         rig.model.arrangementDraft = "работа"
         rig.model.commitRename()
         #expect(rig.model.renamingArrangement == "arr-edit", "имя как у «Работа» — поле остаётся")
-        #expect(rig.model.banner?.text == "Расстановка «работа» уже есть — выберите другое имя", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "«работа» уже есть — нужно другое имя", "\(rig.model.banner as Any)")
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains { if case .renameArrangement = $0 { true } else { false } })
         rig.model.cancelRename()
@@ -266,7 +266,7 @@ struct ArrangementsReviewTests {
         #expect(rig.model.renamingArrangement == nil)
         await window.settle(200)
         #expect(await window.click("arrangements.new"))
-        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Расстановка 3")) })
+        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третья")) })
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains { if case .deleteArrangement = $0 { true } else { false } })
         #expect(!rig.windows.calls.contains { if case .renameArrangement = $0 { true } else { false } })
@@ -284,7 +284,7 @@ struct ArrangementsReviewTests {
         await rig.model.confirmArrangementDeletion()
         #expect(rig.windows.calls.contains(.deleteArrangement("arr-work")))
         #expect(rig.model.activeArrangement?.name == "Монтаж")
-        #expect(rig.model.banner?.text == "Расстановка «Работа» удалена · выбрана «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Удалила расстановку «Работа» · теперь «Монтаж»", "\(rig.model.banner as Any)")
         #expect(rig.model.preview == nil)
         rig.model.stop()
     }
@@ -298,23 +298,24 @@ struct ArrangementsReviewTests {
         await rig.start()
         #expect(rig.model.activeArrangementNameIfMany == nil)
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Расстановка запомнена · 4 монитора · 9 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила", "\(rig.model.banner as Any)")
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
         await rig.model.run(.restore)
-        #expect(rig.model.banner?.text == "Расстановка возвращена · 3 окна", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Вернула на места", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
-    @Test("После возврата состояние называет выбранную расстановку, когда их несколько; одна — без имени")
-    func statusNamesArrangement() async {
+    @Test("После возврата состояние — «Всё на месте» и когда вернула, без имени расстановки: оно рядом на капсуле, а «Расстановка «Расстановка 2» возвращена» владелец не понял")
+    func statusDoesNotRepeatArrangement() async {
         let now = MonitorFixtures.referenceNow
-        #expect(StatusPresenter.present(.applied(at: nil), now: now, arrangement: "Работа").title == "Расстановка «Работа» возвращена")
-        #expect(StatusPresenter.present(.applied(at: nil), now: now).title == "Расстановка возвращена")
-        #expect(StatusPresenter.present(.restoring(done: 1, total: 3), now: now, arrangement: "Работа").title == "Возвращаю расстановку «Работа»")
+        let applied = StatusPresenter.present(.applied(at: nil), now: now)
+        #expect(applied.title == "Всё на месте" && applied.subtitle == "Вернула только что", "\(applied)")
+        #expect(StatusPresenter.present(.restoring(done: 1, total: 3), now: now).title == "Возвращаю окна")
 
         let rig = ModelRig(display: DisplayLayerState(status: .applied(at: now), hasProfile: true, setIsComplete: true))
         await rig.start()
-        #expect(rig.model.presentation.title == "Расстановка «Работа» возвращена", "\(rig.model.presentation.title)")
+        #expect(rig.model.presentation.title == "Всё на месте", "\(rig.model.presentation.title)")
+        #expect(!(rig.model.presentation.subtitle ?? "").contains("Расстановка"), "\(rig.model.presentation)")
         rig.model.stop()
     }
 
@@ -325,12 +326,12 @@ struct ArrangementsReviewTests {
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 6, moved: 6)
         await rig.model.run(.switchArrangement("arr-edit"))
         #expect(!rig.displays.calls.contains(.applyNow), "экраны стоят не так, но включение расстановки их не трогает")
-        #expect(rig.model.banner?.text == "Расстановка «Монтаж» включена · окна возвращены · 6 окон", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
 
         rig.windows.arrangementResult = .failed("не удалось записать файл окон — ничего не изменилось")
         await rig.model.run(.switchArrangement("arr-work"))
-        #expect(rig.model.banner?.text == "Не получилось с расстановкой: не удалось записать файл окон — ничего не изменилось", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Не вышло с расстановкой: не удалось записать файл окон — ничего не изменилось", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .bad)
         rig.model.stop()
     }
@@ -344,7 +345,7 @@ struct ArrangementsReviewTests {
         rig.displays.setModeResult = .done(count: 2, message: "соседние мониторы переставлены вплотную")
         rig.model.preview = ChangePreview(layout: nil, windows: nil, createdAt: MonitorFixtures.referenceNow)
         await rig.model.run(.setMode(MonitorFixtures.left, "L-2560"))
-        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · запомнено · соседние мониторы переставлены вплотную", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "TriFold-L: 2560×1600 · соседние мониторы переставлены вплотную", "\(rig.model.banner as Any)")
         #expect(rig.model.preview == nil)
         rig.model.stop()
     }

@@ -628,17 +628,17 @@ public struct PartialReason: Sendable, Equatable, Hashable {
         /// Приложение не ответило на запрос к окнам.
         case appNotResponding
 
-        /// Причина словами, не зависящая от числа окон: «2 окна: приложение не запущено».
+        /// Причина словами, не зависящая от числа окон: «2 окна: программа закрыта».
         public var phrase: String {
             switch self {
-            case .appNotRunning: "приложение не запущено"
-            case .otherSpace: "другой стол"
+            case .appNotRunning: "программа закрыта"
+            case .otherSpace: "на другом столе"
             case .minimizedOrFullscreen: "свёрнуто или во весь экран"
-            case .ambiguousTwins: "есть двойник, возможна подмена"
+            case .ambiguousTwins: "похожие окна — не тронула"
             case .displayMissing: "нет нужного монитора"
-            case .couldNotMove: "не удалось сдвинуть"
-            case .windowNotFound: "окно не найдено, ждём его"
-            case .appNotResponding: "приложение не отвечает"
+            case .couldNotMove: "не сдвинулось"
+            case .windowNotFound: "не нашла — жду"
+            case .appNotResponding: "программа не отвечает"
             }
         }
     }
@@ -655,7 +655,7 @@ public struct PartialReason: Sendable, Equatable, Hashable {
         self.desktop = desktop
     }
 
-    /// «2 окна: приложение не запущено»; окна неоткрытого стола с известным номером — «2 окна ждут стол 2 на левой».
+    /// «2 окна: программа закрыта»; окна неоткрытого стола с известным номером — «2 окна ждут стол 2 на левой».
     public var text: String {
         if isWaitingForDesktop, let desktop {
             let verb = RussianText.plural(count, one: "ждёт", few: "ждут", many: "ждут")
@@ -667,12 +667,12 @@ public struct PartialReason: Sendable, Equatable, Hashable {
     /// Окна найдены, но стоят на известном неоткрытом столе (номер знает только точный источник столов).
     public var isWaitingForDesktop: Bool { kind == .otherSpace && desktop != nil }
 
-    /// То же, что `text`, и что делать с окнами неоткрытого стола: с «Возвращать само» они встанут сами, когда стол откроют; в
+    /// То же, что `text`, и что делать с окнами неоткрытого стола: с «Возвращать после сна» они встанут сами, когда стол откроют; в
     /// режиме тени повтор отложенных сухой — стол нужно открыть и нажать «Вернуть».
     public func text(autoRestore: Bool) -> String {
         guard isWaitingForDesktop else { return text }
         let verb = RussianText.plural(count, one: "встанет", few: "встанут", many: "встанут")
-        return autoRestore ? "\(text): \(verb), когда его откроете" : "\(text): откройте его и нажмите «Вернуть»"
+        return autoRestore ? "\(text): \(verb), когда откроете" : "\(text): откройте его и нажмите «Вернуть»"
     }
 }
 
@@ -793,7 +793,7 @@ public struct WindowProfileInfo: Sendable, Equatable {
         self.isCurrent = isCurrent
     }
 
-    /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать само»).
+    /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать после сна»).
     public var activeArrangement: ArrangementInfo? { arrangements.first(where: \.isActive) }
 }
 
@@ -801,7 +801,7 @@ public struct WindowProfileInfo: Sendable, Equatable {
 
 /// Расстановка окон — одна из нескольких для ОДНОГО набора экранов («Работа», «Монтаж»): какие окна где и на каких рабочих
 /// столах. Положение и разрешение самих экранов у расстановок общее (это раскладка набора). Выбранную возвращают «Вернуть» и
-/// «Возвращать само»; «Запомнить» обновляет выбранную; «Запомнить как новую» добавляет ещё одну и делает её выбранной.
+/// «Возвращать после сна»; «Запомнить» обновляет выбранную; «Запомнить как новую» добавляет ещё одну и делает её выбранной.
 public struct ArrangementInfo: Sendable, Equatable, Identifiable {
     /// Устойчивый номер (не меняется при переименовании); только память и `windows.json`.
     public var id: String

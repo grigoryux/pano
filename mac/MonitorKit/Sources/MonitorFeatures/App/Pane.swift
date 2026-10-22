@@ -55,7 +55,7 @@ public enum AppCommand: Sendable, Hashable {
     case recheckPermission
     case relaunch
     case quit
-    /// «Запомнить как новую»: экраны и окна сейчас — новой расстановкой («Расстановка N»), она становится выбранной.
+    /// «Новая»: экраны и окна сейчас — новой расстановкой (имя по порядку: «Третья»), она становится выбранной.
     case saveNewArrangement
     /// Включить расстановку: выбрать её и сразу вернуть окна, как в ней.
     case switchArrangement(String)
@@ -63,4 +63,18 @@ public enum AppCommand: Sendable, Hashable {
     case setMode(SlotID, String)
     /// Запустить DisplayLink Manager: без него мониторы DisplayLink не появляются (фокус не берёт, окон не открывает).
     case startDisplayLink
+    /// Скачать официальный установщик DisplayLink Manager с сайта производителя, проверить подпись и открыть его (по нажатию владельца).
+    case installDisplayLink
+    /// «Системные настройки → Конфиденциальность → Запись экрана»: там DisplayLink Manager разрешают показывать картинку.
+    case openScreenRecordingSettings
+    /// «Системные настройки → Строка меню»: там можно убрать значок DisplayLink Manager (он продолжит работать).
+    case openMenuBarSettings
+}
+
+/// Ссылки на разделы «Системных настроек», которые открывает окно по нажатию владельца.
+public enum SystemSettingsLinks {
+    /// Конфиденциальность и безопасность → Запись экрана и системного звука.
+    public static let screenRecording = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!
+    /// Строка меню (в macOS 26 — раздел «Строка меню», внутри — «Разрешить в строке меню»).
+    public static let menuBar = URL(string: "x-apple.systempreferences:com.apple.ControlCenter-Settings.extension")!
 }

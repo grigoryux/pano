@@ -3,8 +3,10 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель из строки меню (`MenuBarExtra` со стилем `.window`): состояние, малый стол, «Запомнить» и «Вернуть», «Возвращать само» и
-// яркость каждого экрана — то, ради чего человек тянется к значку, без открытия окна (как модуль «Дисплей» в Пункте управления).
+// Панель из строки меню (`MenuBarExtra` со стилем `.window`): состояние, малый стол, «Запомнить» и «Вернуть», «Возвращать после сна»
+// и яркость каждого экрана — то, ради чего человек тянется к значку, без открытия окна (как модуль «Дисплей» в Пункте управления).
+// Текста — минимум (владелец 22.10.2026: «тут текста многовато»): отмена возврата — значком в строке состояния, последнее действие —
+// только когда что-то не вышло (удача уже видна по состоянию).
 // Фон — системный (macOS 26 рисует панель сама), своего нет. Кнопки, переключатель и ползунки — системные.
 // Открывает её нажатие владельца на значок; окно панели, как у любого поповера, берёт ввод, но сама программа `activate` не зовёт
 // (за этим следит scripts/lint.sh). Что показывать — чистое описание `MenuSpec` (проверено тестами без экрана).
@@ -26,18 +28,17 @@ public struct MenuPopover: View {
         VStack(alignment: .leading, spacing: 14) {
             header(spec)
             if let status = spec.status {
-                statusLine(status, callToAction: spec.callToAction)
+                statusLine(status, callToAction: spec.callToAction, undo: spec.command(.undo) != nil || model.activity == .undoing)
             }
             MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...112, padding: 3, compact: true)
             ArrangementChips(model: model, compact: true)
-            VStack(spacing: 6) {
-                HeroButtons(model: model, expands: true)
-                if let undo = spec.command(.undo) { quietRow(undo) }
-            }
+            HeroButtons(model: model, expands: true)
             hairline
             AutoRestoreSwitch(model: model, switchOnRight: true)
             brightnessSection
-            if let last = spec.lastAction, let action = model.lastAction { lastActionLine(last, action: action) }
+            if let last = spec.lastAction, let action = model.lastAction, last.tone != .good, last.tone != .neutral {
+                lastActionLine(last, action: action)
+            }
             if let relaunch = spec.command(.relaunch) { relaunchRow(relaunch) }
         }
         .padding(16)
@@ -78,7 +79,7 @@ public struct MenuPopover: View {
     }
 
     private func statusLine(
-        _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?
+        _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?, undo: Bool
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: status.symbol)
@@ -98,26 +99,18 @@ public struct MenuPopover: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let action = callToAction {
-                    CallToActionLink(title: action.title) { perform(action.command) }
+                    CallToActionLink(title: model.callToActionTitle(StatusCallToAction(title: action.title, command: action.command))) {
+                        perform(action.command)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            if undo {
+                // Отмена возврата — значком у состояния («Вернула…»), а не строкой под кнопками: и короче, и главные кнопки не двигает.
+                UndoButton(model: model, quiet: true, frameID: "popover.undo")
+            }
         }
-        .accessibilityElement(children: .combine)
-    }
-
-    /// «Отменить последний возврат»: тихая строка под главными кнопками, пока есть что отменять.
-    private func quietRow(_ command: MenuCommand) -> some View {
-        Button {
-            perform(command.command)
-        } label: {
-            Label(model.activity == .undoing ? Activity.undoing.title : command.title, systemImage: command.symbol ?? PanoIcon.undo)
-                .labelStyle(.titleAndIcon)
-                .font(.system(size: 12))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .buttonStyle(QuietLinkButtonStyle())
-        .disabled(!command.enabled || (model.activity != nil && model.activity != .undoing))
-        .registerFrame("popover.undo")
     }
 
     /// Яркость подключённых экранов — по строке с системным ползунком: путь к яркости — два нажатия, без окна.

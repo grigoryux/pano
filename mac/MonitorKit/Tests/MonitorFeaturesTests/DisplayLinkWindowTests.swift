@@ -23,9 +23,9 @@ struct DisplayLinkWindowTests {
     @Test("Ждём монитор через DisplayLink: по имени, почему он позже; DisplayLink Manager выключен — «Запустить DisplayLink Manager»")
     func waitingTexts() {
         let late = StatusPresenter.present(
-            waiting, now: now, autoRestore: true, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false), waitLimit: 45)
-        #expect(late.title == "Ждём TriFold-R · 7 с из 45", "\(late.title)")
-        #expect(late.subtitle == "TriFold-R работает через DisplayLink — после сна такие мониторы появляются позже. Мониторы поставлю на места, когда он появится")
+            waiting, now: now, autoRestore: true, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false))
+        #expect(late.title == "Ждём TriFold-R · 7 с", "\(late.title)")
+        #expect(late.subtitle == "Он через DisplayLink — появляется позже")
         #expect(late.callToAction == nil)
 
         let off = StatusPresenter.present(
@@ -35,18 +35,18 @@ struct DisplayLinkWindowTests {
                 "кнопка запускает программу — так и названа, полным именем программы")
 
         let plain = StatusPresenter.present(waiting, now: now)
-        #expect(plain.title == "Ждём ещё 1 монитор · 7 с" && plain.callToAction == nil, "кого ждём, не понять — без имени")
+        #expect(plain.title == "Ждём ещё 1 монитор · 7 с" && plain.callToAction == nil && plain.subtitle == nil, "кого ждём, не понять — без имени")
     }
 
     @Test("Неполный набор: DisplayLink Manager выключен — «Запустить DisplayLink Manager»; работает — проверить провод, «Запомнить», если так и надо")
     func incompleteTexts() {
         let off = StatusPresenter.present(
             .incompleteSet(have: 3, want: 4), now: now, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: true))
-        #expect(off.subtitle == "Нет TriFold-R: выключен DisplayLink Manager — без него этот монитор не появится")
+        #expect(off.subtitle == "Выключен DisplayLink Manager — без него TriFold-R не появится")
         #expect(off.callToAction?.command == .startDisplayLink)
         let cable = StatusPresenter.present(
             .incompleteSet(have: 3, want: 4), now: now, missing: .init(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false))
-        #expect(cable.subtitle?.contains("провод USB-C") == true && cable.callToAction?.command == .remember)
+        #expect(cable.subtitle == "Проверьте провод TriFold-R или нажмите «Запомнить»" && cable.callToAction?.command == .remember)
     }
 
     @Test("Кого не хватает — из холста: пропавший монитор DisplayLink по имени; драйвер выключен — «выключен»; пропало двое — без имени")

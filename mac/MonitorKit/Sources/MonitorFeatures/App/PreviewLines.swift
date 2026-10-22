@@ -23,7 +23,7 @@ enum PreviewPresenter {
     /// запишет положение — с причиной, если только до выхода из системы. Разницы нет — одна зелёная строка.
     static func layoutLines(_ diff: LayoutDiff) -> [PreviewLine] {
         guard !diff.isEmpty else {
-            return [PreviewLine(id: 0, text: "Мониторы уже на местах — менять нечего", tone: .good, symbol: "checkmark.circle.fill")]
+            return [PreviewLine(id: 0, text: "Мониторы на местах", tone: .good, symbol: "checkmark.circle.fill")]
         }
         var texts: [(String, StatusTone, String)] = []
         var paired: Set<String> = []
@@ -39,7 +39,8 @@ enum PreviewPresenter {
             case .missing: texts.append((change.text, .neutral, "minus.circle"))
             }
         }
-        if let persistence = diff.persistence {
+        // «Насовсем» — обычный случай, о нём ни слова (меньше текста); оговорка — только когда положение продержится лишь до выхода.
+        if let persistence = diff.persistence, persistence == .session {
             let line = persistenceLine(persistence, reasons: diff.sessionReasons)
             texts.append((line.text, line.tone, line.symbol))
         }
@@ -64,11 +65,11 @@ enum PreviewPresenter {
         switch persistence {
         case .permanent:
             PreviewLine(
-                id: 0, text: "«Вернуть» поставит мониторы насовсем: macOS запомнит их положение для этого набора",
+                id: 0, text: "Мониторы встанут насовсем",
                 tone: .neutral, symbol: "internaldrive")
         case .session:
             PreviewLine(
-                id: 0, text: "«Вернуть» поставит мониторы только до выхода из системы: " + sessionReason(reasons),
+                id: 0, text: "Мониторы встанут только до выхода из системы: " + sessionReason(reasons),
                 tone: .neutral, symbol: "clock")
         }
     }
@@ -106,9 +107,9 @@ enum PreviewPresenter {
         } else {
             let missed = report.reasons.filter { $0.count > 0 }
             if report.planned > 0 {
-                texts.append(("Сдвинула бы \(RussianText.windows(report.planned))", .progress, "macwindow"))
+                texts.append(("Сдвину \(RussianText.windows(report.planned))", .progress, "macwindow"))
             } else if missed.isEmpty {
-                texts.append(("Окна уже на местах — сдвигать нечего", .good, "checkmark.circle.fill"))
+                texts.append(("Окна на местах", .good, "checkmark.circle.fill"))
             } else {
                 texts.append((ActionMessages.nothingToMoveHeadline(missed), .attention, "exclamationmark.triangle.fill"))
             }

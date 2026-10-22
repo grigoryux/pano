@@ -128,7 +128,7 @@ func paneSheets() -> [Sheet] {
         Sheet(
             name: "settings", width: 1340,
             view: AnyView(
-                SheetFrame(title: "Настройки", subtitle: "Слева — как сейчас; справа — «Возвращать само» выключено, вход при загрузке ждёт разрешения в «Объектах входа», паузы изменены, два монитора затемнены") {
+                SheetFrame(title: "Настройки", subtitle: "Слева — как сейчас; справа — «Возвращать после сна» выключено, вход при загрузке ждёт разрешения в «Объектах входа», паузы изменены, два монитора затемнены") {
                     HStack(alignment: .top, spacing: 30) {
                         PanelMock(width: 640) {
                             PaneView(pane: .settings, model: AppModel.showcase { $0.pane = .settings })

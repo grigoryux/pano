@@ -22,8 +22,10 @@ extension AppModel {
         case .requestPermission: requestPermission()
         case .openAccessibilitySettings: openAccessibilitySettings()
         case .setAutoRestore(let on): setAutoRestore(on)
+        case .openScreenRecordingSettings: openScreenRecordingSettings()
+        case .openMenuBarSettings: openMenuBarSettings()
         case .remember, .restore, .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission,
-             .saveNewArrangement, .switchArrangement, .setMode, .startDisplayLink:
+             .saveNewArrangement, .switchArrangement, .setMode, .startDisplayLink, .installDisplayLink:
             spawn { await $0.run(command) }
         }
     }
@@ -57,7 +59,12 @@ extension AppModel {
             await exclusive(.settingMode, if: canSetMode) { await self.setMode(optionID, for: slot) }
         case .startDisplayLink:
             await startDisplayLink()
-        case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore:
+        case .installDisplayLink:
+            await exclusive(.installingDisplayLink, if: displayLinkSetup == .notInstalled || displayLinkSetup == .installerOpened) {
+                await self.installDisplayLink()
+            }
+        case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore, .openScreenRecordingSettings,
+             .openMenuBarSettings:
             perform(command)
         }
     }
@@ -144,17 +151,15 @@ extension AppModel {
         }
     }
 
-    /// «Запомнить»: раскладка экранов, затем окна набора (если есть право). Одно сообщение об итоге обоих.
+    /// «Запомнить»: раскладка экранов, затем окна набора (если есть право) — в выбранную расстановку. Одно сообщение об итоге обоих.
     func remember() async {
-        // Какую расстановку обновит «Запомнить» — выбранную; когда их больше одной, итог называет её по имени.
-        let arrangement = activeArrangementNameIfMany
         let layout = await displays.saveCurrentLayout()
         var windowsResult: ActionResult?
         if layout.isSuccess, permission == .granted {
             await waitUntilDisplaysCalm()
             windowsResult = await windows.saveWindows(pinned: true)
         }
-        show(ActionMessages.remembered(layout: layout, windows: windowsResult, permission: permission, arrangement: arrangement))
+        show(ActionMessages.remembered(layout: layout, windows: windowsResult, permission: permission))
         if layout.isSuccess { preview = nil }
         await reloadProfiles()
         await reloadCanvas()
@@ -185,8 +190,7 @@ extension AppModel {
             }
         }
         show(ActionMessages.restored(
-            layout: layout, windows: report, windowsSkipped: windowsSkipped, autoRestore: settings.autoRestore,
-            arrangement: activeArrangementNameIfMany))
+            layout: layout, windows: report, windowsSkipped: windowsSkipped, autoRestore: settings.autoRestore))
         preview = nil
         await reloadCanvas()
     }

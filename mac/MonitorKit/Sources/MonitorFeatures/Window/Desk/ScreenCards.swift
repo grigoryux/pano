@@ -153,7 +153,7 @@ public struct ScreenCard: View {
     /// Что «через DisplayLink» значит для человека — словами, а не меткой у имени; подробно — при наведении. Внизу карточки, чтобы
     /// ползунки и списки соседних карточек ряда стояли на одной высоте.
     private var displayLinkLine: some View {
-        HintLine(text: "После сна появляется на несколько секунд позже — PANO его дожидается", symbol: "info.circle")
+        HintLine(text: "После сна включается позже — PANO подождёт", symbol: "info.circle")
             .help(Self.displayLinkNote)
             .registerFrame("monitor.displayLinkNote.\(monitor.slot.rawValue)")
     }
@@ -184,10 +184,10 @@ public struct ScreenCard: View {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 AppIconRow(apps: apps, icons: model.icons, size: 18, limit: 6)
-                // Обещание — по режиму: с «Возвращать само» окна встанут сами, без него — по «Вернуть».
+                // Обещание — по режиму: с «Возвращать после сна» окна встанут сами, без него — по «Вернуть».
                 Text(model.settings.autoRestore
-                     ? "Вернутся на свои места, когда монитор подключится."
-                     : "Когда монитор подключится, «Вернуть» поставит их на свои места.")
+                     ? "Вернутся, когда монитор подключится."
+                     : "Вернутся по «Вернуть», когда монитор подключится.")
                     .font(Typo.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -200,7 +200,7 @@ public struct ScreenCard: View {
     }
 
     /// Разрешение: системный список (на листе — рисованная копия). Выбор ставит разрешение и сразу запоминает его вместе с положением
-    /// мониторов набора — иначе «Возвращать само» вернуло бы прежнее. Погашен — под ним коротко почему (полностью — при наведении).
+    /// мониторов набора — иначе «Возвращать после сна» вернуло бы прежнее. Погашен — под ним коротко почему (полностью — при наведении).
     @ViewBuilder
     private var resolution: some View {
         let options = model.modeOptions[monitor.slot] ?? []
@@ -224,8 +224,8 @@ public struct ScreenCard: View {
                     .disabled(model.activity != nil || !model.canSetMode)
                     // Погашен — подсказка говорит почему (слой экранов всё равно отказал бы, а список отскакивал бы назад).
                     .help(model.modeUnavailableReason ?? (monitor.link == .displayLink
-                        ? "Разрешения этого монитора даёт DisplayLink Manager — список у него свой. Выбранное сразу запомнится для этих мониторов"
-                        : "Разрешение: выбранное сразу запомнится для этих мониторов"))
+                        ? "Разрешение — список даёт DisplayLink Manager. Выбранное сразу запомнится"
+                        : "Разрешение — выбранное сразу запомнится"))
                     .registerFrame("resolution.\(monitor.slot.rawValue)")
                     Spacer(minLength: 0)
                 }
@@ -290,10 +290,10 @@ public struct ScreenCard: View {
         }
     }
 
-    static let dimmingNote = "Яркость здесь — затемнение картинки поверх изображения: подсветкой самих мониторов программа управлять не может"
+    static let dimmingNote = "Яркость — затемнение картинки: подсветкой самих мониторов программа управлять не может"
 
     /// Что значит «работает через DisplayLink» — подсказка у строки о следствии на карточке монитора.
-    static let displayLinkNote = "Работает через DisplayLink: картинку сжимает и передаёт по USB программа DisplayLink Manager. После сна такой монитор появляется на несколько секунд позже остальных — PANO его дожидается. Разрешения — из списка DisplayLink Manager, яркость — затемнением картинки."
+    static let displayLinkNote = "Через DisplayLink: картинку передаёт по USB программа DisplayLink Manager. После сна такой монитор включается позже — PANO подождёт."
 
     /// Только у подключённого экрана: затемнять нечего, а ползунок, который нельзя двинуть, — лишний шум. Эта строка задаёт самую
     /// узкую карточку: системный ползунок с солнцами не сжимается уже ~150 pt (замер 21.10.2026), сетка это учитывает сама
@@ -367,7 +367,7 @@ struct DesktopList: View {
                 extraRow("Где-то ещё", apps: desktops.unknown + desktops.everywhere, frame: "unknown")
             } else {
                 // Нет сведений о столах этого экрана (набор экранов ещё собирается или не опознан) — это не «окон нет».
-                Text(desktops == nil ? "Столы и окна этого монитора пока неизвестны" : "Окон не видно")
+                Text(desktops == nil ? "Столы пока неизвестны" : "Окон не видно")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -378,7 +378,7 @@ struct DesktopList: View {
 
     private var title: String {
         guard let desktops, desktops.desktops.contains(where: { $0.number != nil || $0.kind == .fullScreen }) else { return "Сейчас на экране" }
-        return desktops.sharedAcrossScreens ? "Рабочие столы (общие для всех мониторов)" : "Рабочие столы"
+        return desktops.sharedAcrossScreens ? "Рабочие столы (общие)" : "Рабочие столы"
     }
 
     @ViewBuilder
@@ -414,7 +414,7 @@ struct DesktopList: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(viewed ? "Вернуть плитке монитора открытый стол" : "Показать окна этого стола на плитке монитора")
+            .help(viewed ? "Показать открытый стол" : "Показать окна этого стола")
             .accessibilityLabel(accessibility(desktop, viewed: viewed))
             .accessibilityAddTraits(viewed ? .isSelected : [])
             .registerFrame("desk.row.\(slot.rawValue).\(desktop.id)")

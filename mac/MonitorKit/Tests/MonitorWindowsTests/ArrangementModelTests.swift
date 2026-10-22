@@ -17,11 +17,11 @@ private func records(_ count: Int, tag: String, x: CGFloat = 0) -> [WindowRecord
 struct ArrangementProfileTests {
     private let t0 = Date(timeIntervalSince1970: 1_760_000_000)
 
-    @Test("«Запомнить» без расстановок создаёт первую — «Расстановка 1», выбранную; дальше «Запомнить» обновляет ВЫБРАННУЮ")
+    @Test("«Запомнить» без расстановок создаёт первую — «Первая», выбранную; дальше «Запомнить» обновляет ВЫБРАННУЮ")
     func pinCreatesThenUpdatesTheSelected() {
         var profile = WindowProfile(fingerprint: "set-A")
         profile.pin(records(2, tag: "a"), at: t0)
-        #expect(profile.arrangements.map(\.name) == ["Расстановка 1"])
+        #expect(profile.arrangements.map(\.name) == ["Первая"])
         #expect(profile.activeArrangement?.records == profile.pinned && profile.pinnedAt == t0)
         let second = profile.addArrangement(named: "Вечер", records: records(1, tag: "b"), at: t0.addingTimeInterval(10))
         profile.pin(records(3, tag: "c"), at: t0.addingTimeInterval(20))
@@ -79,11 +79,11 @@ struct ArrangementProfileTests {
         #expect(WindowArrangement.check(name: String(repeating: "ж", count: 40)) == .valid(String(repeating: "ж", count: 40)))
         #expect(WindowArrangement.check(name: String(repeating: "ж", count: 41)) == .tooLong)
         let existing = [
-            WindowArrangement(name: "Расстановка 1", records: [], savedAt: nil), WindowArrangement(name: "Расстановка 3", records: [], savedAt: nil),
+            WindowArrangement(name: "Первая", records: [], savedAt: nil), WindowArrangement(name: "Третья", records: [], savedAt: nil),
         ]
-        #expect(WindowArrangement.defaultName(among: existing) == "Расстановка 4", "третья по счёту, «Расстановка 3» занята — следующая")
-        #expect(WindowArrangement.defaultName(among: [WindowArrangement(name: "Работа", records: [], savedAt: nil)]) == "Расстановка 2")
-        #expect(WindowArrangement.defaultName(among: []) == "Расстановка 1")
+        #expect(WindowArrangement.defaultName(among: existing) == "Четвёртая", "третья по счёту, «Третья» занята — следующая")
+        #expect(WindowArrangement.defaultName(among: [WindowArrangement(name: "Работа", records: [], savedAt: nil)]) == "Вторая")
+        #expect(WindowArrangement.defaultName(among: []) == "Первая")
     }
 }
 
@@ -104,18 +104,36 @@ struct ArrangementFileTests {
         var profiles: [String: OldProfile]
     }
 
-    @Test("Файл прежней сборки читается: её «закреплённое» — одна расстановка «Расстановка 1», выбранная, с тем же временем; номер один и тот же при каждом чтении")
+    @Test("Файл прежней сборки читается: её «закреплённое» — одна расстановка «Первая», выбранная, с тем же временем; номер один и тот же при каждом чтении")
     func oldFileMigrates() throws {
         let pinned = records(2, tag: "p")
         let old = OldDocument(schemaVersion: 1, profiles: ["set-A": OldProfile(fingerprint: "set-A", pinned: pinned, pinnedAt: t0, lastGood: [])])
         let data = try JSONStore<WindowsDocument>.makeEncoder().encode(old)
         let first = try JSONStore<WindowsDocument>.makeDecoder().decode(WindowsDocument.self, from: data)
         let profile = try #require(first.profile(for: "set-A"))
-        #expect(profile.arrangements.map(\.name) == ["Расстановка 1"])
+        #expect(profile.arrangements.map(\.name) == ["Первая"])
         #expect(profile.activeArrangement?.records == pinned && profile.activeArrangement?.savedAt == t0)
         #expect(profile.pinned == pinned && profile.activeLayer == .pinned)
         let again = try JSONStore<WindowsDocument>.makeDecoder().decode(WindowsDocument.self, from: data)
         #expect(again.profile(for: "set-A")?.activeArrangementID == profile.activeArrangementID, "выбор в окне не теряется между чтениями")
+    }
+
+    @Test("Прежние имена по умолчанию («Расстановка 2») читаются порядковыми («Вторая»); имена владельца и занятые — как были")
+    func oldDefaultNamesBecomeOrdinals() throws {
+        var profile = WindowProfile(fingerprint: "set-A")
+        profile.addArrangement(named: "Расстановка 1", records: records(1, tag: "a"), at: t0)
+        profile.addArrangement(named: "Работа", records: records(1, tag: "b"), at: t0)
+        let second = profile.addArrangement(named: "Расстановка 2", records: records(1, tag: "c"), at: t0)
+        var clash = WindowProfile(fingerprint: "set-B")
+        clash.addArrangement(named: "Вторая", records: records(1, tag: "d"), at: t0)
+        clash.addArrangement(named: "Расстановка 2", records: records(1, tag: "e"), at: t0)
+        let document = WindowsDocument(profiles: ["set-A": profile, "set-B": clash])
+        let data = try JSONStore<WindowsDocument>.makeEncoder().encode(document)
+        let read = try JSONStore<WindowsDocument>.makeDecoder().decode(WindowsDocument.self, from: data)
+        let renamed = try #require(read.profile(for: "set-A"))
+        #expect(renamed.arrangements.map(\.name) == ["Первая", "Работа", "Вторая"])
+        #expect(renamed.activeArrangementID == second, "выбор не теряется: номер у расстановки прежний")
+        #expect(read.profile(for: "set-B")?.arrangements.map(\.name) == ["Вторая", "Расстановка 2"], "«Вторая» уже занята — второе имя не трогаем")
     }
 
     @Test("Круговая запись: расстановки, имена, время и выбранная переживают запись и чтение; схема прежняя (1)")
@@ -155,7 +173,7 @@ struct ArrangementFileTests {
         #expect(try !Self.oldBuildMayWrite(data), "прежняя сборка: только чтение")
     }
 
-    @Test("Переход 1 → 2: файл схемы 1 читается (его «закреплённое» — «Расстановка 1»), а записывается уже схема 2 с расстановками")
+    @Test("Переход 1 → 2: файл схемы 1 читается (его «закреплённое» — «Первая»), а записывается уже схема 2 с расстановками")
     func schemaOneMigratesToTwo() throws {
         let dir = TempDir()
         let store = WindowsStore(url: dir.file("windows.json"))
@@ -169,7 +187,7 @@ struct ArrangementFileTests {
             return
         }
         #expect(loaded.isWritable)
-        #expect(document.profile(for: "set-A")?.arrangements.map(\.name) == ["Расстановка 1"])
+        #expect(document.profile(for: "set-A")?.arrangements.map(\.name) == ["Первая"])
         try store.save(document)
         let data = try Data(contentsOf: store.url)
         let written = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])

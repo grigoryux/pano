@@ -4,15 +4,15 @@ import SwiftUI
 // ═══════════════════════════════════════════════════════════════════════════════
 // Расстановки подключённого набора экранов — строкой системных кнопок-капсул на главной странице и в панели из строки меню:
 // выбранная — с галочкой и цветом акцента в тексте, но без сплошной заливки (сплошной синий — только у главной кнопки страницы),
-// другая включается одним нажатием (выбрать и сразу поставить окна, как в ней). На странице последняя капсула — «Запомнить как
-// новую», а в конце строки тихо сказано, сколько окон в выбранной («9 окон на 4 столах»); в панели из строки меню — только
-// переключение. Пока действие идёт, его капсула говорит «Переключаю…» / «Запоминаю…». Переименовать и удалить — в правой панели
-// «Расстановки». Пока расстановок нет, строки нет: первую создаёт «Запомнить».
+// другая включается одним нажатием (выбрать и сразу поставить окна, как в ней). На странице последняя капсула — «Новая» (запомнить
+// как новую); сколько в расстановке окон — в подсказке и в правой панели, а не строкой (владелец 22.10.2026: меньше текста). В
+// панели из строки меню — только переключение. Пока действие идёт, его капсула говорит «Переключаю…» / «Запоминаю…». Переименовать
+// и удалить — в правой панели «Расстановки». Пока расстановок нет, строки нет: первую создаёт «Запомнить».
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ArrangementChips: View {
     let model: AppModel
-    /// Панель из строки меню: мельче, без подписи «Расстановка», без «Запомнить как новую» и без числа окон — только переключение.
+    /// Панель из строки меню: мельче, без подписи «Расстановка» и без «Новая» — только переключение.
     var compact = false
 
     var body: some View {
@@ -31,16 +31,6 @@ struct ArrangementChips: View {
                 }
                 if !compact {
                     newChip
-                    if let active = list.first(where: \.isActive) {
-                        Text(Self.summary(active))
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .padding(.leading, 4)
-                            .frame(height: 24)
-                            .accessibilityLabel("В выбранной расстановке \(Self.summary(active))")
-                            .registerFrame("arrangement.summary")
-                    }
                 }
             }
             .controlSize(compact ? .small : .regular)
@@ -76,9 +66,9 @@ struct ArrangementChips: View {
     }
 
     private func help(_ item: ArrangementInfo) -> String {
-        if item.isActive { return "Выбрана: её вернут «Вернуть» и «Возвращать само» · \(Self.summary(item))" }
+        if item.isActive { return "Выбрана — её вернёт «Вернуть» · \(Self.summary(item))" }
         if let hint = model.switchArrangementHint { return hint }
-        return "Включить: окна встанут, как в этой расстановке · \(Self.summary(item))"
+        return "Включить — окна встанут, как в ней · \(Self.summary(item))"
     }
 
     private var newChip: some View {
@@ -86,7 +76,7 @@ struct ArrangementChips: View {
         return Button {
             model.perform(.saveNewArrangement)
         } label: {
-            Label(busy ? Activity.savingArrangement.title : "Запомнить как новую", systemImage: busy ? PanoIcon.busy : "plus")
+            Label(busy ? Activity.savingArrangement.title : "Новая", systemImage: busy ? PanoIcon.busy : "plus")
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
         }
@@ -94,9 +84,9 @@ struct ArrangementChips: View {
         .buttonBorderShape(.capsule)
         .disabled(model.activity != nil || !model.canSaveNewArrangement)
         .help(model.permission == .granted
-              ? "Запомнить, как стоят мониторы и окна сейчас, отдельной расстановкой — она станет выбранной"
-              : "Нужен доступ к окнам: без него расстановка была бы пустой")
-        .accessibilityLabel(busy ? Activity.savingArrangement.title : "Запомнить как новую расстановку")
+              ? "Запомнить, как всё стоит сейчас, новой расстановкой"
+              : "Нужен доступ к окнам — без него расстановка была бы пустой")
+        .accessibilityLabel(busy ? Activity.savingArrangement.title : "Новая расстановка: запомнить, как всё стоит сейчас")
         .registerFrame("arrangement.new")
     }
 

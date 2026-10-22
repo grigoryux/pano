@@ -268,7 +268,7 @@ struct MainWindowTests {
         #expect(await eventually { rig.windows.calls.contains(.undo) })
         await rig.model.waitForActions()
         #expect(rig.windows.calls.filter { $0 == .undo }.count == 1)
-        #expect(rig.model.banner?.text == "Отменено · 9 окон")
+        #expect(rig.model.banner?.text == "Отменила")
     }
 
     /// Рамки на одном месте (с точностью до долей точки).
@@ -316,8 +316,9 @@ struct MainWindowTests {
         let restoreUndo = try #require(await window.frame("action.restore"))
         #expect(same(rememberUndo, remember), "«Запомнить» на месте и с «Отменить»: \(remember) → \(rememberUndo)")
         #expect(same(restoreUndo, restore), "«Вернуть» на месте и с «Отменить»: \(restore) → \(restoreUndo)")
-        #expect(undo.minY >= restore.maxY - 1, "«Отменить» — под главными кнопками: \(undo) против \(restore)")
-        #expect(undo.minX >= remember.minX - 1 && undo.maxX <= restore.maxX + 1, "в колонке кнопок")
+        #expect(undo.maxX <= remember.minX, "значок отмены — слева от главных кнопок (появившись, их не сдвигает): \(undo) против \(remember)")
+        #expect(abs(undo.midY - remember.midY) < 2 && undo.height >= remember.height - 1, "в одной строке с ними и той же высоты: \(undo) против \(remember)")
+        #expect(undo.width < 50, "одним значком, без надписи: \(undo.width)")
 
         #expect(await window.click("action.undo"))
         #expect(await eventually { rig.windows.calls.contains(.undo) })
@@ -436,7 +437,7 @@ struct MainWindowTests {
         #expect(await eventually { rig.displays.calls.contains(.saveCurrentLayout) })
         await rig.model.waitForActions()
         #expect(rig.windows.calls.isEmpty)
-        #expect(rig.model.banner?.text == "Мониторы запомнены, а окна нет: нужен доступ", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила мониторы, а окна — нет: нужен доступ", "\(rig.model.banner as Any)")
     }
 
     @Test("Нет раскладки: «Запомнить» — главная кнопка страницы и сохраняет раскладку")
@@ -667,7 +668,7 @@ struct MainWindowTests {
         await rig.model.waitForActions()
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
         #expect(!rig.model.profiles.contains { $0.id == target })
-        #expect(rig.model.banner?.text == "Набор мониторов удалён")
+        #expect(rig.model.banner?.text == "Удалила набор мониторов")
     }
 
     @Test("Удаление профиля: «Отмена» встаёт на место корзины и покрывает её целиком, «Удалить» левее — двойной щелчок по корзине профиль не удаляет")
@@ -695,7 +696,7 @@ struct MainWindowTests {
         #expect(confirm.maxX <= cancel.minX, "«Удалить» левее «Отмены»")
         let question = try #require(await window.frame("profile.question"), "вопрос встал вместо строк подробностей")
         #expect(question.maxY <= cancel.minY, "вопрос — над кнопками, а не втиснут в их строку: \(question) против \(cancel)")
-        #expect(question.height >= 28, "вопрос обычного размера и целиком, в две строки: \(question.height)")
+        #expect(question.height >= 14, "вопрос обычного размера, не сжат: \(question.height)")
 
         window.click(at: spot)  // второй щелчок того же двойного
         #expect(await eventually { rig.model.pendingDeletion == nil }, "двойной щелчок отменил вопрос")
@@ -763,7 +764,7 @@ struct MainWindowTests {
         #expect(rig.displays.calls.filter { if case .checkWrite = $0 { true } else { false } }.count == 1)
     }
 
-    @Test("Настройки: системные переключатели «Возвращать само» и «Открывать при входе» достижимы и переключают; пауза выбирается системным списком и записывается")
+    @Test("Настройки: системные переключатели «Возвращать после сна» и «Открывать при входе» достижимы и переключают; пауза выбирается системным списком и записывается")
     func settingsControls() async throws {
         let rig = ModelRig(settings: AppSettingsValues(autoRestore: false))
         await rig.start()
@@ -882,7 +883,7 @@ struct MainWindowTests {
         #expect(await eventually { rig.store.load().dimming[MonitorFixtures.left.rawValue] == 100 - AppModel.minimumBrightness })
     }
 
-    @Test("«Возвращать само» на странице: системный переключатель достижим и включает автовосстановление")
+    @Test("«Возвращать после сна» на странице: системный переключатель достижим и включает автовосстановление")
     func pageAutoRestoreSwitch() async throws {
         let rig = ModelRig(settings: AppSettingsValues(autoRestore: false))
         await rig.start()

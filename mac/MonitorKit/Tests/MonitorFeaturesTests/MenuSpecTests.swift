@@ -27,7 +27,7 @@ struct MenuSpecTests {
         let menu = spec(.idle)
         #expect(menu.commands.map(\.title) == [Self.remember, Self.restore, Self.settings, Self.open, Self.quit])
         guard let status = menu.status else { Issue.record("первая строка — состояние"); return }
-        #expect(status.title == "Всё на месте" && status.tone == .good && status.subtitle != nil)
+        #expect(status.title == "Всё на месте" && status.tone == .good && status.subtitle == nil, "пояснять нечего")
         let kinds = menu.items.map { item -> String in
             switch item {
             case .status: "status"
@@ -169,10 +169,10 @@ struct MenuSpecTests {
     func relaunchItem() {
         #expect(spec(.idle).command(.relaunch) == nil)
         let menu = spec(.idle, ActionContext(updateAvailable: true, updateVersion: "0.1.0 (75)"))
-        #expect(menu.command(.relaunch)?.title == "Перезапустить — стоит версия 0.1.0 (75)")
+        #expect(menu.command(.relaunch)?.title == "Перезапустить — новая версия 0.1.0 (75)")
         #expect(menu.command(.relaunch)?.enabled == true)
-        #expect(menu.commands.map(\.title) == [Self.remember, Self.restore, "Перезапустить — стоит версия 0.1.0 (75)", Self.settings, Self.open, Self.quit])
-        #expect(spec(.idle, ActionContext(updateAvailable: true)).command(.relaunch)?.title == "Перезапустить — стоит новая версия")
+        #expect(menu.commands.map(\.title) == [Self.remember, Self.restore, "Перезапустить — новая версия 0.1.0 (75)", Self.settings, Self.open, Self.quit])
+        #expect(spec(.idle, ActionContext(updateAvailable: true)).command(.relaunch)?.title == "Перезапустить — новая версия")
     }
 
     @Test("Доступность действий одна для панели и окна: пункты панели совпадают с `ActionAvailability`")

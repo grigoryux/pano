@@ -71,13 +71,13 @@ struct CoordinatorArrangementsTests {
         #expect(profile.arrangements[1].records.map(\.placement.rel.origin) == [notesRecord(placeLastGood).placement.rel.origin], "«Монтаж» — снимок")
     }
 
-    @Test("«Запомнить» без расстановок создаёт первую — «Расстановка 1», выбранную")
+    @Test("«Запомнить» без расстановок создаёт первую — «Первая», выбранную")
     func firstSaveCreatesTheFirstArrangement() async throws {
         let h = try Harness(mode: .shadow, document: nil, windows: [notesWindow(placeA)], settings: slowStart())
         await h.verify()
         #expect(await h.coordinator.saveNow(pinned: true).outcome == .saved)
         let profile = try saved(h)
-        #expect(profile.arrangements.map(\.name) == ["Расстановка 1"])
+        #expect(profile.arrangements.map(\.name) == ["Первая"])
         #expect(profile.activeArrangementID == profile.arrangements.first?.id)
     }
 
@@ -138,7 +138,7 @@ struct CoordinatorArrangementsTests {
         #expect(h.desktop.scanCount == scans, "окна не опрашивались")
         #expect(try saved(h).arrangements.count == 2)
         #expect(await h.coordinator.saveNewArrangement(named: "   ").outcome == .saved)
-        #expect(try saved(h).activeArrangement?.name == "Расстановка 3", "без имени — по порядковому номеру новой")
+        #expect(try saved(h).activeArrangement?.name == "Третья", "без имени — по порядковому номеру новой")
     }
 
     @Test("«Как новую»: окна неоткрытого стола переносятся из ВЫБРАННОЙ расстановки копиями (свои номера), выбранная цела; стол сменился посреди опроса — отказ")
