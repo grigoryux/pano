@@ -19,10 +19,15 @@ import Testing
 struct DisplayLinkSetupTests {
     let now = MonitorFixtures.referenceNow
 
-    /// Холст: три внешних монитора напрямую и ноутбук, правой (через DisplayLink) нет, адаптер подключён; DisplayLink Manager — как задано.
+    /// Холст: левая и средняя напрямую, ноутбук; правая (через DisplayLink) показалась или нет (ждём её пунктиром — четыре монитора на
+    /// холсте, как ждёт запуск модели в тестах); адаптер подключён; DisplayLink Manager — как задано.
     func canvas(installed: Bool, running: Bool, rightShown: Bool = false) -> MonitorsCanvasModel {
         var model = MonitorFixtures.completeSet
-        if !rightShown { model.monitors.removeAll { $0.slot == MonitorFixtures.right } }
+        if !rightShown {
+            for index in model.monitors.indices where model.monitors[index].slot == MonitorFixtures.right {
+                model.monitors[index].presence = .ghost(waitingSince: nil)
+            }
+        }
         model.displayLink = DisplayLinkState(installed: installed, running: running, adapterConnected: true)
         return model
     }

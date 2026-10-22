@@ -72,6 +72,10 @@ public struct StatusPresentation: Sendable, Equatable {
     public var tone: StatusTone
     public var glyph: MenuBarGlyph
     public var callToAction: StatusCallToAction?
+    /// Состояние говорит о возврате («Вернула сегодня в 23:20», «Вернула 4 окна из 6»): рядом с пояснением — «Отменить» (если есть что
+    /// отменять). Отмена привязана к тому, что отменяет, а не стоит второй кнопкой рядом с «Вернуть»: значок ↶ рядом с ↻ «Вернуть»
+    /// владелец прочитал как две кнопки на одно действие (22.10.2026).
+    public var offersUndo = false
 
     /// Подсказка к значку в строке меню: заголовок и пояснение одной строкой.
     public var help: String {
@@ -204,7 +208,8 @@ public enum StatusPresenter {
                 compact: "Вернула",
                 symbol: "checkmark.circle.fill",
                 tone: .good,
-                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("checkmark"))
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("checkmark")),
+                offersUndo: true
             )
         case .layoutDiffers:
             return StatusPresentation(
@@ -267,7 +272,8 @@ public enum StatusPresenter {
                 compact: "Вернула \(RussianText.outOf(placed, total))",
                 symbol: "exclamationmark.triangle.fill",
                 tone: .attention,
-                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(placed)/\(total)"))
+                glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .text("\(placed)/\(total)")),
+                offersUndo: true
             )
         case .noProfile:
             return StatusPresentation(

@@ -151,6 +151,15 @@ struct StatusPresenterTests {
         #expect(presentation.tone == .progress)
     }
 
+    @Test("«Отменить» предлагают только состояния о возврате («Вернула …», «Вернула 4 окна из 6»): в остальных отменять нечего")
+    func undoOnlyAfterRestore() {
+        #expect(present(.applied(at: nil)).offersUndo && present(.partial(placed: 1, total: 2, reasons: [])).offersUndo)
+        for status in [RestoreStatus.idle, .paused, .noProfile, .settling, .layoutDiffers(changes: 1), .restoring(done: 1, total: 2)] {
+            #expect(!present(status).offersUndo, "\(status)")
+        }
+        #expect(!StatusPresenter.present(.applied(at: nil), now: now, misplacedWindows: 2).offersUndo, "«2 окна сдвинуты» — вопрос о другом")
+    }
+
     @Test("Вернула: «Всё на месте» и когда — «Вернула сегодня в 15:30», без времени — «Вернула только что»")
     func applied() {
         let presentation = present(.applied(at: now.addingTimeInterval(-120)))

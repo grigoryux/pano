@@ -64,7 +64,7 @@ struct PopoverTests {
         #expect(!rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } })
     }
 
-    @Test("«Запомнить» и «Вернуть» в панели доходят до служб; «Отменить последний возврат» — тихой строкой, пока есть что отменять")
+    @Test("«Запомнить» и «Вернуть» в панели доходят до служб; «Отменить» — словом в строке «Вернула …», пока есть что отменять")
     func mainButtons() async {
         let rig = ModelRig(windows: WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true))
         await rig.start()
@@ -78,6 +78,11 @@ struct PopoverTests {
         #expect(await window.click("action.restore"))
         #expect(await eventually { rig.windows.calls.contains(.restoreNow(dryRun: false)) })
         await rig.model.waitForActions()
+        #expect(window.frames.frame("popover.undo") == nil, "состояние не говорит о возврате — отменять в строке нечего")
+        rig.windows.emit(WindowLayerState(
+            status: .restored(placed: 9, total: 9, reasons: [], at: rig.time.now), counts: WindowCounts(seen: 9, known: 29, saved: 9),
+            hasProfile: true, canUndo: true))
+        #expect(await eventually { rig.model.presentation.offersUndo })
         #expect(await window.click("popover.undo"))
         #expect(await eventually { rig.windows.calls.contains(.undo) })
         await rig.model.waitForActions()

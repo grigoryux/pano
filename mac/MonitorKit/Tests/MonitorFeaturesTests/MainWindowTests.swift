@@ -264,6 +264,13 @@ struct MainWindowTests {
         #expect(rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count == 1)
         #expect(!rig.displays.calls.contains(.applyNow), "экраны стоят верно: раскладку не трогаем")
 
+        // Слой окон, как настоящий, говорит «вернула», и окна на своих местах — в строке «Вернула …» появляется «Отменить».
+        rig.windows.desksSnapshot = desksInPlace()
+        await rig.model.reloadCanvas()
+        rig.windows.emit(WindowLayerState(
+            status: .restored(placed: 9, total: 9, reasons: [], at: rig.time.now), counts: WindowCounts(seen: 9, known: 29, saved: 9),
+            hasProfile: true, canUndo: true))
+        #expect(await eventually { rig.model.presentation.offersUndo })
         #expect(await window.click("action.undo"))
         #expect(await eventually { rig.windows.calls.contains(.undo) })
         await rig.model.waitForActions()
@@ -271,12 +278,19 @@ struct MainWindowTests {
         #expect(rig.model.banner?.text == "Отменила")
     }
 
+    /// Столы заготовки, где все окна на своих местах: иначе состояние — «2 окна сдвинуты», а не «Вернула …».
+    func desksInPlace() -> DesksSnapshot {
+        var desks = MonitorFixtures.desks()
+        for index in desks.windows.indices { desks.windows[index].misplacedGhostID = nil }
+        return desks
+    }
+
     /// Рамки на одном месте (с точностью до долей точки).
     func same(_ a: CGRect, _ b: CGRect) -> Bool {
         abs(a.minX - b.minX) < 0.5 && abs(a.minY - b.minY) < 0.5 && abs(a.width - b.width) < 0.5 && abs(a.height - b.height) < 0.5
     }
 
-    @Test("«Запомнить» и «Вернуть» всегда в правом верхнем углу: длинное пояснение переносится слева, «Отменить» — тихой строкой под ними; главные кнопки не сдвигаются, «Отменить» доходит до службы")
+    @Test("«Запомнить» и «Вернуть» всегда в правом верхнем углу: длинное пояснение переносится слева; «Отменить» — словом в строке «Вернула …», а не третьей кнопкой; главные кнопки не сдвигаются, «Отменить» доходит до службы")
     func mainButtonsStayTopRight() async throws {
         let rig = ModelRig()
         await rig.start()
@@ -305,20 +319,23 @@ struct MainWindowTests {
         #expect(same(rememberLong, remember), "«Запомнить» на месте: \(remember) → \(rememberLong)")
         #expect(same(restoreLong, restore), "«Вернуть» на месте: \(restore) → \(restoreLong)")
 
-        // Набор собрался, окна вернули — появилась «Отменить».
+        // Набор собрался, окна вернули (и все на своих местах) — в строке «Вернула …» появилось «Отменить».
+        rig.windows.desksSnapshot = desksInPlace()
         rig.displays.monitors = MonitorFixtures.completeSet
         rig.displays.emit(DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true))
-        rig.windows.emit(WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true))
-        #expect(await eventually { rig.model.availability.undo })
+        rig.windows.emit(WindowLayerState(
+            status: .restored(placed: 9, total: 9, reasons: [], at: rig.time.now), counts: WindowCounts(seen: 9, known: 29, saved: 9),
+            hasProfile: true, canUndo: true))
+        #expect(await eventually { rig.model.availability.undo && rig.model.presentation.offersUndo })
         await window.settle(400)
         let undo = try #require(await window.frame("action.undo"))
+        let statusUndo = try #require(await window.frame("status.text"))
         let rememberUndo = try #require(await window.frame("action.remember"))
         let restoreUndo = try #require(await window.frame("action.restore"))
         #expect(same(rememberUndo, remember), "«Запомнить» на месте и с «Отменить»: \(remember) → \(rememberUndo)")
         #expect(same(restoreUndo, restore), "«Вернуть» на месте и с «Отменить»: \(restore) → \(restoreUndo)")
-        #expect(undo.maxX <= remember.minX, "значок отмены — слева от главных кнопок (появившись, их не сдвигает): \(undo) против \(remember)")
-        #expect(abs(undo.midY - remember.midY) < 2 && undo.height >= remember.height - 1, "в одной строке с ними и той же высоты: \(undo) против \(remember)")
-        #expect(undo.width < 50, "одним значком, без надписи: \(undo.width)")
+        #expect(statusUndo.insetBy(dx: -1, dy: -1).contains(undo), "«Отменить» — в строке состояния, а не у кнопок: \(undo) против \(statusUndo)")
+        #expect(undo.maxX <= remember.minX, "не третья кнопка рядом с «Вернуть»: \(undo) против \(remember)")
 
         #expect(await window.click("action.undo"))
         #expect(await eventually { rig.windows.calls.contains(.undo) })

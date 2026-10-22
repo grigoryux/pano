@@ -5,8 +5,8 @@ import SwiftUI
 // ═══════════════════════════════════════════════════════════════════════════════
 // Панель из строки меню (`MenuBarExtra` со стилем `.window`): состояние, малый стол, «Запомнить» и «Вернуть», «Возвращать после сна»
 // и яркость каждого экрана — то, ради чего человек тянется к значку, без открытия окна (как модуль «Дисплей» в Пункте управления).
-// Текста — минимум (владелец 22.10.2026: «тут текста многовато»): отмена возврата — значком в строке состояния, последнее действие —
-// только когда что-то не вышло (удача уже видна по состоянию).
+// Текста — минимум (владелец 22.10.2026: «тут текста многовато»): отмена возврата — словом «Отменить» в строке «Вернула …», последнее
+// действие — только когда что-то не вышло (удача уже видна по состоянию).
 // Фон — системный (macOS 26 рисует панель сама), своего нет. Кнопки, переключатель и ползунки — системные.
 // Открывает её нажатие владельца на значок; окно панели, как у любого поповера, берёт ввод, но сама программа `activate` не зовёт
 // (за этим следит scripts/lint.sh). Что показывать — чистое описание `MenuSpec` (проверено тестами без экрана).
@@ -28,7 +28,7 @@ public struct MenuPopover: View {
         VStack(alignment: .leading, spacing: 14) {
             header(spec)
             if let status = spec.status {
-                statusLine(status, callToAction: spec.callToAction, undo: spec.command(.undo) != nil || model.activity == .undoing)
+                statusLine(status, callToAction: spec.callToAction)
             }
             MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...112, padding: 3, compact: true)
             ArrangementChips(model: model, compact: true)
@@ -79,7 +79,7 @@ public struct MenuPopover: View {
     }
 
     private func statusLine(
-        _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?, undo: Bool
+        _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: status.symbol)
@@ -93,10 +93,7 @@ public struct MenuPopover: View {
                     .font(.system(size: 14, weight: .semibold))
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = status.subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SubtitleWithUndo(model: model, presentation: model.presentation, subtitle: subtitle, size: 11, frameID: "popover.undo")
                 }
                 if let action = callToAction {
                     CallToActionLink(title: model.callToActionTitle(StatusCallToAction(title: action.title, command: action.command))) {
@@ -105,11 +102,7 @@ public struct MenuPopover: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            if undo {
-                // Отмена возврата — значком у состояния («Вернула…»), а не строкой под кнопками: и короче, и главные кнопки не двигает.
-                UndoButton(model: model, quiet: true, frameID: "popover.undo")
-            }
+            .accessibilityElement(children: .contain)
         }
     }
 

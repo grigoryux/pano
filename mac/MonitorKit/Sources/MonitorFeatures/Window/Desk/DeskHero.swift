@@ -4,14 +4,14 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Верх страницы: состояние словами и две главные кнопки — «Запомнить» и «Вернуть» (системные крупные; заметная — та, что сейчас
-// главная). Кнопки всегда в правом верхнем углу: пояснение переносится в левой колонке, а отмена возврата — значком ↶ слева от
-// них, не сдвигая их. Ниже — стол на подложке: экраны с окнами открытого стола, внизу «Возвращать после сна», сколько экранов
-// подключено и «Что изменится». Всё остальное (отдельные шаги) — в «Настройках → Дополнительно».
+// главная). Кнопки всегда в правом верхнем углу: пояснение переносится в левой колонке. Отмена возврата — словом «Отменить» в
+// строке «Вернула сегодня в 23:20», а не второй кнопкой рядом с «Вернуть». Ниже — стол на подложке: экраны с окнами открытого
+// стола, внизу «Возвращать после сна», сколько экранов подключено и «Что изменится». Всё остальное — в «Настройках → Дополнительно».
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Состояние и главные кнопки одной строкой. Кнопки — в правом верхнем углу при любой длине пояснения (колонка кнопок не
-/// сжимается, пояснение переносится слева); отмена возврата — значком слева от них. Раньше `ViewThatFits` выбирал «всё в строку
-/// или всё столбиком», и при длинном пояснении кнопки уезжали под текст к левому краю (проверка дизайна 21.10.2026).
+/// сжимается, пояснение переносится слева). Раньше `ViewThatFits` выбирал «всё в строку или всё столбиком», и при длинном
+/// пояснении кнопки уезжали под текст к левому краю (проверка дизайна 21.10.2026).
 struct DeskStatusRow: View {
     let model: AppModel
 
@@ -21,14 +21,8 @@ struct DeskStatusRow: View {
             status(presentation)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .registerFrame("status.text")
-            HStack(alignment: .center, spacing: 10) {
-                // Слева от главных: появившись, значок их не сдвигает (колонка прижата к правому краю).
-                if model.availability.undo || model.activity == .undoing {
-                    UndoButton(model: model)
-                }
-                HeroButtons(model: model)
-            }
-            .fixedSize()
+            HeroButtons(model: model)
+                .fixedSize()
         }
     }
 
@@ -47,11 +41,7 @@ struct DeskStatusRow: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 if let subtitle = presentation.subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
+                    SubtitleWithUndo(model: model, presentation: presentation, subtitle: subtitle, size: 13, frameID: "action.undo")
                 }
                 if let action = callToAction(presentation) {
                     // «Открыть «Права»», «Перезапустить PANO»: то, что не решается кнопками «Запомнить» и «Вернуть».
@@ -96,7 +86,7 @@ struct DeskPlate: View {
 // MARK: - Действия
 
 /// «Запомнить» и «Вернуть»: системные кнопки у состояния. В панели из строки меню кнопки делят ширину поровну. Отмена возврата — не
-/// здесь: значком слева от них на странице и в строке состояния в панели (`UndoButton`), чтобы его появление не сдвигало главные.
+/// здесь, а словом «Отменить» в строке «Вернула …» (`SubtitleWithUndo`): рядом с «Вернуть» она читалась как вторая кнопка того же.
 struct HeroButtons: View {
     let model: AppModel
     var expands = false
@@ -176,35 +166,61 @@ struct HeroButton: View {
     }
 }
 
-/// Отменить последний возврат — одним значком ↶ (владелец 22.10.2026: строка «Отменить последний возврат» была лишним текстом), пока
-/// есть что отменять. Что он делает — подсказка при наведении и озвучка. На странице — системная кнопка той же высоты, что «Запомнить»
-/// и «Вернуть», слева от них; в панели из строки меню — тихий значок в строке состояния.
-struct UndoButton: View {
+/// Пояснение состояния и, когда оно говорит о возврате и есть что отменять, — «Отменить» тихим словом: «Вернула сегодня в 23:20 ·
+/// Отменить». Отмена привязана к тому, что отменяет; отдельный значок ↶ рядом с ↻ «Вернуть» владелец прочитал как две кнопки на одно
+/// действие (22.10.2026). Короткое пояснение — в одну строку со словом, длинное (что не нашлось) — словом под ним.
+struct SubtitleWithUndo: View {
     let model: AppModel
-    /// Тихий круглый значок (панель из строки меню).
-    var quiet = false
+    let presentation: StatusPresentation
+    let subtitle: String
+    let size: CGFloat
+    let frameID: String
+
+    var body: some View {
+        let undo = presentation.offersUndo && (model.availability.undo || model.activity == .undoing)
+        let text = Text(subtitle)
+            .font(.system(size: size))
+            .foregroundStyle(.secondary)
+            .lineLimit(4)
+            .fixedSize(horizontal: false, vertical: true)
+        if undo, subtitle.count <= 32 {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                text
+                Text("·")
+                    .font(.system(size: size))
+                    .foregroundStyle(.tertiary)
+                UndoLink(model: model, size: size, frameID: frameID)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 3) {
+                text
+                if undo { UndoLink(model: model, size: size, frameID: frameID) }
+            }
+        }
+    }
+}
+
+/// «Отменить» — слово-ссылка цветом акцента в строке пояснения (видно, что оно нажимается, и оно не спорит с кнопками): вернуть окна,
+/// как стояли до последнего возврата.
+struct UndoLink: View {
+    let model: AppModel
+    var size: CGFloat = 13
     var frameID = "action.undo"
 
-    @ViewBuilder
     var body: some View {
         let busy = model.activity == .undoing
-        let button = Button {
-            model.perform(.undo)
-        } label: {
-            Image(systemName: busy ? PanoIcon.busy : PanoIcon.undo)
-                .font(.system(size: quiet ? 13 : 14, weight: .medium))
-                // Высота строки текста главных кнопок: значок той же высоты, что «Запомнить» и «Вернуть» рядом.
-                .frame(minHeight: quiet ? nil : 17)
+        let enabled = model.availability.undo && (model.activity == nil || busy)
+        Button { model.perform(.undo) } label: {
+            Text(busy ? Activity.undoing.title : "Отменить")
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(enabled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                .contentShape(Rectangle())
         }
-        .disabled(!model.availability.undo || (model.activity != nil && !busy))
-        .help("Отменить последний возврат")
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help("Вернуть окна, как стояли до этого возврата")
         .accessibilityLabel(busy ? Activity.undoing.title : "Отменить последний возврат")
         .registerFrame(frameID)
-        if quiet {
-            button.buttonStyle(QuietIconButtonStyle(size: 26))
-        } else {
-            button.buttonStyle(.bordered).controlSize(.large)
-        }
     }
 }
 

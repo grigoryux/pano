@@ -157,10 +157,15 @@ struct LiveWindowRenders {
         shoot(window, "menu-\(theme)")
     }
 
-    @Test("Отмена возврата значком: на странице слева от «Запомнить», в панели из строки меню — у состояния")
+    @Test("Отмена возврата — словом «Отменить» в строке «Вернула …» на странице и в панели из строки меню, а не второй кнопкой у «Вернуть»")
     func undoIcon() async {
-        let undoable = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true)
+        let undoable = WindowLayerState(
+            status: .restored(placed: 9, total: 9, reasons: [], at: MonitorFixtures.referenceNow), counts: WindowCounts(seen: 9, known: 29, saved: 9),
+            hasProfile: true, canUndo: true)
         let rig = ModelRig(windows: undoable)
+        var desks = MonitorFixtures.desks()
+        for index in desks.windows.indices { desks.windows[index].misplacedGhostID = nil }  // все на местах: «Вернула …», а не «2 окна сдвинуты»
+        rig.windows.desksSnapshot = desks
         await rig.start()
         rig.model.windowAppeared()
         let window = stage(rig, size: NSSize(width: 1120, height: 700))
@@ -182,7 +187,9 @@ struct LiveWindowRenders {
         for (name, installed) in [("setup-not-installed", false), ("setup-no-picture", true)] {
             let rig = ModelRig(display: DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
             var canvas = MonitorFixtures.completeSet
-            canvas.monitors.removeAll { $0.slot == MonitorFixtures.right }
+            for index in canvas.monitors.indices where canvas.monitors[index].slot == MonitorFixtures.right {
+                canvas.monitors[index].presence = .ghost(waitingSince: nil)
+            }
             canvas.displayLink = DisplayLinkState(installed: installed, running: installed, adapterConnected: true)
             rig.displays.monitors = canvas
             await rig.start()
