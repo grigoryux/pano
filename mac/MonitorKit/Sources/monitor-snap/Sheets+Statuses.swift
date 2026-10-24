@@ -26,6 +26,8 @@ private func model(for name: String, status: RestoreStatus) -> AppModel {
         case .incompleteSet: values.canvas = MonitorFixtures.missingRight
         default: break
         }
+        // Средняя пришла безымянной (замер 24.10.2026): «TriFold-M не узнан».
+        if name.hasSuffix("-unrecognized") { values.canvas = MonitorFixtures.middleNotRecognized(waitingFor: 20) }
     }
 }
 
@@ -69,6 +71,8 @@ func statusSheets() -> [Sheet] {
     let all = MonitorFixtures.allStatuses() + [
         (name: "assembling-shadow", status: RestoreStatus.assembling(have: 3, want: 4, since: MonitorFixtures.ago(7))),
         (name: "restoring-zero", status: RestoreStatus.restoring(done: 0, total: 2)),
+        (name: "assembling-unrecognized", status: RestoreStatus.assembling(have: 3, want: 4, since: MonitorFixtures.ago(20))),
+        (name: "incompleteSet-unrecognized", status: RestoreStatus.incompleteSet(have: 3, want: 4)),
     ]
     func pick(_ names: [String]) -> [(name: String, status: RestoreStatus)] {
         names.compactMap { wanted in all.first { $0.name == wanted } }
@@ -108,6 +112,11 @@ func statusSheets() -> [Sheet] {
             name: "statuses-g", title: "Состояния · ждём монитор и «Возвращаю…» без счётчика",
             subtitle: "Ждём монитор: коротко, без обещаний при любом положении «Возвращать после сна»; возврат мониторов без «0 из 2»",
             statuses: pick(["assembling", "assembling-shadow", "restoring-zero"])
+        ),
+        statusSheet(
+            name: "statuses-h", title: "Состояния · монитор не узнан",
+            subtitle: "Вместо TriFold-M подключён безымянный монитор (запасной паспорт по кабелю): «TriFold-M не узнан» — вынуть и вставить кабель; «Запомнить» не предлагается",
+            statuses: pick(["incompleteSet", "assembling-unrecognized", "incompleteSet-unrecognized"])
         ),
         glyphSheet(),
     ]

@@ -107,6 +107,9 @@ extension AppModel {
         permission = values.permission
         isProbingPermission = values.isProbingPermission
         canvas = values.canvas
+        // Безымянный монитор на листе стоит давно: лист показывает «не узнан», а не первые секунды после подключения.
+        namelessMonitorSince = values.canvas.monitors.contains { $0.presence == .active && $0.nameless }
+            ? values.now.addingTimeInterval(-Self.namelessMonitorGrace) : nil
         profiles = values.profiles
         login = values.login
         settings = values.settings

@@ -161,7 +161,9 @@ public struct ScreenCard: View {
     /// Подпись под именем: место и как подключён. Рамка для тестов — только у подписи, где сказано, как подключён.
     @ViewBuilder
     private var caption: some View {
-        let text = Text(Self.caption(for: monitor, showsSize: (model.modeOptions[monitor.slot] ?? []).isEmpty))
+        let text = Text(Self.caption(
+            for: monitor, showsSize: (model.modeOptions[monitor.slot] ?? []).isEmpty,
+            unrecognized: monitor.isGhost && monitor.slot == model.unrecognizedSlot))
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
             .lineLimit(1)
@@ -263,9 +265,9 @@ public struct ScreenCard: View {
     }
 
     /// Подпись под именем: «левая · напрямую», «правая · через DisplayLink», у встроенного — только место («ноутбук»), у
-    /// неподключённого — «правая · ждём» / «правая · не подключён». Размер — только когда списка разрешений нет (`showsSize`):
-    /// иначе он уже виден в списке.
-    static func caption(for monitor: CanvasMonitor, showsSize: Bool) -> String {
+    /// неподключённого — «правая · ждём» / «правая · не подключён», подключённого, но не узнанного (`unrecognized`) — «средняя · не узнан».
+    /// Размер — только когда списка разрешений нет (`showsSize`): иначе он уже виден в списке.
+    static func caption(for monitor: CanvasMonitor, showsSize: Bool, unrecognized: Bool = false) -> String {
         var parts = [monitor.slot.rawValue]
         switch monitor.presence {
         case .active:
@@ -274,7 +276,7 @@ public struct ScreenCard: View {
         case .inactive:
             parts.append("выключен")
         case .ghost(let waiting):
-            parts.append(waiting == nil ? "не подключён" : "ждём")
+            parts.append(unrecognized ? "не узнан" : waiting == nil ? "не подключён" : "ждём")
         }
         return parts.joined(separator: " · ")
     }

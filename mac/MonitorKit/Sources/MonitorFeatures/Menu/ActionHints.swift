@@ -15,6 +15,8 @@ public enum ActionHints {
         case .failed(.storeCorrupt): return "Файл с мониторами повреждён — нажмите «Запомнить»"
         default: break
         }
+        // Монитор набора подключён, но не узнан: ни ожидание, ни кнопки не помогут — только его кабель.
+        if let missing, missing.unrecognized { return "Сначала переподключите \(missing.name)" }
         if context.displayBusy {
             switch status {
             case .assembling: return missing.map { "Ждём \($0.name)" } ?? "Ждём остальные мониторы"

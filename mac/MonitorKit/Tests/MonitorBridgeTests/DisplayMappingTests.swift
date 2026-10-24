@@ -183,6 +183,18 @@ struct DisplayMappingTests {
         #expect(Set(canvas.monitors.map(\.slot)).count == 5, "места не повторяются")
     }
 
+    @Test("Средняя пришла без имени (запасной паспорт по кабелю, 24.10.2026): безымянный «Монитор» помечен, TriFold-M — пунктиром; у встроенного имени нет всегда — он не помечен")
+    func canvasNamelessMonitor() async throws {
+        let snapshot = Screens.snapshot([Screens.builtin(), Screens.left(), Screens.unnamed(), Screens.right()])
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: nil)
+        let nameless = canvas.monitors.filter(\.nameless)
+        #expect(nameless.count == 1)
+        #expect(nameless.first?.name == "Монитор" && nameless.first?.presence == .active)
+        #expect(canvas.monitor(for: "средняя")?.isGhost == true)
+        #expect(canvas.monitor(for: "ноутбук")?.nameless == false, "встроенный без имени — так и должно быть")
+        #expect(canvas.monitor(for: "левая")?.nameless == false && canvas.monitor(for: "правая")?.nameless == false)
+    }
+
     @Test("Раскладок нет: экраны рисуются с предложенными местами, призраков нет")
     func canvasWithoutProfile() {
         let canvas = DisplayMapping.canvas(snapshot: Screens.snapshot(Screens.good()), document: LayoutDocument(), waitingSince: nil)

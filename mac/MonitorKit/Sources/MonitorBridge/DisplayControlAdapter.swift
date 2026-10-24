@@ -231,8 +231,10 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         }
         let snapshot = await probe.snapshot()
         // Имя из паспорта — часть ключа экрана. Пока система его не прислала, ключ был бы пустым, и раскладка потом не нашла бы своих экранов.
+        // Обычно имя приходит через долю секунды; держится пустым — macOS получила по кабелю запасной паспорт без имени (замер 24.10.2026),
+        // и помогает только переподключение кабеля.
         if snapshot.active.contains(where: { !$0.evidence.isBuiltin && $0.evidence.name.isEmpty }) {
-            return .refused("macOS ещё не назвала один из мониторов — подождите несколько секунд и повторите")
+            return .refused("не запомнила — монитор не узнан, выньте и снова вставьте его кабель")
         }
         do {
             let profile = try await store.saveCurrent(snapshot: snapshot)

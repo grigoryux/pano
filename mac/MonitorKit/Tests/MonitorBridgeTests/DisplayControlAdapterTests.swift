@@ -50,13 +50,14 @@ struct DisplayControlAdapterTests {
         #expect(canvas.connectedCount == 4 && canvas.monitors.count == 4)
     }
 
-    @Test("Имя экрана ещё не пришло: сохранить нельзя (ключ был бы пустым и раскладка не нашла бы своих экранов)")
+    @Test("Монитор без имени: сохранить нельзя (ключ был бы пустым и раскладка не нашла бы своих экранов); отказ говорит, что сделать руками")
     func saveRefusedWithoutName() async throws {
         let h = BridgeHarness(displays: Screens.good() + [Screens.unnamed()])
         await h.start()
         await h.drive(12)  // набор разобран («раскладки нет»): причина отказа — именно пустое имя
         let result = await h.adapter.saveCurrentLayout()
         #expect(result.kind == .refused, "\(result)")
+        #expect(result.message == "не запомнила — монитор не узнан, выньте и снова вставьте его кабель")
         #expect(await h.store.current().profiles.isEmpty)
     }
 

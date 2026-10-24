@@ -22,11 +22,11 @@ func menuSheets() -> [Sheet] {
             values.windowVisible = false
             values.lastAction = last("Мониторы запомнены · 4 монитора", .good)
         }),
-        ("2 · отказ при закрытом окне: имя экрана не пришло", AppModel.showcase { values in
+        ("2 · отказ при закрытом окне: монитор не узнан", AppModel.showcase { values in
             values.windowVisible = false
             values.setStatus(.incompleteSet(have: 3, want: 4))
             values.canvas = MonitorFixtures.missingRight
-            values.lastAction = last("macOS ещё не назвала один из мониторов — подождите несколько секунд и повторите", .attention, minutesAgo: 4)
+            values.lastAction = last("Не запомнила — монитор не узнан, выньте и снова вставьте его кабель", .attention, minutesAgo: 4)
         }),
         ("3 · провал проверки мониторов: длинный текст, время на месте", AppModel.showcase { values in
             values.lastAction = last(longFailure, .bad, minutesAgo: 9)

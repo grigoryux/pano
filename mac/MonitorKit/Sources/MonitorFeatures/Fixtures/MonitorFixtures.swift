@@ -71,6 +71,17 @@ public enum MonitorFixtures {
         MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: ago(seconds))), displayLink: displayLinkOff)
     }
 
+    /// После перезагрузки 24.10.2026: средняя по HDMI прислала macOS запасной паспорт без имени — система показывает её безымянным
+    /// «Монитором» 1920×1080 над ноутбуком, а TriFold-M ждём на её месте пунктиром.
+    public static func middleNotRecognized(waitingFor seconds: TimeInterval = 7) -> MonitorsCanvasModel {
+        var screens = monitors()
+        screens[1].presence = .ghost(waitingSince: ago(seconds))
+        screens.append(CanvasMonitor(
+            slot: SlotID("монитор"), name: "Монитор", bounds: CGRect(x: 68, y: -1080, width: 1920, height: 1080), presence: .active,
+            link: .direct, nameless: true))
+        return MonitorsCanvasModel(monitors: screens, displayLink: displayLinkOn)
+    }
+
     // MARK: Окна
 
     /// Девять окон, которые Accessibility видел 19.10: четыре на правой сеткой 2×2 (1280×785), два на средней,

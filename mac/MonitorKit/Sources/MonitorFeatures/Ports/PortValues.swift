@@ -105,16 +105,24 @@ public struct CanvasMonitor: Sendable, Equatable, Identifiable {
     public var isBuiltIn: Bool
     /// Как монитор подключён. У неподключённого — каким его видели в этом запуске программы (иначе «неизвестно»).
     public var link: MonitorLink
+    /// Подключённый внешний монитор не прислал своего имени (паспорт без имени, «Монитор»): так бывает, когда macOS получила по кабелю
+    /// чужой, запасной паспорт — замер 24.10.2026: после перезагрузки TriFold-M по HDMI пришёл безымянным «RGT 2013» с режимами
+    /// 1920×1080. Вместе с пропавшим монитором набора это значит «не узнан», а не «не подключён».
+    public var nameless: Bool
 
     public var id: SlotID { slot }
 
-    public init(slot: SlotID, name: String, bounds: CGRect, presence: Presence, isBuiltIn: Bool = false, link: MonitorLink = .unknown) {
+    public init(
+        slot: SlotID, name: String, bounds: CGRect, presence: Presence, isBuiltIn: Bool = false, link: MonitorLink = .unknown,
+        nameless: Bool = false
+    ) {
         self.slot = slot
         self.name = name
         self.bounds = bounds
         self.presence = presence
         self.isBuiltIn = isBuiltIn
         self.link = link
+        self.nameless = nameless
     }
 
     public var isGhost: Bool {

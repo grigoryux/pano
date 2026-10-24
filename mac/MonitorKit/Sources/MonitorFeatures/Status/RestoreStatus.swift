@@ -56,6 +56,14 @@ public enum RestoreStatus: Sendable, Equatable {
 }
 
 extension RestoreStatus {
+    /// Ждём монитор набора или сдались ждать («Ждём TriFold-M», «Подключено 3 из 4»): тут «не узнан» точнее «не подключён».
+    var waitsForMonitor: Bool {
+        switch self {
+        case .assembling, .incompleteSet: true
+        default: false
+        }
+    }
+
     /// Уступает шагу настройки DisplayLink (без драйвера монитор не появится вовсе): спокойные, «не запомнено», «нужен доступ», ожидание,
     /// неполный набор и частичный возврат. Не уступают — работа, «стоят не так» и сбои.
     var yieldsToSetup: Bool {

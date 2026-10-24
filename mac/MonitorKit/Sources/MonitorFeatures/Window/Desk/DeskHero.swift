@@ -71,7 +71,7 @@ struct DeskPlate: View {
             VStack(alignment: .leading, spacing: 12) {
                 MonitorsCanvas(
                     canvas: model.canvas, now: model.now, icons: model.icons, dimming: model.settings.dimming,
-                    limits: 220...380, padding: 8,
+                    limits: 220...380, padding: 8, unrecognized: model.unrecognizedSlot,
                     viewedDesktops: model.viewedDesktops,
                     showsGhosts: model.preview != nil,
                     onSelectDesktop: { slot, id in model.viewDesktop(id, on: slot) },

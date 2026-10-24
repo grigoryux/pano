@@ -114,6 +114,10 @@ public final class AppModel {
     @ObservationIgnored var displayLinkNoPictureSince: Date?
     /// Монитор через DisplayLink в этом запуске уже показывался: значит, разрешение есть, и пропажа — это провод или сон, а не настройка.
     @ObservationIgnored var displayLinkPictureSeen = false
+    /// Когда на холсте появился безымянный внешний монитор (`updateNamelessMonitor`): «не узнан» — только если он простоял
+    /// `namelessMonitorGrace`. Таймер по истечении срока обновляет часы модели, чтобы сообщение сменилось само.
+    @ObservationIgnored var namelessMonitorSince: Date?
+    @ObservationIgnored var namelessMonitorTimer: Task<Void, Never>?
     /// Открыть раздел «Системных настроек» (по нажатию владельца). В программе его ставит оболочка, в тестах — пусто или запись вызовов.
     @ObservationIgnored public var openSystemSettings: @MainActor (URL) -> Void = { _ in }
 
@@ -215,7 +219,8 @@ public final class AppModel {
             displayBusy: displayState.status.isBusy,
             windowsBusy: windowState.status.isBusy,
             savedLayoutWaitsForScreens: canvas.monitors.contains { $0.isGhost },
-            lastAction: lastAction
+            lastAction: lastAction,
+            monitorUnrecognized: missingScreen?.unrecognized == true
         )
     }
 
@@ -296,8 +301,10 @@ public final class AppModel {
         backgroundTasks = [:]
         for task in [
             tickerTask, permissionWatch, windowWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
-            desksWatchPush,
+            desksWatchPush, namelessMonitorTimer,
         ] { task?.cancel() }
+        namelessMonitorTimer = nil
+        namelessMonitorSince = nil
         tickerTask = nil
         permissionWatch = nil
         windowWatch = nil
@@ -368,6 +375,7 @@ public final class AppModel {
         let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList, displayLink: shown.displayLink)
         if fresh != canvas { canvas = fresh }
         updateDisplayLinkPicture()
+        updateNamelessMonitor()
         dropStalePreview()
         dropStaleViewedDesktops()
         applyDimming()

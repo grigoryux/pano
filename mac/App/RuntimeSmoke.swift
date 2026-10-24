@@ -132,7 +132,11 @@ enum RuntimeSmoke {
         for monitor in canvas.monitors {
             print("        \(monitor.slot): «\(monitor.name)» \(Int(monitor.bounds.width))×\(Int(monitor.bounds.height)) в (\(Int(monitor.bounds.minX)), \(Int(monitor.bounds.minY)))\(monitor.isBuiltIn ? " [встроенный]" : "")")
         }
-        check("холст: у внешних экранов есть имена из паспорта", canvas.monitors.filter { !$0.isBuiltIn }.allSatisfy { !$0.name.isEmpty })
+        // Безымянный внешний — macOS получила по кабелю запасной паспорт без имени (замер 24.10.2026): сохранить раскладку нельзя, и всё
+        // дальше покраснеет следом. Лечится переподключением кабеля этого монитора.
+        let nameless = canvas.monitors.filter(\.nameless).map(\.slot.rawValue)
+        check("холст: у внешних экранов есть имена из паспорта", nameless.isEmpty,
+              nameless.isEmpty ? "" : "без имени: \(nameless.joined(separator: ", ")) — macOS не узнала монитор, выньте и снова вставьте его кабель")
 
         // 2-. Подключения (только чтение реестра устройств): видеовыходы Mac читаются, у каждого подключённого экрана подключение
         // известно, DisplayLink — только при работающем DisplayLink Manager. Печатается, кто как подключён.
@@ -195,7 +199,7 @@ enum RuntimeSmoke {
             try? await Task.sleep(for: .milliseconds(500))
             saved = await displayAdapter.saveCurrentLayout()
         }
-        check("«Сохранить текущую раскладку»", saved.kind == .done, "\(saved.kind), экранов \(saved.count ?? 0)")
+        check("«Сохранить текущую раскладку»", saved.kind == .done, "\(saved.kind), экранов \(saved.count ?? 0)\(saved.message.map { ": " + $0 } ?? "")")
 
         // 4. Набор снова подтверждён и стоит как сохранено.
         let calm = await wait(25) { displayState.value?.status == .idle && displayState.value?.hasProfile == true }

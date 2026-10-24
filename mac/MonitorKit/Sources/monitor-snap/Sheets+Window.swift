@@ -54,6 +54,14 @@ func windowSheets() -> [Sheet] {
                 desks: MonitorFixtures.desks())
         },
 
+        windowSheet(name: "window-now-unrecognized", title: "Окно · страница · средняя не узнана", subtitle: "После перезагрузки средняя по HDMI пришла безымянным «Монитором» 1920×1080: «TriFold-M не узнан» и что сделать руками, без «Запомнить»") { values in
+            values.display = DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false)
+            // Ждать перестали («3 из 4»): у пропавшего отсчёта нет — оранжевый он потому, что не узнан.
+            var canvas = MonitorFixtures.middleNotRecognized()
+            canvas.monitors[1].presence = .ghost(waitingSince: nil)
+            values.canvas = canvas
+        },
+
         windowSheet(name: "window-now-noprofile", title: "Окно · страница · расстановка не запомнена", subtitle: "Первый запуск: главная кнопка — «Запомнить»; окна уже видны на плитках и в карточках — видно, что запомнится") { values in
             values.display = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
             values.windows = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 0), hasProfile: false, canUndo: false)

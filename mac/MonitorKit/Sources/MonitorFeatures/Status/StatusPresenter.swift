@@ -104,11 +104,15 @@ public enum StatusPresenter {
         public var name: String
         public var viaDisplayLink: Bool
         public var displayLinkOff: Bool
+        /// Монитор, скорее всего, подключён, но не узнан: вместо него стоит безымянный (macOS получила по кабелю запасной паспорт без имени).
+        /// Помогает только вынуть и вставить кабель — а «Запомнить» запомнило бы набор с чужим монитором.
+        public var unrecognized: Bool
 
-        public init(name: String, viaDisplayLink: Bool, displayLinkOff: Bool) {
+        public init(name: String, viaDisplayLink: Bool, displayLinkOff: Bool, unrecognized: Bool = false) {
             self.name = name
             self.viaDisplayLink = viaDisplayLink
             self.displayLinkOff = displayLinkOff
+            self.unrecognized = unrecognized
         }
     }
 
@@ -138,6 +142,7 @@ public enum StatusPresenter {
     ) -> StatusPresentation {
         // «Выключен» с известным пропавшим монитором точнее скажет само ожидание: «Ждём TriFold-R · 7 с / Выключен DisplayLink Manager…».
         if let setup, status.yieldsToSetup, !(setup == .off && missing?.displayLinkOff == true) { return displayLink(setup) }
+        if let missing, missing.unrecognized, status.waitsForMonitor { return unrecognized(missing.name, status: status) }
         if misplacedWindows > 0, status.isCalm { return misplaced(misplacedWindows) }
         switch status {
         case .needsPermission(.notGranted):
@@ -363,6 +368,25 @@ public enum StatusPresenter {
             tone: .attention,
             glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark")),
             callToAction: action
+        )
+    }
+
+    /// Монитор набора на месте, но не узнан: вместо него безымянный — macOS получила по кабелю запасной паспорт (замер 24.10.2026: после
+    /// перезагрузки TriFold-M по HDMI пришёл как «Монитор» 1920×1080). Помогает одно: вынуть и вставить кабель — без кнопки, а «Запомнить»
+    /// здесь не предлагается (запомнился бы набор с чужим монитором). Значок в строке меню — как у ожидания: «3/4».
+    static func unrecognized(_ name: String, status: RestoreStatus) -> StatusPresentation {
+        var badge: MenuBarGlyph.Badge?
+        switch status {
+        case .assembling(let have, let want, _), .incompleteSet(let have, let want): badge = .text("\(have)/\(want)")
+        default: badge = nil
+        }
+        return StatusPresentation(
+            title: "\(name) не узнан",
+            subtitle: "Выньте и снова вставьте его кабель",
+            compact: "\(name) не узнан",
+            symbol: "display.trianglebadge.exclamationmark",
+            tone: .attention,
+            glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: badge)
         )
     }
 

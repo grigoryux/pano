@@ -85,7 +85,8 @@ enum DisplayMapping {
             guard let slot = slots[display.runtimeID] else { continue }
             if display.isActive {
                 monitors.append(CanvasMonitor(
-                    slot: slot, name: label(for: display), bounds: display.bounds, presence: .active, isBuiltIn: display.evidence.isBuiltin))
+                    slot: slot, name: label(for: display), bounds: display.bounds, presence: .active, isBuiltIn: display.evidence.isBuiltin,
+                    nameless: !display.evidence.isBuiltin && display.evidence.name.isEmpty))
             } else if let layout = savedLayout(for: slot, in: document) {
                 // Выключенный экран система рисует где попало; ставим его туда, где он стоит в сохранённой раскладке.
                 monitors.append(CanvasMonitor(

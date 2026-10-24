@@ -64,6 +64,9 @@ struct MonitorsCanvas: View {
     var padding: CGFloat = 14
     /// Малый вид для панели из строки меню: экраны с короткими подписями (место) и точками столов, без окон, ничего не нажимается.
     var compact = false
+    /// Место пропавшего монитора, который на деле подключён, но не узнан (`AppModel.unrecognizedSlot`): у него «не узнан», а не
+    /// «не подключён».
+    var unrecognized: SlotID?
     /// Какой неоткрытый стол показывает плитка экрана (выбран точкой); нет записи — открытый.
     var viewedDesktops: [SlotID: String] = [:]
     /// «Что изменится» открыто: на столе видны сохранённые места окон, которые сдвинутся, и их можно перетащить.
@@ -119,7 +122,9 @@ struct MonitorsCanvas: View {
         let highlighted = active?.drag.landing?.slot
         return ZStack(alignment: .topLeading) {
             ForEach(canvas.monitors) { monitor in
-                ScreenTile(monitor: monitor, rect: transform.canvasRect(monitor.bounds), highlighted: highlighted == monitor.slot)
+                ScreenTile(
+                    monitor: monitor, rect: transform.canvasRect(monitor.bounds), highlighted: highlighted == monitor.slot,
+                    attention: monitor.isGhost && monitor.slot == unrecognized)
                     .allowsHitTesting(false)
             }
             if !compact {
@@ -138,7 +143,7 @@ struct MonitorsCanvas: View {
                     desktops: canvas.desktops(for: monitor.slot), shownDesktop: shownDesktop(monitor.slot),
                     viewingOther: viewedDesktops[monitor.slot] != nil,
                     remembered: monitor.isGhost ? canvas.ghosts.filter { $0.slot == monitor.slot } : [],
-                    icons: icons, compact: compact
+                    icons: icons, compact: compact, unrecognized: monitor.isGhost && monitor.slot == unrecognized
                 )
                 .allowsHitTesting(false)
             }
@@ -248,6 +253,8 @@ private struct ScreenTile: View {
     let monitor: CanvasMonitor
     let rect: CGRect
     let highlighted: Bool
+    /// Отсутствующий требует действия (подключён, но не узнан): пунктир оранжевый, как у ожидаемого.
+    var attention = false
 
     var body: some View {
         let radius: CGFloat = monitor.isBuiltIn ? 9 : 7
@@ -268,10 +275,11 @@ private struct ScreenTile: View {
                 shape.fill(Color.primary.opacity(0.04))
                     .overlay(shape.strokeBorder(Color.primary.opacity(0.16), lineWidth: 1))
             case .ghost(let waiting):
-                shape.fill(waiting == nil ? AnyShapeStyle(Color.primary.opacity(0.02)) : AnyShapeStyle(Palette.orange.opacity(0.07)))
+                let orange = waiting != nil || attention
+                shape.fill(orange ? AnyShapeStyle(Palette.orange.opacity(0.07)) : AnyShapeStyle(Color.primary.opacity(0.02)))
                     .overlay(
                         shape.strokeBorder(
-                            waiting == nil ? AnyShapeStyle(Palette.neutral) : AnyShapeStyle(Palette.orange),
+                            orange ? AnyShapeStyle(Palette.orange) : AnyShapeStyle(Palette.neutral),
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [6, 5])
                         )
                     )
@@ -338,6 +346,8 @@ private struct ScreenOverlay: View {
     var remembered: [WindowGhost] = []
     var icons: any AppIconProviding = NoAppIcons.shared
     var compact = false
+    /// Пропавший монитор на деле подключён, но не узнан.
+    var unrecognized = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -351,11 +361,14 @@ private struct ScreenOverlay: View {
                     .fill(Color.black.opacity(Double(dimming) / 100))
             }
             // На узкой плитке подпись стола уходит целиком, а имя экрана остаётся: какой стол показан, видно и по точкам.
-            ViewThatFits(in: .horizontal) {
-                label(note: note)
-                label(note: monitor.presence == .active ? nil : note)
+            // Не узнанный в малом виде — пунктир без подписи: безымянный монитор стоит поверх него, и подписи легли бы одна на другую.
+            if !(compact && unrecognized) {
+                ViewThatFits(in: .horizontal) {
+                    label(note: note)
+                    label(note: monitor.presence == .active ? nil : note)
+                }
+                .padding(compact ? 4 : 6)
             }
-            .padding(compact ? 4 : 6)
         }
         .frame(width: rect.width, height: rect.height, alignment: .topLeading)
         .position(x: rect.midX, y: rect.midY)
@@ -397,6 +410,7 @@ private struct ScreenOverlay: View {
         case .inactive:
             return (compact ? "выкл." : "выключен", AnyShapeStyle(Palette.neutral))
         case .ghost(let waiting):
+            if unrecognized { return ("не узнан", AnyShapeStyle(Palette.orange)) }
             if let waiting {
                 let elapsed = RussianText.elapsed(Int(now.timeIntervalSince(waiting)))
                 return (compact ? elapsed : "ждём · \(elapsed)", AnyShapeStyle(Palette.orange))
@@ -411,7 +425,7 @@ private struct ScreenOverlay: View {
         switch monitor.presence {
         case .active: state = "подключён"
         case .inactive: state = "выключен"
-        case .ghost: state = "не подключён"
+        case .ghost: state = unrecognized ? "не узнан" : "не подключён"
         }
         var text = "\(monitor.name), \(monitor.slot.rawValue), \(size), \(state)"
         if let desktops, desktops.desktops.count > 1, let shown = desktops.desktops.first(where: { $0.id == shownDesktop }) {

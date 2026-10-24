@@ -19,7 +19,50 @@ extension AppModel {
             return StatusPresenter.MissingScreen(name: target.name, viaDisplayLink: true, displayLinkOff: true)
         }
         guard absent.count == 1, let only = absent.first else { return nil }
-        return StatusPresenter.MissingScreen(name: only.name, viaDisplayLink: only.link == .displayLink, displayLinkOff: false)
+        // Пропал ровно один, а вместо него давно подключён безымянный внешний — это он, только не узнанный (запасной паспорт по кабелю).
+        return StatusPresenter.MissingScreen(
+            name: only.name, viaDisplayLink: only.link == .displayLink, displayLinkOff: false,
+            unrecognized: namelessMonitorSettled && !only.isBuiltIn)
+    }
+
+    // MARK: Монитор не узнан
+
+    /// Сколько безымянный внешний монитор должен простоять, прежде чем назвать пропавший монитор набора «не узнан»: имя монитора `NSScreen`
+    /// присылает чуть позже самого монитора (слой перечитывает набор раз в 0,5–5 с), и при обычном подключении «Выньте и снова вставьте
+    /// кабель» мигало бы зря.
+    static let namelessMonitorGrace: TimeInterval = 6
+
+    /// Место пропавшего монитора, который на деле подключён, но не узнан: плитка и карточка говорят «не узнан», а не «не подключён».
+    public var unrecognizedSlot: SlotID? {
+        guard missingScreen?.unrecognized == true else { return nil }
+        return canvas.monitors.first(where: \.isGhost)?.slot
+    }
+
+    /// Безымянный внешний монитор стоит дольше `namelessMonitorGrace` (по часам модели — как и «Ждём TriFold-R · 7 с»).
+    var namelessMonitorSettled: Bool {
+        guard let since = namelessMonitorSince else { return false }
+        return now.timeIntervalSince(since) >= Self.namelessMonitorGrace
+    }
+
+    /// После каждого чтения холста: появился безымянный внешний — отсчёт с первого раза и один тик часов по его истечении (в «Подключено
+    /// 3 из 4» секундного тика нет, и сообщение само не сменилось бы); пропал — отсчёт сброшен.
+    func updateNamelessMonitor() {
+        guard canvas.monitors.contains(where: { $0.presence == .active && $0.nameless }) else {
+            namelessMonitorSince = nil
+            namelessMonitorTimer?.cancel()
+            namelessMonitorTimer = nil
+            return
+        }
+        guard namelessMonitorSince == nil else { return }
+        namelessMonitorSince = time.now()
+        // Остановленная модель задач не заводит (иначе таймер пережил бы `stop()`).
+        guard started else { return }
+        namelessMonitorTimer = Task { [weak self] in
+            guard let sleep = self?.time.sleep else { return }
+            do { try await sleep(.seconds(Self.namelessMonitorGrace)) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.refreshClock()
+        }
     }
 
     // MARK: Настройка DisplayLink

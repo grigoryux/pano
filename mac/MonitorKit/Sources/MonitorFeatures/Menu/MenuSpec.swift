@@ -30,6 +30,9 @@ public struct ActionContext: Sendable, Equatable {
     public var savedLayoutWaitsForScreens: Bool
     /// Что программа сделала последним (меню показывает неактивной строкой); `nil` — давно или ещё ничего.
     public var lastAction: LastAction?
+    /// Монитор набора подключён, но не узнан (`StatusPresenter.MissingScreen.unrecognized`): запомнить мониторы нельзя (у безымянного
+    /// пустой ключ, слой откажет), вернуть — тоже (набор неполный); помогает только его кабель.
+    public var monitorUnrecognized: Bool
 
     public init(
         permission: PermissionState = .granted,
@@ -43,7 +46,8 @@ public struct ActionContext: Sendable, Equatable {
         displayBusy: Bool = false,
         windowsBusy: Bool = false,
         savedLayoutWaitsForScreens: Bool = false,
-        lastAction: LastAction? = nil
+        lastAction: LastAction? = nil,
+        monitorUnrecognized: Bool = false
     ) {
         self.permission = permission
         self.autoRestore = autoRestore
@@ -57,6 +61,7 @@ public struct ActionContext: Sendable, Equatable {
         self.windowsBusy = windowsBusy
         self.savedLayoutWaitsForScreens = savedLayoutWaitsForScreens
         self.lastAction = lastAction
+        self.monitorUnrecognized = monitorUnrecognized
     }
 }
 
@@ -126,7 +131,8 @@ public struct ActionAvailability: Sendable, Equatable {
         let windowsUsable = displaysUsable && !windowsBusy && !windowsBroken && !applyFailed
             && context.permission == .granted && context.setIsComplete
         return ActionAvailability(
-            saveLayout: !displayBusy && !layerDown,
+            // Монитор не узнан — «Запомнить» выключено: слой всё равно откажет (у безымянного пустой ключ).
+            saveLayout: !displayBusy && !layerDown && !context.monitorUnrecognized,
             previewChanges: displaysUsable && context.hasLayoutProfile,
             applyLayout: displaysUsable && context.hasLayoutProfile && context.setIsComplete,
             saveWindows: windowsUsable,
