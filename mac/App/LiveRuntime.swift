@@ -20,6 +20,8 @@ import MonitorWindows
 
 /// Живой слой затемнения подходит порту окна как есть.
 extension ScreenDimmer: DimmingControlling {}
+/// Так же и живая скорость курсора (`@retroactive`: оболочка — единственное место, где слой и порт встречаются).
+extension LivePointerSpeed: @retroactive PointerSpeedControlling {}
 
 @MainActor
 final class LiveRuntime {
@@ -93,7 +95,8 @@ final class LiveRuntime {
             loginItem: LiveLoginItem(),
             settings: JSONSettingsStore(url: paths.settingsFile),
             installedCheck: { installed?.update() },
-            dimmer: dimmer
+            dimmer: dimmer,
+            pointerSpeed: LivePointerSpeed(folder: paths.dataRoot, home: paths.home, sink: log)
         )
     }
 

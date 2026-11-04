@@ -60,14 +60,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Выход посреди проверки записи раскладки оставил бы экраны переставленными (возврат делает сама проверка в конце, ~25 с):
     /// пока она идёт, системе отвечаем «подожди». Так же устроены «Выйти», «Перезапустить» и выход из системы — все идут сюда.
+    /// Скорость курсора выше максимума уходит вместе с программой: пока она стоит в системе, выход ждёт её возврата (секунды).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let model = LiveFactory.model()
-        guard QuitGate.mustWait(model) else { return .terminateNow }
+        guard QuitGate.mustWait(model) || model.pointerSpeedNeedsCleanup else { return .terminateNow }
         // Повторная просьба выйти, пока ждём, второго ответа системе не заводит: ответ один.
         if !waitingForQuit {
             waitingForQuit = true
             Task { @MainActor in
                 await QuitGate.waitUntilSafe(model: model)
+                await model.stopPointerSpeed()
                 sender.reply(toApplicationShouldTerminate: true)
             }
         }

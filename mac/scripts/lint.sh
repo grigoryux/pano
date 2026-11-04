@@ -9,6 +9,9 @@
 #      `dlopen`/`dlsym`, имя библиотеки и имена `SLS…` — только там, и строкой — только эти три имени.
 #   ⛔ Запись: Accessibility-запись окон — только в MonitorMac/Windows/, запись конфигурации экранов — только
 #      в MonitorMac/Displays/. Остальной код (и тесты) ничего на экране и в окнах изменить не может.
+#   ⛔ Скорость курсора: запись в систему (`IOHIDSetCFTypeParameter`, `IOHIDSetAccelerationWithKey`, ключ `UserPointerAccelCurvesKey`), вызов
+#      `launchctl` и замена прежней фоновой программы — только в MonitorMac/Pointer/ (решение владельца 29.10.2026). Самопроверки
+#      гейта (`--smoke-pointer`) и всё остальное скорость курсора не пишут.
 #   ⛔ Окна на экране: «вывести окно вперёд» (`orderFront*`, `makeKey*`) — только в обработчике клика владельца
 #      (`OwnerAction`) и в слое затемнения (`MonitorMac/Dimming/`, окно без мыши и фокуса, по выбору владельца).
 #   ⛔ Области экранов: живой слой и оболочка берут видимые области у ScreenAreaProvider (со строкой меню и Dock), а не
@@ -73,6 +76,9 @@ forbid "вывод окна на экран (orderFront*, makeKey*) вне Monit
 forbid "изменение конфигурации экранов вне MonitorMac/Displays/" \
   'CGBeginDisplayConfiguration|CGCompleteDisplayConfiguration|CGConfigureDisplay[A-Za-z]*|CGDisplaySetDisplayMode|CGSetDisplayTransferBy|CGRestorePermanentDisplayConfiguration' \
   'MonitorKit/Sources/MonitorMac/Displays/'
+forbid "запись скорости курсора, launchctl и замена прежней фоновой программы вне MonitorMac/Pointer/ (самопроверки и гейт скорость не пишут)" \
+  'IOHIDSetCFTypeParameter|IOHIDSetAccelerationWithKey|UserPointerAccelCurvesKey|/bin/launchctl|\.setCurves\(|\.setAcceleration\(|\.saveRecovery\(|\.retireLegacyAgent\(' \
+  'MonitorKit/Sources/MonitorMac/Pointer/|MonitorKit/Tests/MonitorMacTests/(PointerSpeedSessionTests|LegacyPointerAgentTests)\.swift'
 forbid "целые границы экранов (BoundsDisplayAreas) в живом слое и оболочке: сухой прогон и слой окон обязаны видеть строку меню и Dock (ScreenAreaProvider)" \
   'BoundsDisplayAreas' \
   'MonitorKit/Sources/MonitorWindows/|MonitorKit/Tests/'

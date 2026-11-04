@@ -20,6 +20,8 @@ extension AppModel {
         package var profiles: [ProfileRow] = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
         package var login = LoginItemState(enabled: true)
         package var settings = AppSettingsValues(autoRestore: true)
+        /// Что слой скорости курсора ответил (листу нужен итог, самого слоя в витрине нет).
+        package var pointerSpeed: PointerSpeedState = .off
         package var installedUpdate: InstalledUpdate?
         package var versionText: String? = "0.1.0 (12)"
         package var now = MonitorFixtures.referenceNow
@@ -113,6 +115,7 @@ extension AppModel {
         profiles = values.profiles
         login = values.login
         settings = values.settings
+        pointerSpeedState = values.pointerSpeed
         installedUpdate = values.installedUpdate
         versionText = values.versionText
         now = values.now

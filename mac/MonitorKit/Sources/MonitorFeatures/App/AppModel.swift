@@ -25,6 +25,8 @@ public final class AppModel {
     let installedCheck: (@Sendable () -> InstalledUpdate?)?
     /// Живой слой затемнения экранов; `nil` — затемнения нет (тесты без него, листы состояний).
     let dimmer: (any DimmingControlling)?
+    /// Живая скорость курсора выше максимума; `nil` — слоя нет (тесты без него, листы состояний).
+    let pointerSpeed: (any PointerSpeedControlling)?
 
     // MARK: Выходы к владельцу (ставит оболочка приложения)
     /// Выйти на передний план. В программе — `OwnerAction.bringForward`; в тестах пусто.
@@ -165,6 +167,19 @@ public final class AppModel {
     @ObservationIgnored var dimmingNeedsSave = false
     /// «Стекло окна» менялось, пока тянули ползунок, и ещё не записано.
     @ObservationIgnored var windowGlassNeedsSave = false
+    /// Прибавка скорости курсора менялась, пока тянули ползунок, и ещё не записана.
+    @ObservationIgnored var pointerSpeedNeedsSave = false
+    /// Что ступень скорости курсора в системе сейчас (итог слоя; пока слоя нет или выбор выключен — `.off`).
+    public internal(set) var pointerSpeedState: PointerSpeedState = .off
+    /// Передача выбора слою идёт; выбор мог смениться, пока слой отвечал, — тогда цикл передаёт ещё раз, уже последний.
+    @ObservationIgnored var pointerSpeedTask: Task<Void, Never>?
+    @ObservationIgnored var pointerSpeedDirty = false
+    /// Номер цикла передачи: хвост отменённого цикла не должен стереть ручку нового (как `permissionWatchGeneration`).
+    @ObservationIgnored var pointerSpeedGeneration = 0
+    /// Выход начат (`stopPointerSpeed`): окно ещё отзывается на нажатия, но ступень больше не ставится.
+    @ObservationIgnored var pointerSpeedStopped = false
+    /// Сверка ступени с системой раз в несколько секунд (после сна и смены ползунка в «Системных настройках» система возвращает своё).
+    @ObservationIgnored var pointerSpeedWatch: Task<Void, Never>?
     @ObservationIgnored var permissionWatchGeneration = 0
 
     public init(
@@ -175,7 +190,8 @@ public final class AppModel {
         settings: any SettingsStoring = MemorySettingsStore(),
         time: TimeSource = .system,
         installedCheck: (@Sendable () -> InstalledUpdate?)? = nil,
-        dimmer: (any DimmingControlling)? = nil
+        dimmer: (any DimmingControlling)? = nil,
+        pointerSpeed: (any PointerSpeedControlling)? = nil
     ) {
         self.displays = displays
         self.windows = windows
@@ -185,6 +201,7 @@ public final class AppModel {
         self.time = time
         self.installedCheck = installedCheck
         self.dimmer = dimmer
+        self.pointerSpeed = pointerSpeed
         self.now = time.now()
     }
 
@@ -267,6 +284,7 @@ public final class AppModel {
         started = true
         settings = settingsStore.load()
         login = loginItem.state
+        startPointerSpeed()
         refreshClock()
         refreshInstalled()
 
@@ -301,8 +319,11 @@ public final class AppModel {
         backgroundTasks = [:]
         for task in [
             tickerTask, permissionWatch, windowWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
-            desksWatchPush, namelessMonitorTimer,
+            desksWatchPush, namelessMonitorTimer, pointerSpeedWatch, pointerSpeedTask,
         ] { task?.cancel() }
+        pointerSpeedWatch = nil
+        pointerSpeedTask = nil
+        pointerSpeedGeneration += 1
         namelessMonitorTimer = nil
         namelessMonitorSince = nil
         tickerTask = nil
@@ -450,6 +471,7 @@ public final class AppModel {
         // Ползунок могли бросить, не отпустив (клавиатура, озвучка): недописанное пишется сейчас.
         persistDimming()
         persistWindowGlass()
+        persistPointerSpeed()
         pushDesksWatch()
         updatePolling()
     }

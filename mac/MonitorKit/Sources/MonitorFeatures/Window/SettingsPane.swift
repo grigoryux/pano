@@ -46,6 +46,10 @@ struct SettingsPane: View {
             }
 
             RowGroup {
+                PointerSpeedRow(model: model)
+            }
+
+            RowGroup {
                 glassRow
             }
 

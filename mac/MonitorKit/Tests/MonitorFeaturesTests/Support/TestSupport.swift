@@ -59,6 +59,16 @@ func eventually(steps: Int = 4_000, _ condition: () -> Bool) async -> Bool {
     return condition()
 }
 
+/// То же, что `eventually`, когда условие надо спросить у actor (слой скорости курсора): `await` внутри условия.
+@MainActor
+func eventuallyAsync(steps: Int = 4_000, _ condition: () async -> Bool) async -> Bool {
+    for _ in 0..<steps {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return await condition()
+}
+
 /// Модель на подставных службах и ручном времени: всё, что нужно тестам модели, в одном месте.
 @MainActor
 struct ModelRig {
@@ -68,6 +78,8 @@ struct ModelRig {
     let login: FakeLoginItem
     let store: MemorySettingsStore
     let dimmer: FakeDimmer
+    /// Подставной слой скорости курсора; `nil` — модель без него (так во всех тестах, кроме тестов скорости курсора).
+    let pointerSpeed: FakePointerSpeed?
     let time: ManualTime
     let model: AppModel
 
@@ -78,7 +90,8 @@ struct ModelRig {
             status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false
         ),
         settings: AppSettingsValues = AppSettingsValues(autoRestore: true),
-        installedCheck: (@Sendable () -> InstalledUpdate?)? = nil
+        installedCheck: (@Sendable () -> InstalledUpdate?)? = nil,
+        pointerSpeed pointerLayer: FakePointerSpeed? = nil
     ) {
         displays = FakeDisplayControl(state: display)
         windows = FakeWindowControl(state: windowState)
@@ -86,10 +99,11 @@ struct ModelRig {
         login = FakeLoginItem()
         store = MemorySettingsStore(settings)
         dimmer = FakeDimmer()
+        pointerSpeed = pointerLayer
         time = ManualTime()
         model = AppModel(
             displays: displays, windows: windows, permissions: permissions, loginItem: login,
-            settings: store, time: time.source, installedCheck: installedCheck, dimmer: dimmer
+            settings: store, time: time.source, installedCheck: installedCheck, dimmer: dimmer, pointerSpeed: pointerLayer
         )
         model.timeZone = MonitorFixtures.timeZone
     }

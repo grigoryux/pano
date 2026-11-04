@@ -20,15 +20,17 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
     public var dimming: [String: Int]
     /// «Стекло окна»: 0 — самое плотное (подложка 92 %), 1 — самое прозрачное стекло (как ползунок в DeskOS). По умолчанию 0,55.
     public var windowGlass: Double
+    public var pointerSpeed: PointerSpeedSetting
 
     public init(
         autoRestore: Bool = false, tuning: RestoreTuning = .standard, dimming: [String: Int] = [:],
-        windowGlass: Double = WindowGlassDefaults.standard
+        windowGlass: Double = WindowGlassDefaults.standard, pointerSpeed: PointerSpeedSetting = PointerSpeedSetting()
     ) {
         self.autoRestore = autoRestore
         self.tuning = tuning
         self.dimming = Self.cleaned(dimming)
         self.windowGlass = WindowGlassDefaults.clamped(windowGlass)
+        self.pointerSpeed = PointerSpeedSetting(enabled: pointerSpeed.enabled, percent: pointerSpeed.percent)
     }
 
     /// Проценты приводятся к шагу и пределу, нули выбрасываются: файл настроек могли править руками.
@@ -43,7 +45,7 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
     public static let schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, autoRestore, tuning, dimming, windowGlass
+        case schemaVersion, autoRestore, tuning, dimming, windowGlass, pointerSpeed
     }
 
     public init(from decoder: any Decoder) throws {
@@ -51,6 +53,7 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
         autoRestore = try container.decodeIfPresent(Bool.self, forKey: .autoRestore) ?? false
         tuning = try container.decodeIfPresent(RestoreTuning.self, forKey: .tuning) ?? .standard
         dimming = Self.cleaned(try container.decodeIfPresent([String: Int].self, forKey: .dimming) ?? [:])
+        pointerSpeed = try container.decodeIfPresent(PointerSpeedSetting.self, forKey: .pointerSpeed) ?? PointerSpeedSetting()
         // Новое поле: файл прежней версии его не знает — тогда стекло по умолчанию (версия схемы та же, старые сборки читают файл).
         windowGlass = WindowGlassDefaults.clamped(try container.decodeIfPresent(Double.self, forKey: .windowGlass) ?? WindowGlassDefaults.standard)
     }
@@ -62,6 +65,7 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
         try container.encode(tuning, forKey: .tuning)
         try container.encode(dimming, forKey: .dimming)
         try container.encode(windowGlass, forKey: .windowGlass)
+        try container.encode(pointerSpeed, forKey: .pointerSpeed)
     }
 }
 

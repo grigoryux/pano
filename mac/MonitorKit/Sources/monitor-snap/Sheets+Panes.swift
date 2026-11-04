@@ -149,6 +149,47 @@ func paneSheets() -> [Sheet] {
             )
         ),
         Sheet(
+            name: "settings-pointer", width: 1340,
+            view: AnyView(
+                SheetFrame(title: "Настройки · скорость курсора", subtitle: "Слева сверху — выключено, прежняя фоновая программа ещё стоит; справа сверху — работает, запуск при входе выключен; слева снизу — ползунок системы не на максимуме; справа снизу — не вышло") {
+                    VStack(alignment: .leading, spacing: 30) {
+                        HStack(alignment: .top, spacing: 30) {
+                            PanelMock(width: 640) {
+                                PaneView(pane: .settings, model: AppModel.showcase {
+                                    $0.pane = .settings
+                                    $0.pointerSpeed = .legacyHelperRunning
+                                })
+                            }
+                            PanelMock(width: 640) {
+                                PaneView(pane: .settings, model: AppModel.showcase {
+                                    $0.pane = .settings
+                                    $0.settings = AppSettingsValues(autoRestore: true, pointerSpeed: PointerSpeedSetting(enabled: true, percent: 45))
+                                    $0.login = LoginItemState(enabled: false)
+                                    $0.pointerSpeed = .active
+                                })
+                            }
+                        }
+                        HStack(alignment: .top, spacing: 30) {
+                            PanelMock(width: 640) {
+                                PaneView(pane: .settings, model: AppModel.showcase {
+                                    $0.pane = .settings
+                                    $0.settings = AppSettingsValues(autoRestore: true, pointerSpeed: PointerSpeedSetting(enabled: true, percent: 70))
+                                    $0.pointerSpeed = .needsMaximum
+                                })
+                            }
+                            PanelMock(width: 640) {
+                                PaneView(pane: .settings, model: AppModel.showcase {
+                                    $0.pane = .settings
+                                    $0.settings = AppSettingsValues(autoRestore: true, pointerSpeed: PointerSpeedSetting(enabled: true, percent: 100))
+                                    $0.pointerSpeed = .failed("Скоростью курсора уже управляет другая программа. Выключите в ней ускорение и повторите.")
+                                })
+                            }
+                        }
+                    }
+                }
+            )
+        ),
+        Sheet(
             name: "settings-writecheck", width: 1340,
             view: AnyView(
                 SheetFrame(title: "Настройки · проверка мониторов", subtitle: "Слева — ждёт подтверждения (мониторы сдвинутся); справа — идёт проверка. Итог последней проверки остаётся в панели") {
