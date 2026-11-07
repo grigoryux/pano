@@ -63,6 +63,7 @@ public struct NotConnectedWindows: WindowControlling {
     public func selectArrangement(_ id: String) async -> ActionResult { .failed(NotConnected.windowsReason) }
     public func renameArrangement(_ id: String, to name: String) async -> ActionResult { .failed(NotConnected.windowsReason) }
     public func deleteArrangement(_ id: String) async -> ActionResult { .failed(NotConnected.windowsReason) }
+    public func adoptArrangements(from setID: String, selecting arrangementID: String?) async -> ActionResult { .failed(NotConnected.windowsReason) }
 }
 
 /// Проверка права, пока настоящей пробы нет: «не проверено», системный запрос не показывается.

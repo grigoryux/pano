@@ -297,6 +297,41 @@ public struct UndoReport: Sendable, Equatable {
     }
 }
 
+/// Итог «Перенести»: расстановки прежнего набора экранов — копиями в подтверждённый набор, у которого своих расстановок нет.
+public struct AdoptReport: Sendable, Equatable {
+    public enum Outcome: String, Sendable, Equatable {
+        case adopted
+        /// Набор экранов не подтверждён: переносить некуда.
+        case displaysNotVerified
+        /// Файл окон записан более новой сборкой: менять нельзя.
+        case readOnlyStore
+        /// Просили перенести с того же набора, что подключён сейчас.
+        case sameSet
+        /// У прежнего набора нет расстановок или нет той, которую просили выбрать.
+        case sourceNotFound
+        /// У подключённого набора уже есть свои расстановки: перенос их не заменяет и не дублирует.
+        case targetHasArrangements
+        /// Меньше двух мест записей прежнего набора есть среди подключённых экранов: расстановки не подойдут.
+        case placesDoNotMatch
+        /// Пока читались столы, сменилась фаза экранов (или система уснула): ничего не перенесено.
+        case aborted
+        /// Файл окон не записался: ничего не перенесено (в памяти всё как было).
+        case notWritten
+    }
+
+    public var outcome: Outcome
+    /// Сколько расстановок перенесено.
+    public var arrangements: Int
+    /// Расстановка, выбранная после переноса: копия той, что просили, иначе копия выбранной у прежнего набора.
+    public var selectedID: String?
+
+    public init(outcome: Outcome, arrangements: Int = 0, selectedID: String? = nil) {
+        self.outcome = outcome
+        self.arrangements = arrangements
+        self.selectedID = selectedID
+    }
+}
+
 /// Итог выбора, переименования и удаления расстановки.
 public enum ArrangementOutcome: Sendable, Equatable {
     case done

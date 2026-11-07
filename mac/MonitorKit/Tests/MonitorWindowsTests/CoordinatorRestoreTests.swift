@@ -212,6 +212,41 @@ struct CoordinatorRestoreTests {
         #expect(shadows.first?.fields["epoch"] == .int(2) && shadows.first?.fields["would_move"] == .int(3))
     }
 
+    @Test("«Вернуть» во время автоматического прохода (сразу после подтверждения набора) не отказывает «возврат уже идёт», а ждёт его конца и идёт следом")
+    func manualRestoreWaitsForAnAutomaticPass() async throws {
+        let h = try Harness(mode: .shadow)
+        await h.desktop.scanLatch.close()
+        await h.coordinator.handle(phase: .verified(Fixture.epoch(1)))
+        await h.desktop.scanLatch.waitForArrival()  // автоматический проход опрашивает окна
+        let manual = Task { await h.coordinator.restoreNow(dryRun: false) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(h.events(of: "window.restore_busy").isEmpty, "«Вернуть» ждёт, а не отказывает")
+        await h.desktop.scanLatch.open()
+        let report = await manual.value
+        #expect(report.outcome == .applied && report.moved == 3, "\(report)")
+        #expect(h.events(of: "window.shadow").count == 1, "автоматический проход дошёл до конца (режим тени — только план)")
+        for window in arranged { #expect(near(try #require(h.desktop.frame(window.handle.token)), window.frame)) }
+    }
+
+    @Test("Во время отмены и другого «Вернуть» — по-прежнему «возврат уже идёт»: ждать там нечего")
+    func manualRestoreStillBusyDuringUndo() async throws {
+        let h = try Harness(mode: .active)
+        await h.verify()
+        await h.desktop.moveLatch.close()
+        let undo = Task { await h.coordinator.undoLastRestore() }
+        await h.desktop.moveLatch.waitForArrival()  // отмена двигает первое окно
+        #expect(await h.coordinator.restoreNow(dryRun: false).outcome == .busy)
+        await h.desktop.moveLatch.open()
+        #expect(await undo.value.outcome == .undone)
+
+        await h.desktop.moveLatch.close()
+        let first = Task { await h.coordinator.restoreNow(dryRun: false) }
+        await h.desktop.moveLatch.waitForArrival()
+        #expect(await h.coordinator.restoreNow(dryRun: false).outcome == .busy, "«Вернуть» во время «Вернуть»")
+        await h.desktop.moveLatch.open()
+        #expect(await first.value.outcome == .applied)
+    }
+
     @Test("Сухой прогон по кнопке не стирает «владелец сдвинул»: следующий проход эпохи по-прежнему не трогает его окно")
     func manualDryRunKeepsOwnerOverrides() async throws {
         let h = try Harness(mode: .active)

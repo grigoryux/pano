@@ -26,6 +26,19 @@ public enum RussianText {
         "\(number) \(plural(number, one: "окно", few: "окна", many: "окон"))"
     }
 
+    /// «3 расстановки».
+    public static func arrangements(_ number: Int) -> String {
+        "\(number) \(plural(number, one: "расстановка", few: "расстановки", many: "расстановок"))"
+    }
+
+    /// Имена в кавычках через запятую, последнее — через «и»: «Первая» и «Вторая»; «Первая», «Вторая» и «Третья».
+    public static func quotedNames(_ names: [String]) -> String {
+        let quoted = names.map { "«\($0)»" }
+        guard let last = quoted.last else { return "" }
+        guard quoted.count > 1 else { return last }
+        return quoted.dropLast().joined(separator: ", ") + " и " + last
+    }
+
     /// Где: «на левой», «на средней», «на правой», «на ноутбуке» (и с номером: «на левой 2»); монитор с другим именем — «на мониторе
     /// «Dell U2723»». Имена мест назначает слой экранов (`Identity.baseName`); безымянный монитор там — место «экран».
     public static func onScreen(_ slot: SlotID) -> String {

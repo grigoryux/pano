@@ -185,6 +185,19 @@ public struct WindowProfile: Codable, Sendable, Equatable {
         return true
     }
 
+    /// «Перенести»: расстановки другого набора экранов (копии, `ArrangementCopies`) — только в набор, у которого СВОИХ расстановок нет:
+    /// двойное нажатие и повтор ничего не дублируют и ничего не заменяют. Пустые отбрасываются; выбранной становится `activeID`, а если
+    /// такой среди перенесённых нет — первая. `false` — у набора уже есть расстановки или переносить нечего (ничего не изменилось).
+    @discardableResult
+    public mutating func adopt(_ incoming: [WindowArrangement], selecting activeID: String?) -> Bool {
+        guard arrangements.isEmpty else { return false }
+        let kept = incoming.filter { !$0.records.isEmpty }
+        guard let first = kept.first else { return false }
+        arrangements = kept
+        activeArrangementID = kept.contains { $0.id == activeID } ? activeID : first.id
+        return true
+    }
+
     /// Снять закрепление: расстановок больше нет, дальше восстановление идёт по «последнему хорошему».
     public mutating func unpin() {
         arrangements = []

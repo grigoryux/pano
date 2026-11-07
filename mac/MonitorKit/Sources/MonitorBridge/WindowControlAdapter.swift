@@ -39,6 +39,8 @@ public protocol WindowLayerBackend: Sendable {
     func selectArrangement(_ id: String) async -> ArrangementOutcome
     func renameArrangement(_ id: String, to name: String) async -> ArrangementOutcome
     func deleteArrangement(_ id: String) async -> ArrangementOutcome
+    /// «Перенести»: расстановки набора `source` — копиями в подтверждённый набор без своих расстановок; окна не двигаются.
+    func adoptArrangements(from source: String, selecting arrangementID: String?) async -> AdoptReport
 }
 
 extension WindowCoordinator: WindowLayerBackend {}
@@ -221,5 +223,11 @@ public final class WindowControlAdapter: WindowControlling, Sendable {
         let outcome = await backend.deleteArrangement(id)
         publish(await backend.status())
         return WindowMapping.arrangementResult(outcome)
+    }
+
+    public func adoptArrangements(from setID: String, selecting arrangementID: String?) async -> ActionResult {
+        let report = await backend.adoptArrangements(from: setID, selecting: arrangementID)
+        publish(await backend.status())
+        return WindowMapping.adoptionResult(report)
     }
 }

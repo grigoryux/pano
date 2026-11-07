@@ -33,6 +33,10 @@ public struct ActionContext: Sendable, Equatable {
     /// Монитор набора подключён, но не узнан (`StatusPresenter.MissingScreen.unrecognized`): запомнить мониторы нельзя (у безымянного
     /// пустой ключ, слой откажет), вернуть — тоже (набор неполный); помогает только его кабель.
     public var monitorUnrecognized: Bool
+    /// На холсте второй вход монитора, о котором владелец ещё не решил (`CanvasMonitor.isUndecidedDuplicate`): набор запоминается и
+    /// расстановки переносятся только после решения — «Спрятать» или «Это другой монитор» (иначе второй вход попал бы в набор своим
+    /// монитором).
+    public var duplicateUndecided: Bool
 
     public init(
         permission: PermissionState = .granted,
@@ -47,7 +51,8 @@ public struct ActionContext: Sendable, Equatable {
         windowsBusy: Bool = false,
         savedLayoutWaitsForScreens: Bool = false,
         lastAction: LastAction? = nil,
-        monitorUnrecognized: Bool = false
+        monitorUnrecognized: Bool = false,
+        duplicateUndecided: Bool = false
     ) {
         self.permission = permission
         self.autoRestore = autoRestore
@@ -62,6 +67,7 @@ public struct ActionContext: Sendable, Equatable {
         self.savedLayoutWaitsForScreens = savedLayoutWaitsForScreens
         self.lastAction = lastAction
         self.monitorUnrecognized = monitorUnrecognized
+        self.duplicateUndecided = duplicateUndecided
     }
 }
 
@@ -82,10 +88,19 @@ public struct ActionAvailability: Sendable, Equatable {
     public var remember: Bool
     /// «Вернуть» (раскладка, затем окна): доступно, когда есть что возвращать — раскладку или окна.
     public var restore: Bool
+    /// Нажатие на капсулу расстановки (выбрать и поставить всё, как в ней): нужны доступ к окнам, полный набор и окна набора; мониторы
+    /// стоят не так или не встали прошлый раз — капсула сначала ставит их, если положение мониторов запомнено.
+    public var applyArrangement: Bool
+    /// «Перенести» расстановки прежних мониторов: доступа к окнам не нужно (окна не двигаются), но набор — полный, мониторы узнаны и про
+    /// второй вход решено.
+    public var carryOver: Bool
+    /// «Спрятать», «Это другой монитор», «Показать» у второго входа монитора: мониторы не в движении и PANO их видит.
+    public var decideDuplicate: Bool
 
     public init(
         saveLayout: Bool, previewChanges: Bool, applyLayout: Bool, saveWindows: Bool, applyWindows: Bool, undo: Bool, autoRestore: Bool,
-        writeCheck: Bool = false, deleteProfile: Bool = false, remember: Bool? = nil, restore: Bool? = nil
+        writeCheck: Bool = false, deleteProfile: Bool = false, remember: Bool? = nil, restore: Bool? = nil, applyArrangement: Bool = false,
+        carryOver: Bool = false, decideDuplicate: Bool = false
     ) {
         self.remember = remember ?? saveLayout
         self.restore = restore ?? (applyLayout || applyWindows)
@@ -98,6 +113,9 @@ public struct ActionAvailability: Sendable, Equatable {
         self.autoRestore = autoRestore
         self.writeCheck = writeCheck
         self.deleteProfile = deleteProfile
+        self.applyArrangement = applyArrangement
+        self.carryOver = carryOver
+        self.decideDuplicate = decideDuplicate
     }
 
     /// Правила:
@@ -131,8 +149,9 @@ public struct ActionAvailability: Sendable, Equatable {
         let windowsUsable = displaysUsable && !windowsBusy && !windowsBroken && !applyFailed
             && context.permission == .granted && context.setIsComplete
         return ActionAvailability(
-            // Монитор не узнан — «Запомнить» выключено: слой всё равно откажет (у безымянного пустой ключ).
-            saveLayout: !displayBusy && !layerDown && !context.monitorUnrecognized,
+            // Монитор не узнан — «Запомнить» выключено: слой всё равно откажет (у безымянного пустой ключ). Не решено про второй вход —
+            // тоже: набор запоминается только после решения.
+            saveLayout: !displayBusy && !layerDown && !context.monitorUnrecognized && !context.duplicateUndecided,
             previewChanges: displaysUsable && context.hasLayoutProfile,
             applyLayout: displaysUsable && context.hasLayoutProfile && context.setIsComplete,
             saveWindows: windowsUsable,
@@ -142,7 +161,13 @@ public struct ActionAvailability: Sendable, Equatable {
             // Проверке нужна сохранённая раскладка (из неё берутся места экранов) и полный набор: сдвигать половину набора нельзя.
             writeCheck: displaysUsable && context.hasLayoutProfile && context.setIsComplete,
             // Раскладку набора не стирают, пока слой экранов в движении: набор и раскладка в эту секунду меняются.
-            deleteProfile: !displayBusy && !layerDown
+            deleteProfile: !displayBusy && !layerDown,
+            // Капсула ставит и мониторы (если стоят не так): после неудачного применения — только когда их положение запомнено.
+            applyArrangement: displaysUsable && !windowsBusy && !windowsBroken && context.permission == .granted && context.setIsComplete
+                && context.hasWindowProfile && (!applyFailed || context.hasLayoutProfile),
+            carryOver: displaysUsable && !applyFailed && !windowsBroken && !context.monitorUnrecognized && !context.duplicateUndecided
+                && context.setIsComplete,
+            decideDuplicate: displaysUsable
         )
     }
 
@@ -157,10 +182,12 @@ public struct ActionAvailability: Sendable, Equatable {
         case .applyWindows: applyWindows
         case .undo: undo
         case .setAutoRestore: autoRestore
-        // Новая расстановка — как «Запомнить» (окна пишутся следом); включить расстановку — как «Вернуть»; разрешение — как
-        // сохранить раскладку. Право на окна и набор проверяют модель и слой.
+        // Новая расстановка — как «Запомнить» (окна пишутся следом); разрешение — как сохранить раскладку. Право на окна и набор
+        // проверяют модель и слой.
         case .saveNewArrangement: remember
-        case .switchArrangement: restore || applyWindows
+        case .applyArrangement: applyArrangement
+        case .carryOverArrangements: carryOver
+        case .hideDuplicate, .notDuplicate, .showDuplicate: decideDuplicate
         case .setMode: saveLayout
         case .startDisplayLink, .installDisplayLink, .openScreenRecordingSettings, .openMenuBarSettings: true
         case .openWindow, .requestPermission, .openAccessibilitySettings, .recheckPermission, .relaunch, .quit: true

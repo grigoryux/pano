@@ -33,7 +33,7 @@ extension StatusTone {
 }
 
 /// Что сейчас делает программа по нажатию владельца: пока что-то идёт, остальные кнопки не нажимаются.
-public enum Activity: Sendable, Equatable {
+public enum Activity: Sendable, Hashable {
     case remembering
     case restoringAll
     case savingLayout
@@ -45,7 +45,16 @@ public enum Activity: Sendable, Equatable {
     case deleting
     case checkingWrite
     case savingArrangement
-    case switchingArrangement
+    /// Нажатие на капсулу расстановки: выбрать (если другая) и поставить всё, как в ней. Какая и как — `AppModel.applyingArrangement`.
+    case applyingArrangement
+    /// «Перенести» расстановки прежних мониторов (и, с серой капсулы, сразу включить одну).
+    case carryingOver
+    /// «Спрятать» второй вход монитора (до 20 с: видеоповтор, пока macOS его не примет).
+    case hidingDuplicate
+    /// «Показать» спрятанный второй вход.
+    case showingDuplicate
+    /// «Это другой монитор»: решение запоминается.
+    case decidingDuplicate
     case settingMode
     case installingDisplayLink
 
@@ -61,9 +70,43 @@ public enum Activity: Sendable, Equatable {
         case .deleting: "Удаляю…"
         case .checkingWrite: "Проверяю мониторы…"
         case .savingArrangement: "Запоминаю…"
-        case .switchingArrangement: "Переключаю…"
+        case .applyingArrangement: "Переключаю…"
+        case .carryingOver: "Переношу…"
+        case .hidingDuplicate: "Прячу…"
+        case .showingDuplicate: "Показываю…"
+        case .decidingDuplicate: "Запоминаю…"
         case .settingMode: "Меняю разрешение…"
         case .installingDisplayLink: "Скачиваю…"
+        }
+    }
+}
+
+/// Какую расстановку сейчас ставят нажатием на её капсулу (её капсула говорит, что идёт) и как.
+public struct ArrangementApply: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        /// Другая расстановка: выбрать и поставить всё, как в ней.
+        case switching
+        /// Выбранная: то же, что «Вернуть».
+        case reapplying
+        /// Перенос с прежних мониторов (с серой капсулы — и сразу включить её копию).
+        case carryingOver
+    }
+
+    /// Номер расстановки, чья капсула занята: при переносе — нажатая серая, а когда расстановки уже перенесены — выбранная копия.
+    public var id: String
+    public var kind: Kind
+
+    public init(id: String, kind: Kind) {
+        self.id = id
+        self.kind = kind
+    }
+
+    /// Надпись занятой капсулы.
+    public var title: String {
+        switch kind {
+        case .switching: "Переключаю…"
+        case .reapplying: "Возвращаю…"
+        case .carryingOver: "Переношу…"
         }
     }
 }
@@ -109,6 +152,122 @@ enum ActionMessages {
         let windows = applyWindows(report, autoRestore: autoRestore)
         if windows.tone == .good || windows.tone == .neutral { return (head, .good) }
         return (head + ": " + windows.text.lowercasedFirst, windows.tone)
+    }
+
+    /// Итог нажатия на капсулу ДРУГОЙ расстановки по шагам «Вернуть» (`AppModel.restoreSteps`): мониторы не встали — выбор остаётся, окна
+    /// не тронуты, и текст так и говорит («Включила расстановку «Вторая», но мониторы не встали: …»); окна не тронуты по другой причине —
+    /// почему.
+    static func switched(
+        layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String?, name: String, autoRestore: Bool
+    ) -> (text: String, tone: StatusTone) {
+        let head = "Включила расстановку «\(name)»"
+        guard layout.isSuccess else { return (head + ", но мониторы не встали: " + monitorsReason(layout), layout.kind == .failed ? .bad : .attention) }
+        guard let windows else {
+            return (head + ", но окна не сдвинула: " + (windowsSkipped ?? "доступ к окнам ещё не проверен").lowercasedFirst, .attention)
+        }
+        return switched(windows, name: name, autoRestore: autoRestore)
+    }
+
+    /// Почему мониторы не встали — словами службы, без «Не вышло вернуть мониторы»: начало фразы уже сказано.
+    private static func monitorsReason(_ layout: ActionResult) -> String {
+        if let message = layout.message { return StatusPresenter.capitalized(message).lowercasedFirst }
+        return layout.kind == .refused ? "сейчас нельзя" : "macOS не дала"
+    }
+
+    // MARK: Перенос расстановок с прежних мониторов
+
+    /// Что перенесено: две — по именам («Первая» и «Вторая»), одна — «расстановку «Первая»», три и больше — числом («3 расстановки»).
+    /// Имён нет (их не прочитали) — числом.
+    static func carried(_ names: [String], count: Int? = nil) -> String {
+        if names.count == 1 { return "расстановку «\(names[0])»" }
+        if names.count == 2 { return RussianText.quotedNames(names) }
+        return RussianText.arrangements(names.isEmpty ? count ?? 0 : names.count)
+    }
+
+    /// Итог «Перенести»: «Перенесла «Первая» и «Вторая»».
+    static func carriedOver(names: [String], count: Int? = nil) -> (text: String, tone: StatusTone) {
+        ("Перенесла " + carried(names, count: count), .good)
+    }
+
+    /// «Перенести» не вышло: «Не перенесла — у этих мониторов уже есть свои расстановки».
+    static func notCarriedOver(_ result: ActionResult) -> (text: String, tone: StatusTone) {
+        switch result.kind {
+        case .done, .nothingToDo: ("Переносить нечего", .neutral)
+        case .refused: ("Не перенесла — " + (result.message?.lowercasedFirst ?? "сейчас нельзя"), .attention)
+        case .failed: ("Не перенесла — " + (result.message?.lowercasedFirst ?? "не вышло"), .bad)
+        }
+    }
+
+    /// Итог серой капсулы — перенести и сразу включить её: «Перенесла и включила «Вторая»». Расстановки перенесены в любом случае;
+    /// мониторы не встали или окна не тронуты — так и сказано.
+    static func carriedOverAndApplied(
+        name: String, layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String?, autoRestore: Bool
+    ) -> (text: String, tone: StatusTone) {
+        guard layout.isSuccess else { return ("Перенесла, но мониторы не встали: " + monitorsReason(layout), layout.kind == .failed ? .bad : .attention) }
+        guard let windows else {
+            return ("Перенесла, а окна не сдвинула: " + (windowsSkipped ?? "доступ к окнам ещё не проверен").lowercasedFirst, .attention)
+        }
+        if let refusal = windows.refusal { return ("Перенесла, а окна не сдвинула: " + refusal.lowercasedFirst, .attention) }
+        let head = "Перенесла и включила «\(name)»"
+        let moved = applyWindows(windows, autoRestore: autoRestore)
+        if moved.tone == .good || moved.tone == .neutral { return (head, .good) }
+        return (head + ": " + moved.text.lowercasedFirst, moved.tone)
+    }
+
+    /// Итог «Запомнить», когда у прежних мониторов есть расстановки: мониторы, перенос, затем окна сейчас — новой расстановкой
+    /// («Запомнила и перенесла «Первая» и «Вторая»»). Окна сейчас не запомнились — главное в начале.
+    static func rememberedCarryingOver(names: [String], windows: ActionResult?, permission: PermissionState) -> (text: String, tone: StatusTone) {
+        let carried = carried(names)
+        guard let windows else {
+            let reason = permission == .granted ? "" : ": нужен доступ"
+            return ("Запомнила мониторы и перенесла \(carried), а окна — нет\(reason)", .attention)
+        }
+        guard windows.isSuccess else {
+            let reason = windows.message.map { ": " + StatusPresenter.capitalized($0).lowercasedFirst } ?? ""
+            return ("Запомнила мониторы и перенесла \(carried), а окна — нет\(reason)", .attention)
+        }
+        return ("Запомнила и перенесла \(carried)", .good)
+    }
+
+    /// «Запомнить» запомнило мониторы, а расстановки прежних мониторов не перенеслись: окна тогда не запоминаются (иначе перенос был бы
+    /// уже невозможен) — следующее «Запомнить» или «Перенести» повторит.
+    static func rememberedWithoutCarryOver(_ adoption: ActionResult) -> (text: String, tone: StatusTone) {
+        let reason = adoption.message.map { ": " + StatusPresenter.capitalized($0).lowercasedFirst } ?? ""
+        return ("Запомнила мониторы, а расстановки не перенесла" + reason, adoption.kind == .failed ? .bad : .attention)
+    }
+
+    // MARK: Второй вход монитора
+
+    /// Итог «Спрятать»: «Спрятала второй вход».
+    static func duplicateHidden(_ result: ActionResult) -> (text: String, tone: StatusTone) {
+        duplicateResult(result, done: "Спрятала второй вход", nothing: "Второй вход уже спрятан", failed: "Не спрятала", verb: "спрятал")
+    }
+
+    /// Итог «Показать»: «Показала второй вход».
+    static func duplicateShown(_ result: ActionResult) -> (text: String, tone: StatusTone) {
+        duplicateResult(result, done: "Показала второй вход", nothing: "Второй вход уже показан", failed: "Не показала", verb: "показал")
+    }
+
+    /// Итог «Это другой монитор»: «Запомнила: это другой монитор».
+    static func duplicateDistinct(_ result: ActionResult) -> (text: String, tone: StatusTone) {
+        duplicateResult(result, done: "Запомнила: это другой монитор", nothing: "Запомнила: это другой монитор", failed: "Не запомнила", verb: "запомнил")
+    }
+
+    /// Отказ словами службы: если служба сама говорит, что сделала («macOS не спрятала второй вход — повторите», «спрятала, но не
+    /// запомнила: …»), — как есть, иначе «Не спрятала — мониторы ещё меняются…».
+    private static func duplicateResult(
+        _ result: ActionResult, done: String, nothing: String, failed: String, verb: String
+    ) -> (text: String, tone: StatusTone) {
+        let tone: StatusTone
+        switch result.kind {
+        case .done: return (done, .good)
+        case .nothingToDo: return (nothing, .neutral)
+        case .refused: tone = .attention
+        case .failed: tone = .bad
+        }
+        guard let message = result.message else { return (failed, tone) }
+        if message.contains(verb) { return (StatusPresenter.capitalized(message), tone) }
+        return (failed + " — " + message.lowercasedFirst, tone)
     }
 
     /// Итог смены разрешения: «TriFold-L: 2560×1600» (и добавка службы, если есть: «соседние мониторы переставлены вплотную»).

@@ -8,7 +8,10 @@ import Foundation
 public enum ActionHints {
     /// Подсказка к группе «Мониторы».
     /// - Parameter missing: кого не хватает в наборе (тот же, что у состояния, — `AppModel.missingScreen`): «Вернуть» ждёт его по имени.
-    public static func displays(status: RestoreStatus, context: ActionContext, missing: StatusPresenter.MissingScreen? = nil) -> String? {
+    /// - Parameter duplicate: чей второй вход ждёт решения (`AppModel.undecidedDuplicateName`): «Запомнить» до решения выключено.
+    public static func displays(
+        status: RestoreStatus, context: ActionContext, missing: StatusPresenter.MissingScreen? = nil, duplicate: String? = nil
+    ) -> String? {
         switch status {
         // Причину уже говорит состояние над кнопками: подсказка не повторяет её, а говорит, когда кнопки заработают.
         case .failed(.displayLayer): return "Кнопки заработают, когда PANO снова увидит мониторы"
@@ -24,6 +27,7 @@ public enum ActionHints {
             default: return "Мониторы ещё подключаются"
             }
         }
+        if context.duplicateUndecided { return duplicateFirst(duplicate) }
         // Набор неполный, а запомнен целиком (запомненному положению не хватает подключённых мониторов): «Вернуть» ждёт недостающий.
         // «Ничего не запомнено» было бы неправдой.
         if !context.setIsComplete, context.hasLayoutProfile || context.savedLayoutWaitsForScreens {
@@ -31,6 +35,30 @@ public enum ActionHints {
                 ?? "«Вернуть» заработает, когда подключатся все мониторы"
         }
         if !context.hasLayoutProfile { return "Мониторы ещё не запомнены" }
+        return nil
+    }
+
+    /// «Сначала решите про второй вход TriFold-M» (имени нет — без него).
+    static func duplicateFirst(_ name: String?) -> String {
+        name.map { "Сначала решите про второй вход \($0)" } ?? "Сначала решите про второй вход монитора"
+    }
+
+    /// Почему расстановки прежних мониторов сейчас не перенести (`ActionAvailability.carryOver` выключено); `nil` — нечего сказать.
+    /// Положение мониторов не запомнено — не причина: «Перенести» запомнит его само.
+    public static func carryOver(
+        status: RestoreStatus, context: ActionContext, missing: StatusPresenter.MissingScreen? = nil, duplicate: String? = nil
+    ) -> String? {
+        switch status {
+        case .failed(.displayLayer): return "Кнопки заработают, когда PANO снова увидит мониторы"
+        case .failed(.storeCorrupt): return "Файл с мониторами повреждён — нажмите «Запомнить»"
+        case .failed(.displayApplyFailed): return "Сначала верните мониторы на места — «Вернуть»"
+        case .failed(.axUnresponsive), .failed(.windowLayer): return windows(status: status, context: context)
+        default: break
+        }
+        if let missing, missing.unrecognized { return "Сначала переподключите \(missing.name)" }
+        if context.displayBusy { return "Мониторы ещё подключаются" }
+        if context.duplicateUndecided { return duplicateFirst(duplicate) }
+        if !context.setIsComplete { return "Подключены не все мониторы" }
         return nil
     }
 

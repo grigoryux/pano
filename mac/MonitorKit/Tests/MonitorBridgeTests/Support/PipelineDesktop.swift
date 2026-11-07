@@ -42,9 +42,9 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
         (6, CGRect(x: 2248, y: -1440, width: 2560, height: 1440), [Desk.right1, Desk.right2]),
     ]
 
-    private let screens: [Screen]
-
     private struct State {
+        /// Экраны со столами, как их отвечает источник столов; меняются, когда тест подключает другие мониторы.
+        var screens: [Screen]
         var windows: [UInt64: LiveWindow]
         /// Окна, которые знает только оконный сервер (другой стол, свёрнуто): в описи Accessibility у них пары нет.
         var cgOnly: [CGOnlyWindow] = []
@@ -58,9 +58,11 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
     private let state: Mutex<State>
 
     init(windows: [LiveWindow], screens: [Screen] = PipelineDesktop.goodScreens) {
-        self.screens = screens
-        state = Mutex(State(windows: Dictionary(uniqueKeysWithValues: windows.map { ($0.handle.token, $0) })))
+        state = Mutex(State(screens: screens, windows: Dictionary(uniqueKeysWithValues: windows.map { ($0.handle.token, $0) })))
     }
+
+    /// Подключены другие мониторы: их экраны и столы (столы отключённых macOS сливает в ноутбук — тест так и задаёт).
+    func setScreens(_ screens: [Screen]) { state.withLock { $0.screens = screens } }
 
     /// Окно приложения заметок (или другого приложения — `bundleID` и `pid`) с рамкой `frame`.
     static func window(_ token: UInt64, _ frame: CGRect, bundleID: String = app, pid: Int32 = pid) -> LiveWindow {
@@ -120,7 +122,7 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
 
     func reading() async -> DesktopReading {
         state.withLock { state in
-            DesktopReading(source: .exact, monitors: screens.map { screen in
+            DesktopReading(source: .exact, monitors: state.screens.map { screen in
                 MonitorDesktops(
                     display: DisplayRef(runtimeID: screen.runtimeID, bounds: screen.bounds),
                     spaces: screen.desks.map { SpaceEntry(uuid: $0) },
@@ -135,10 +137,10 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
             for number in windows {
                 if let explicit = state.desksOf[number] {
                     answers[number] = explicit
-                } else if let window = state.windows[UInt64(number)], let screen = screen(containing: window.frame) {
+                } else if let window = state.windows[UInt64(number)], let screen = Self.screen(containing: window.frame, in: state.screens) {
                     answers[number] = [state.current[screen.runtimeID] ?? screen.desks[0]]
                 } else if let window = state.cgOnly.first(where: { $0.number == number }), window.classification == .otherSpace,
-                          let screen = screen(containing: window.bounds) {
+                          let screen = Self.screen(containing: window.bounds, in: state.screens) {
                     let open = state.current[screen.runtimeID] ?? screen.desks[0]
                     if let other = screen.desks.first(where: { $0 != open }) { answers[number] = [other] }
                 }
@@ -147,7 +149,7 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
         }
     }
 
-    private func screen(containing frame: CGRect) -> Screen? {
+    private static func screen(containing frame: CGRect, in screens: [Screen]) -> Screen? {
         screens.first { $0.bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) }
     }
 

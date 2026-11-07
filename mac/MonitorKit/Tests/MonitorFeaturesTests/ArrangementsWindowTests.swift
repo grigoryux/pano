@@ -18,8 +18,12 @@ struct ArrangementsWindowTests {
         rig.displays.calls.filter { if case .setMode = $0 { true } else { false } }
     }
 
-    @Test("Капсула другой расстановки на главной странице включает её: выбор, затем «Вернуть»; итог — с её именем")
-    func chipSwitches() async {
+    private func restores(_ rig: ModelRig) -> Int {
+        rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count
+    }
+
+    @Test("Капсула — целиком: другая — выбор и сразу окна, как в ней («Включила расстановку «Монтаж»»); второй щелчок двойного по ставшей выбранной ничего не запускает; через секунду выбранная — то же, что «Вернуть»")
+    func chipAppliesArrangement() async {
         let rig = ModelRig()
         await rig.start()
         let window = stage(rig)
@@ -30,15 +34,48 @@ struct ArrangementsWindowTests {
         #expect(await window.click("arrangement.arr-edit"))
         #expect(await eventually { rig.windows.calls.contains(.selectArrangement("arr-edit")) })
         await rig.model.waitForActions()
-        #expect(rig.windows.calls.contains(.restoreNow(dryRun: false)), "включить — значит сразу поставить окна, как в ней")
-        #expect(!rig.displays.calls.contains(.applyNow), "экраны не двигаются: их раскладка у расстановок общая")
+        #expect(restores(rig) == 1, "включить — значит сразу поставить окна, как в ней")
+        #expect(!rig.displays.calls.contains(.applyNow), "мониторы стоят как надо — их не двигаем")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
         #expect(rig.model.activeArrangement?.name == "Монтаж")
         #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
 
+        await window.settle(200)
+        #expect(await window.click("arrangement.arr-edit"))  // второй щелчок того же двойного — уже по выбранной
+        await rig.model.waitForActions()
+        #expect(restores(rig) == 1, "второй щелчок двойного «Вернуть» не запускает")
+
+        await rig.time.advance(1)
+        rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
         #expect(await window.click("arrangement.arr-edit"))
         await rig.model.waitForActions()
-        #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1, "нажатие на выбранную ничего не делает")
+        #expect(restores(rig) == 2, "нажатие на выбранную — «Вернуть»")
+        #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1, "выбирать уже нечего")
+        #expect(rig.model.banner?.text == "Вернула на места", "\(rig.model.banner as Any)")
+    }
+
+    @Test("Мониторы стоят не так — капсула сначала ставит их, потом окна; мониторы не встали — выбор остаётся, окна не трогаются, итог так и говорит")
+    func chipFixesMonitorsFirst() async {
+        let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
+        await rig.start()
+        defer { rig.model.stop() }
+        await rig.model.run(.applyArrangement("arr-edit"))
+        #expect(rig.windows.calls.contains(.selectArrangement("arr-edit")))
+        #expect(rig.displays.calls.filter { $0 == .applyNow }.count == 1, "сначала мониторы")
+        #expect(restores(rig) == 1, "затем окна")
+        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
+
+        let stuck = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
+        stuck.displays.applyResult = .failed("macOS вернула своё положение мониторов")
+        await stuck.start()
+        defer { stuck.model.stop() }
+        await stuck.model.run(.applyArrangement("arr-edit"))
+        #expect(stuck.windows.calls.contains(.selectArrangement("arr-edit")), "выбор сделан")
+        #expect(restores(stuck) == 0, "мониторы не встали — окна не трогаем")
+        #expect(stuck.model.activeArrangement?.name == "Монтаж", "выбор остаётся")
+        #expect(stuck.model.banner?.text == "Включила расстановку «Монтаж», но мониторы не встали: macOS вернула своё положение мониторов",
+                "\(stuck.model.banner as Any)")
+        #expect(stuck.model.banner?.tone == .bad)
     }
 
     @Test("Строка расстановок без числа окон (владелец: меньше текста): «Расстановка · капсулы · Новая»; сколько окон — в подсказке капсулы")

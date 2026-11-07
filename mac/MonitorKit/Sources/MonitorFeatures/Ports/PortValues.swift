@@ -757,13 +757,19 @@ public struct WindowLayerState: Sendable, Equatable {
     /// Растёт, когда меняются рабочие столы или окна на них (смена стола, новое окно, перестановка столов): окно программы
     /// перечитывает столы по этому числу, а не по часам.
     public var desksRevision: Int
+    /// Набор мониторов, по которому слой окон работает сейчас (тот же ключ, что `WindowProfileInfo.setID`); `nil` — набор не
+    /// подтверждён: мониторы меняются, набор незнакомый или неполный. Окна ставятся и переносятся только в подтверждённый.
+    public var confirmedSetID: String?
 
-    public init(status: WindowStatus, counts: WindowCounts, hasProfile: Bool, canUndo: Bool, desksRevision: Int = 0) {
+    public init(
+        status: WindowStatus, counts: WindowCounts, hasProfile: Bool, canUndo: Bool, desksRevision: Int = 0, confirmedSetID: String? = nil
+    ) {
         self.status = status
         self.counts = counts
         self.hasProfile = hasProfile
         self.canUndo = canUndo
         self.desksRevision = desksRevision
+        self.confirmedSetID = confirmedSetID
     }
 
     public static func unavailable(_ reason: String) -> WindowLayerState {
@@ -807,10 +813,13 @@ public struct WindowProfileInfo: Sendable, Equatable {
     /// Набор, по которому слой окон работает сейчас (подтверждённый набор экранов): его расстановки — в строке на главной странице,
     /// «Запомнить как новую» пишет в него. У других наборов, даже «подходящих» (все их экраны подключены), — `false`.
     public var isCurrent: Bool
+    /// Места мониторов, на которых стоят окна расстановок этого набора (все расстановки вместе, по порядку мест): по ним видно, подойдут
+    /// ли расстановки прежних мониторов новым («Перенести»).
+    public var slots: [SlotID]
 
     public init(
         setID: String, pinnedCount: Int? = nil, pinnedAt: Date? = nil, lastGoodCount: Int? = nil, lastGoodAt: Date? = nil,
-        pinnedDesktops: Int? = nil, arrangements: [ArrangementInfo] = [], isCurrent: Bool = false
+        pinnedDesktops: Int? = nil, arrangements: [ArrangementInfo] = [], isCurrent: Bool = false, slots: [SlotID] = []
     ) {
         self.setID = setID
         self.pinnedCount = pinnedCount
@@ -820,6 +829,7 @@ public struct WindowProfileInfo: Sendable, Equatable {
         self.pinnedDesktops = pinnedDesktops
         self.arrangements = arrangements
         self.isCurrent = isCurrent
+        self.slots = slots
     }
 
     /// Выбранная расстановка (её вернут «Вернуть» и «Возвращать после сна»).

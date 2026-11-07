@@ -175,6 +175,57 @@ struct MenuSpecTests {
         #expect(spec(.idle, ActionContext(updateAvailable: true)).command(.relaunch)?.title == "Перезапустить — новая версия")
     }
 
+    @Test("Второй вход монитора не решён: «Запомнить» выключено (набор запоминается после решения), «Вернуть» работает; решить можно")
+    func duplicateUndecided() {
+        let context = ActionContext(duplicateUndecided: true)
+        #expect(enabled(spec(.idle, context)) == Self.always.union([Self.restore]))
+        let availability = ActionAvailability.make(status: .idle, context: context)
+        #expect(!availability.saveLayout && !availability.remember && !availability.carryOver)
+        #expect(availability.decideDuplicate && availability.isEnabled(.hideDuplicate("средняя 2")) && availability.isEnabled(.notDuplicate("средняя 2")))
+        #expect(availability.applyArrangement, "капсулы расстановок от второго входа не зависят")
+        #expect(ActionHints.displays(status: .idle, context: context, duplicate: "TriFold-M") == "Сначала решите про второй вход TriFold-M")
+        #expect(ActionHints.carryOver(status: .idle, context: context, duplicate: "TriFold-M") == "Сначала решите про второй вход TriFold-M")
+    }
+
+    @Test("Таблица: капсула расстановки — доступ к окнам, полный набор, окна набора, слои не заняты; мониторы не встали — только если их положение запомнено")
+    func applyArrangementAvailability() {
+        func can(_ status: RestoreStatus, _ context: ActionContext) -> Bool {
+            ActionAvailability.make(status: status, context: context).isEnabled(.applyArrangement("a"))
+        }
+        #expect(can(.idle, ActionContext()))
+        #expect(can(.layoutDiffers(changes: 2), ActionContext()), "мониторы стоят не так — капсула поставит их сама")
+        #expect(!can(.idle, ActionContext(permission: .notGranted)))
+        #expect(!can(.idle, ActionContext(permission: .unknown)))
+        #expect(!can(.idle, ActionContext(setIsComplete: false)))
+        #expect(!can(.idle, ActionContext(hasWindowProfile: false)))
+        #expect(!can(.settling, ActionContext(displayBusy: true)))
+        #expect(!can(.restoring(done: 1, total: 9), ActionContext(windowsBusy: true)))
+        #expect(!can(.failed(.axUnresponsive), ActionContext()))
+        #expect(!can(.failed(.windowLayer(reason: "x")), ActionContext()))
+        #expect(!can(.failed(.displayLayer(reason: "x")), ActionContext()))
+        #expect(!can(.failed(.storeCorrupt), ActionContext()))
+        #expect(can(.failed(.displayApplyFailed(reason: "x")), ActionContext()), "поставит мониторы снова")
+        #expect(!can(.failed(.displayApplyFailed(reason: "x")), ActionContext(hasLayoutProfile: false)))
+    }
+
+    @Test("Таблица: «Перенести» — без доступа к окнам можно; нельзя, пока мониторы меняются, не узнаны, второй вход не решён, набор неполный или мониторы не встали")
+    func carryOverAvailability() {
+        func can(_ status: RestoreStatus, _ context: ActionContext) -> Bool {
+            ActionAvailability.make(status: status, context: context).isEnabled(.carryOverArrangements(from: "old", apply: nil))
+        }
+        #expect(can(.noProfile, ActionContext(hasLayoutProfile: false, hasWindowProfile: false)))
+        #expect(can(.needsPermission(.notGranted), ActionContext(permission: .notGranted, hasLayoutProfile: false)), "окна не двигаются — доступ не нужен")
+        #expect(!can(.settling, ActionContext(displayBusy: true)))
+        #expect(!can(.noProfile, ActionContext(monitorUnrecognized: true)))
+        #expect(!can(.noProfile, ActionContext(duplicateUndecided: true)))
+        #expect(!can(.incompleteSet(have: 3, want: 4), ActionContext(setIsComplete: false)))
+        #expect(!can(.failed(.displayApplyFailed(reason: "x")), ActionContext()))
+        #expect(!can(.failed(.axUnresponsive), ActionContext()))
+        #expect(!can(.failed(.storeCorrupt), ActionContext()))
+        #expect(!can(.failed(.displayLayer(reason: "x")), ActionContext()))
+        #expect(can(.restoring(done: 1, total: 9), ActionContext(windowsBusy: true)), "окна перенос не ждёт: он их не двигает")
+    }
+
     @Test("Доступность действий одна для панели и окна: пункты панели совпадают с `ActionAvailability`")
     func menuMatchesAvailability() {
         let contexts = [

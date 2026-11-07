@@ -37,6 +37,49 @@ struct ArrangementsMappingTests {
         #expect(info.activeArrangement?.id == work)
     }
 
+    @Test("Места окон расстановок набора — все расстановки вместе, без повторов, по порядку мест; у набора без расстановок мест нет")
+    func profileInfosListArrangementSlots() throws {
+        func placed(_ slot: SlotID) -> WindowRecord {
+            WindowRecord(
+                bundleID: "app.test", title: "t", ordinal: 0,
+                placement: Placement(frame: CGRect(x: 0, y: 0, width: 500, height: 400), slot: slot, displayBounds: CGRect(x: 0, y: 0, width: 2000, height: 1000)))
+        }
+        var profile = WindowProfile(fingerprint: "set-1")
+        profile.addArrangement(named: "Первая", records: [placed("средняя"), placed("левая")], at: t0)
+        profile.addArrangement(named: "Вторая", records: [placed("правая"), placed("левая"), placed("ноутбук")], at: t0)
+        var onlyLastGood = WindowProfile(fingerprint: "set-2")
+        onlyLastGood.updateLastGood([placed("левая")], at: t0)
+        let infos = WindowMapping.profileInfos(WindowsDocument(profiles: ["set-1": profile, "set-2": onlyLastGood]))
+        #expect(infos.map(\.slots) == [["левая", "ноутбук", "правая", "средняя"], []])
+    }
+
+    @Test("Итоги «Перенести»: перенесено — сколько расстановок; отказы — коротко словами, у неудачи — «ничего не перенесено» или «повторите»")
+    func adoptionResults() {
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .adopted, arrangements: 2, selectedID: "x")) == .done(count: 2))
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .displaysNotVerified)) == .refused("мониторы ещё меняются — повторите через несколько секунд"))
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .sameSet)) == .nothingToDo)
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .targetHasArrangements)) == .refused("у этих мониторов уже есть свои расстановки"))
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .placesDoNotMatch))
+            == .refused("мониторы не совпадают с прежними — расстановки не подойдут"))
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .sourceNotFound)) == .failed("расстановки прежних мониторов не найдены"))
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .readOnlyStore)) == .failed("файл с расстановками окон записан более новой версией PANO"))
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .notWritten)) == .failed("не удалось записать файл окон — ничего не перенесено"))
+        #expect(WindowMapping.adoptionResult(AdoptReport(outcome: .aborted)) == .failed("мониторы изменились — повторите"))
+        for text in ["у этих мониторов уже есть свои расстановки", "мониторы не совпадают с прежними — расстановки не подойдут"] {
+            #expect(!text.contains("раскладк") && !text.contains("экран"), "слова для человека: \(text)")
+        }
+    }
+
+    @Test("Мост передаёт «Перенести» слою окон (набор и нажатая капсула), сразу отдаёт окну свежее состояние и итог словами")
+    func adapterForwardsAdoption() async {
+        let backend = FakeWindowBackend()
+        let adapter = WindowControlAdapter(backend: backend)
+        #expect(await adapter.adoptArrangements(from: "set-old", selecting: "arr-2") == .done(count: 2))
+        backend.set(adopt: AdoptReport(outcome: .targetHasArrangements))
+        #expect(await adapter.adoptArrangements(from: "set-old", selecting: nil) == .refused("у этих мониторов уже есть свои расстановки"))
+        #expect(backend.calls == ["adoptArrangements(set-old, arr-2)", "adoptArrangements(set-old, nil)"])
+    }
+
     @Test("Итоги выбора, переименования и удаления — коротко по-русски")
     func arrangementResults() {
         #expect(WindowMapping.arrangementResult(.done) == .done())

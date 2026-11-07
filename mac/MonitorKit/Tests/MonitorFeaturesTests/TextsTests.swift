@@ -192,6 +192,63 @@ struct TextsTests {
         clean(WindowCounts(seen: 9, known: 29, saved: 9).caption, "подпись про окна")
     }
 
+    @Test("Перенос, капсулы и второй вход: коротко, «расстановка» (а не «раскладка»), без жаргона и скобок")
+    func carryOverAndDuplicateTexts() {
+        let three = ["Первая", "Вторая", "Третья"]
+        let done = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
+        #expect(ActionMessages.carriedOver(names: ["Первая", "Вторая"]).text == "Перенесла «Первая» и «Вторая»")
+        #expect(ActionMessages.carriedOver(names: ["Первая"]).text == "Перенесла расстановку «Первая»")
+        #expect(ActionMessages.carriedOver(names: three).text == "Перенесла 3 расстановки")
+        #expect(ActionMessages.carriedOver(names: [], count: 5).text == "Перенесла 5 расстановок")
+        #expect(ActionMessages.carriedOverAndApplied(name: "Вторая", layout: .nothingToDo, windows: done, windowsSkipped: nil, autoRestore: true).text
+            == "Перенесла и включила «Вторая»")
+        #expect(ActionMessages.carriedOverAndApplied(
+            name: "Вторая", layout: .failed("macOS вернула своё положение мониторов"), windows: nil, windowsSkipped: nil, autoRestore: true).text
+            == "Перенесла, но мониторы не встали: macOS вернула своё положение мониторов")
+        #expect(ActionMessages.rememberedCarryingOver(names: ["Первая", "Вторая"], windows: .done(count: 9), permission: .granted).text
+            == "Запомнила и перенесла «Первая» и «Вторая»")
+        #expect(ActionMessages.rememberedCarryingOver(names: three, windows: .done(count: 9), permission: .granted).text == "Запомнила и перенесла 3 расстановки")
+        #expect(ActionMessages.notCarriedOver(.refused("у этих мониторов уже есть свои расстановки")).text
+            == "Не перенесла — у этих мониторов уже есть свои расстановки")
+        #expect(ActionMessages.duplicateHidden(.done(count: 1)).text == "Спрятала второй вход")
+        #expect(ActionMessages.duplicateHidden(.nothingToDo).text == "Второй вход уже спрятан")
+        #expect(ActionMessages.duplicateDistinct(.done()).text == "Запомнила: это другой монитор")
+        #expect(ActionMessages.duplicateShown(.done(count: 1)).text == "Показала второй вход")
+        #expect(RussianText.arrangements(1) == "1 расстановка" && RussianText.arrangements(3) == "3 расстановки" && RussianText.arrangements(5) == "5 расстановок")
+        #expect(RussianText.quotedNames(["А"]) == "«А»" && RussianText.quotedNames(three) == "«Первая», «Вторая» и «Третья»")
+        #expect(ArrangementApply(id: "a", kind: .switching).title == "Переключаю…")
+        #expect(ArrangementApply(id: "a", kind: .reapplying).title == "Возвращаю…")
+        #expect(ArrangementApply(id: "a", kind: .carryingOver).title == "Переношу…")
+        #expect(Activity.carryingOver.title == "Переношу…" && Activity.hidingDuplicate.title == "Прячу…" && Activity.showingDuplicate.title == "Показываю…")
+
+        let banned = ["раскладк", "экраны", "экранов", "экрана ", "панел", "слой", "слоя", "профил", "сеанс", "("]
+        var texts = [
+            ActionMessages.carriedOver(names: ["Первая"]).text,
+            ActionMessages.carriedOverAndApplied(name: "Вторая", layout: .nothingToDo, windows: nil, windowsSkipped: "нужен доступ", autoRestore: false).text,
+            ActionMessages.rememberedCarryingOver(names: ["Первая", "Вторая"], windows: nil, permission: .notGranted).text,
+            ActionMessages.rememberedCarryingOver(names: ["Первая"], windows: .failed("не удалось записать файл окон"), permission: .granted).text,
+            ActionMessages.rememberedWithoutCarryOver(.failed("мониторы изменились — повторите")).text,
+            ActionMessages.notCarriedOver(.failed("мониторы изменились — повторите")).text,
+            ActionMessages.switched(layout: .failed("macOS вернула своё"), windows: nil, windowsSkipped: nil, name: "Вторая", autoRestore: false).text,
+            ActionMessages.duplicateHidden(.refused("мониторы ещё меняются — повторите через несколько секунд")).text,
+            ActionMessages.duplicateShown(.failed("macOS не показала второй вход")).text,
+            ActionMessages.duplicateDistinct(.failed("не удалось записать файл с положением мониторов")).text,
+            ActionHints.duplicateFirst("TriFold-M"),
+        ]
+        for status in [RestoreStatus.idle, .settling, .noProfile, .incompleteSet(have: 3, want: 4), .failed(.displayApplyFailed(reason: "x")),
+                       .failed(.storeCorrupt), .failed(.axUnresponsive), .failed(.displayLayer(reason: "x"))] {
+            for context in [ActionContext(), ActionContext(setIsComplete: false), ActionContext(displayBusy: true), ActionContext(duplicateUndecided: true)] {
+                if let hint = ActionHints.carryOver(status: status, context: context, duplicate: "TriFold-M") { texts.append(hint) }
+            }
+        }
+        for text in texts {
+            for word in banned where text.contains(word) { Issue.record("«\(text)» — «\(word)»") }
+        }
+        for text in texts where text.contains("расстанов") || text.contains("Перенесла") {
+            #expect(!text.contains("раскладк"), "\(text)")
+        }
+    }
+
     @Test("Подсказки проверки мониторов: почему её не начать — своими словами для каждой причины")
     func writeCheckHints() {
         func hint(_ context: ActionContext, status: RestoreStatus = .idle, checking: Bool = false) -> String? {

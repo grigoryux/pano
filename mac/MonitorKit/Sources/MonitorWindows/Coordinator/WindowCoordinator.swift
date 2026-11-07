@@ -21,10 +21,13 @@ import MonitorCore
 //   • рабочие столы (`desks()`): каждый такт — раскладка столов (дёшево: доли миллисекунды); пока открыто окно программы
 //     (`setDesksWatched`) — ещё полная опись оконного сервера и столы окон (с кэшем по номеру окна): приложения по столам и окна
 //     для холста. Смена стола — пересчёт сразу и ещё раз через 0,5 с. Любая смена — `desksRevision` растёт; опрос Accessibility для
-//     столов не нужен. Источник столов пишется в журнал (`window.desktops`) при запуске и при смене источника.
+//     столов не нужен. Источник столов пишется в журнал (`window.desktops`) при запуске и при смене источника;
+//   • «Перенести» (`adoptArrangements`): расстановки прежнего набора экранов — копиями в подтверждённый набор без своих; окна не
+//     двигаются, автовозврат этого подтверждения для набора без записей снимается.
 //
 // Порядок работы: один проход (восстановление или отмена) за раз; запрос, пришедший во время прохода, не теряется, а
-// откладывается и запускается сразу после него. Обращения к Accessibility (опрос, перемещение) не пересекаются.
+// откладывается и запускается сразу после него; «Вернуть» во время автоматического прохода ждёт его конца и идёт следом. Обращения
+// к Accessibility (опрос, перемещение) не пересекаются.
 //
 // ⛔ Двигать окна можно только через порт `WindowMover`. В режиме тени и при сухом прогоне он не вызывается вовсе.
 // ⛔ В журнал и статус не попадают имена приложений и заголовки окон — только числа и короткие метки.
@@ -138,12 +141,21 @@ public actor WindowCoordinator {
     private var permissionTrusted = false
     private var permissionCheckedAt: Duration?
     private var passRunning = false
+    /// Откуда идущий проход восстановления (у отмены — `nil`): «Вернуть» ждёт идущий АВТОМАТИЧЕСКИЙ проход, а не отказывает «возврат уже
+    /// идёт» (нажатие на капсулу сразу после подтверждения набора попадало ровно в автовозврат).
+    private var runningOrigin: Origin?
     private var deferredPass: PassRequest?
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     private var scanRunning = false
     private var accessBusy = false
     private var accessWaiters: [CheckedContinuation<Void, Never>] = []
     private var restoreTimer: Wakeup?
+    /// Автовозврат после подтверждения набора ждёт своего срока (`restoreTimer`, ещё не проснулся).
+    private var autoRestoreArmed = false
+    /// Поколение фаз экранов, в котором расстановки перенесли в набор без записей: автовозврат ЭТОГО подтверждения (ждёт ли он срока,
+    /// отложен ли до конца другого прохода или из-за смены стола) окна не двигает. Для набора без записей он был пустым, а «Перенести»
+    /// окон не двигает — иначе через секунду окна сами встали бы по перенесённой расстановке.
+    private var autoRestoreSuppressed: Int?
     private var retryTimer: Wakeup?
     private var verifyTimer: Wakeup?
 
@@ -587,7 +599,10 @@ public actor WindowCoordinator {
 
         let profile = document.profile(for: epoch.fingerprint)
         let known = profile?.lastGood ?? []
-        let isNew = target != .activeArrangement
+        // Расстановок не было, когда нажали «Запомнить», а за время опроса их перенесли с прежнего набора («Перенести»): снимок — новой
+        // расстановкой, перенесённые целы (иначе «Запомнить» молча переписал бы перенесённую выбранную).
+        let appeared = target == .activeArrangement && startArrangement == nil && !(profile?.arrangements.isEmpty ?? true)
+        let isNew = target != .activeArrangement || appeared
         let source = startArrangement.flatMap { id in profile?.arrangements.first { $0.id == id } }
         // «Запомнить» в расстановку, которую удалили, пока шёл опрос: не воскрешаем её и не пишем в другую.
         if !isNew, startArrangement != nil, source == nil { return SaveReport(outcome: .arrangementGone) }
@@ -607,6 +622,8 @@ public actor WindowCoordinator {
         document.withProfile(for: epoch.fingerprint) { profile in
             if case .newArrangement(let name) = target {
                 profile.addArrangement(named: name.isEmpty ? WindowArrangement.defaultName(among: profile.arrangements) : name, records: records, at: date)
+            } else if appeared {
+                profile.addArrangement(named: WindowArrangement.defaultName(among: profile.arrangements), records: records, at: date)
             } else if let source {
                 profile.updateArrangement(source.id, records: records, at: date)
             } else {
@@ -706,6 +723,87 @@ public actor WindowCoordinator {
         ])
         publishStatus()
         return .done
+    }
+
+    // MARK: Перенос с прежнего набора экранов
+
+    /// «Перенести»: расстановки набора экранов `source` (прежний тройной монитор) — копиями в ПОДТВЕРЖДЁННЫЙ набор, у которого своих
+    /// расстановок нет. Копии — с новыми номерами (`ArrangementCopies`); выбранная — копия `wanted` (нажатая капсула), иначе копия
+    /// выбранной у прежнего набора; стол записи остаётся, только если точный источник столов отдаёт его тому же месту. Прежний набор не
+    /// меняется. Окна НЕ двигает: в набор без записей автовозврат этого подтверждения снимается (он был пустым, а теперь сдвинул бы окна
+    /// по перенесённой); окна ставит «Вернуть» (нажатие на капсулу).
+    /// Проверки — до чтения столов и ещё раз после: пока читались столы, могли нажать «Запомнить» или удалить расстановки. Файл не
+    /// записался — в памяти всё как было.
+    /// ⛔ В журнал — только числа (имена расстановок — текст владельца).
+    public func adoptArrangements(from source: String, selecting wanted: String? = nil) async -> AdoptReport {
+        guard let epoch else { return refuseAdoption(.displaysNotVerified) }
+        guard storeWritable else { return refuseAdoption(.readOnlyStore) }
+        if let refusal = adoptionRefusal(from: source, selecting: wanted, into: epoch) { return refuseAdoption(refusal) }
+        let gen = generation
+        let reading = await desktops.reading()
+        guard gen == generation else { return refuseAdoption(.aborted) }
+        if let refusal = adoptionRefusal(from: source, selecting: wanted, into: epoch) { return refuseAdoption(refusal) }
+        guard let sourceProfile = document.profile(for: source) else { return refuseAdoption(.sourceNotFound) }
+        let copies = ArrangementCopies.copies(of: sourceProfile, selecting: wanted, layout: DesktopLayout.make(reading, slots: epoch.slots))
+        let before = document
+        let previous = document.profile(for: epoch.fingerprint)?.activeRecords ?? []
+        let adopted = document.withProfile(for: epoch.fingerprint) { $0.adopt(copies.arrangements, selecting: copies.activeID) }
+        guard adopted else {
+            document = before
+            return refuseAdoption(.targetHasArrangements)
+        }
+        guard persist() else {
+            document = before
+            return refuseAdoption(.notWritten)
+        }
+        arrangementSwitched(previous: Set(previous.map(\.id)))
+        let autoCancelled = previous.isEmpty && suppressAutoRestore()
+        log("window.arrangements_adopted", [
+            "count": .int(copies.arrangements.count), "records": .int(copies.records), "desktops_kept": .int(copies.desktopsKept),
+            "desktops_dropped": .int(copies.desktopsDropped), "auto_cancelled": .bool(autoCancelled),
+        ])
+        publishStatus()
+        return AdoptReport(outcome: .adopted, arrangements: copies.arrangements.count, selectedID: copies.activeID)
+    }
+
+    /// Почему перенос сейчас нельзя (по порядку проверок); `nil` — можно.
+    private func adoptionRefusal(from source: String, selecting wanted: String?, into epoch: DisplayEpoch) -> AdoptReport.Outcome? {
+        guard source != epoch.fingerprint else { return .sameSet }
+        guard let profile = document.profile(for: source), !profile.arrangements.isEmpty else { return .sourceNotFound }
+        if let wanted, !profile.arrangements.contains(where: { $0.id == wanted }) { return .sourceNotFound }
+        if document.profile(for: epoch.fingerprint)?.arrangements.isEmpty == false { return .targetHasArrangements }
+        let places = Set(profile.arrangements.flatMap { $0.records.map(\.placement.slot) })
+        guard places.intersection(epoch.slots.keys).count >= 2 else { return .placesDoNotMatch }
+        return nil
+    }
+
+    private func refuseAdoption(_ outcome: AdoptReport.Outcome) -> AdoptReport {
+        log("window.adopt_refused", ["why": .string(outcome.rawValue)])
+        return AdoptReport(outcome: outcome)
+    }
+
+    /// Автовозврат этого подтверждения — ждёт ли он срока, отложен ли до конца другого прохода или из-за смены стола — снимается, а
+    /// запущенный позже в том же поколении сам пропустит план (`autoRestoreSuppressed`). `true` — что-то было назначено.
+    private func suppressAutoRestore() -> Bool {
+        var cancelled = false
+        if autoRestoreArmed {
+            restoreTimer?.task.cancel()
+            restoreTimer = nil
+            autoRestoreArmed = false
+            cancelled = true
+        }
+        if deferredPass?.origin == .verified {
+            deferredPass = nil
+            cancelled = true
+        }
+        if postponedPass?.origin == .verified {
+            postponedTimer?.task.cancel()
+            postponedTimer = nil
+            postponedPass = nil
+            cancelled = true
+        }
+        autoRestoreSuppressed = generation
+        return cancelled
     }
 
     /// У какого набора экранов эта расстановка (номера расстановок уникальны): сначала текущий набор, затем остальные по порядку.
@@ -1175,10 +1273,12 @@ public actor WindowCoordinator {
             task: Task {
                 do { try await time.sleepUntil(at) } catch { return }
                 guard gen == generation else { return }
+                autoRestoreArmed = false
                 _ = await performRestore(origin: .verified, dryRun: mode == .shadow)
             },
             at: at
         )
+        autoRestoreArmed = true
     }
 
     private func scheduleRetry() {
@@ -1244,13 +1344,14 @@ public actor WindowCoordinator {
 
     private func endPass() {
         passRunning = false
+        runningOrigin = nil
         let waiters = idleWaiters
         idleWaiters = []
         for waiter in waiters { waiter.resume() }
         startDeferredPass()
     }
 
-    /// Возвращается, когда никакой проход (восстановление или отмена) не идёт. Для тестов.
+    /// Возвращается, когда никакой проход (восстановление или отмена) не идёт. Ждёт его «Вернуть» (автоматический проход) и тесты.
     func waitForIdle() async {
         if !passRunning { return }
         await withCheckedContinuation { idleWaiters.append($0) }
@@ -1263,6 +1364,7 @@ public actor WindowCoordinator {
         desksTimer?.task.cancel()
         postponedTimer?.task.cancel()
         restoreTimer = nil
+        autoRestoreArmed = false
         retryTimer = nil
         verifyTimer = nil
         desksTimer = nil
@@ -1358,8 +1460,21 @@ public actor WindowCoordinator {
 
     /// - Parameter turn: номер выбранной расстановки (`arrangementTurn`), к которой относится проход; `nil` — нынешняя. Проверка и
     ///   повтор отложенных от прежней выбранной ничего не делают.
+    /// «Вернуть», пришедшее во время АВТОМАТИЧЕСКОГО прохода (после подтверждения набора, повтор отложенных, проверка), ждёт его конца —
+    /// не больше трёх проходов подряд — и идёт следом; во время отмены и другого «Вернуть» — по-прежнему «возврат уже идёт».
     private func performRestore(origin: Origin, dryRun: Bool, only: Set<UUID>? = nil, turn: Int? = nil) async -> RestoreReport {
+        if origin == .manual {
+            var waits = 0
+            while passRunning, let running = runningOrigin, running != .manual, waits < 3 {
+                await waitForIdle()
+                waits += 1
+            }
+        }
         guard let epoch else { return RestoreReport(outcome: .displaysNotVerified) }
+        if origin == .verified, autoRestoreSuppressed == generation {
+            log("window.restore_skipped", ["reason": "adopted", "origin": .string(origin.rawValue)])
+            return RestoreReport(outcome: .noProfile)
+        }
         let passTurn = turn ?? arrangementTurn
         guard !passRunning else {
             if origin != .manual {
@@ -1370,6 +1485,7 @@ public actor WindowCoordinator {
             return RestoreReport(outcome: .busy)
         }
         passRunning = true
+        runningOrigin = origin
         defer { endPass() }
 
         let gen = generation

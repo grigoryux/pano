@@ -65,6 +65,47 @@ extension AppModel {
         }
     }
 
+    // MARK: Второй вход монитора
+
+    /// Второй вход монитора, о котором владелец ещё не решил (плитка холста с `duplicateOf`): «Спрятать» или «Это другой монитор» —
+    /// команды `.hideDuplicate(slot)` / `.notDuplicate(slot)` с её местом. Пока он есть, «Запомнить» и «Перенести» выключены.
+    public var undecidedDuplicate: CanvasMonitor? { canvas.monitors.first(where: \.isUndecidedDuplicate) }
+
+    /// Чей это второй вход — имя оригинала («TriFold-M»): «TriFold-M подключён дважды», «Сначала решите про второй вход TriFold-M».
+    public var undecidedDuplicateName: String? {
+        guard let duplicate = undecidedDuplicate else { return nil }
+        return duplicate.duplicateOf.flatMap { canvas.monitor(for: $0)?.name } ?? duplicate.name
+    }
+
+    /// Мониторы, чей второй вход спрятан по решению владельца (видеоповтор): в «Настройках» — «Показать» (`.showDuplicate(slot)` с их местом).
+    public var hiddenDuplicateOriginals: [CanvasMonitor] { canvas.monitors.filter(\.hiddenDuplicate) }
+
+    /// «Спрятать»: второй вход становится видеоповтором оригинала насовсем (до 20 с); дальше после сна PANO прячет его сама.
+    func hideDuplicate(_ slot: SlotID) async {
+        let result = await displays.hideDuplicate(slot)
+        show(ActionMessages.duplicateHidden(result))
+        if result.isSuccess { preview = nil }
+        await reloadCanvas()
+        await reloadProfiles()
+    }
+
+    /// «Это другой монитор»: решение запоминается, экраны не меняются.
+    func notDuplicate(_ slot: SlotID) async {
+        let result = await displays.notDuplicate(slot)
+        show(ActionMessages.duplicateDistinct(result))
+        await reloadCanvas()
+        await reloadProfiles()
+    }
+
+    /// «Показать»: снять видеоповтор со спрятанного второго входа монитора `originalSlot` и больше его не прятать.
+    func showDuplicate(_ originalSlot: SlotID) async {
+        let result = await displays.showDuplicate(originalSlot)
+        show(ActionMessages.duplicateShown(result))
+        if result.isSuccess { preview = nil }
+        await reloadCanvas()
+        await reloadProfiles()
+    }
+
     // MARK: Настройка DisplayLink
 
     /// Сколько ждать монитор через DisplayLink, прежде чем подсказать разрешение на запись экрана: после сна он приходит за 11–12 с.

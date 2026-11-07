@@ -30,10 +30,14 @@ public struct WindowToolbarSpec: Sendable, Equatable {
     public var panes: [Pane]
     /// Какая панель открыта справа (`nil` — ни одна).
     public var selected: Pane?
+    /// Капсулы расстановок слева, сразу после «pano»; `nil` — капсул нет.
+    public var arrangements: ArrangementStrip?
 
     public static let paneOrder: [Pane] = [.profiles, .settings]
 
-    public static func make(permission: PermissionState, installedUpdate: InstalledUpdate?, selectedPane: Pane) -> WindowToolbarSpec {
+    public static func make(
+        permission: PermissionState, installedUpdate: InstalledUpdate?, selectedPane: Pane, arrangements: ArrangementStrip? = nil
+    ) -> WindowToolbarSpec {
         let access: Access = switch permission {
         case .granted: .granted
         case .notGranted, .grantedToEarlierBuild: .needsAttention
@@ -43,14 +47,67 @@ public struct WindowToolbarSpec: Sendable, Equatable {
             relaunch: installedUpdate.map { _ in "Перезапустить" },
             access: access,
             panes: paneOrder,
-            selected: selectedPane == .now ? nil : selectedPane
+            selected: selectedPane == .now ? nil : selectedPane,
+            arrangements: arrangements
         )
+    }
+}
+
+/// Капсулы расстановок в шапке окна — чистое описание (виды рисуют его в настоящей полосе, в её копии для листов и тестов и в панели из
+/// строки меню). Расстановки этого набора мониторов (`.current`): нажатие ставит всё, как в ней, по выбранной — то же, что «Вернуть»;
+/// в конце — «+» (запомнить как новую; можно ли нажать — `AppModel.canSaveNewArrangement`). У новых мониторов своих нет, а у прежних
+/// есть (`.predecessor`) — их серые капсулы: нажатие переносит все и включает нажатую; «+» нет.
+public struct ArrangementStrip: Sendable, Equatable {
+    public enum Source: Sendable, Equatable {
+        /// Расстановки подключённого набора.
+        case current
+        /// Расстановки прежних мониторов (набор `setID`), которые ещё не перенесены.
+        case predecessor(setID: String)
+    }
+
+    public struct Chip: Sendable, Equatable, Identifiable {
+        public var id: String
+        public var name: String
+        /// Выбрана (у прежних мониторов — была выбрана там: её возьмёт «Перенести»).
+        public var isActive: Bool
+        /// Сколько окон и на скольких столах (`nil` — столы неизвестны): для подсказки, не для строки.
+        public var windows: Int
+        public var desktops: Int?
+        /// Что делает нажатие.
+        public var command: AppCommand
+
+        public init(id: String, name: String, isActive: Bool, windows: Int, desktops: Int?, command: AppCommand) {
+            self.id = id
+            self.name = name
+            self.isActive = isActive
+            self.windows = windows
+            self.desktops = desktops
+            self.command = command
+        }
+    }
+
+    public var source: Source
+    public var chips: [Chip]
+    /// В конце — «+» (только у расстановок подключённого набора).
+    public var offersNew: Bool
+    /// Капсулы можно нажать сейчас (доступно и ничего другого не идёт). Занятая капсула — `AppModel.applyingArrangement`.
+    public var enabled: Bool
+    /// Почему нельзя (подсказка при наведении); `nil` — можно или ждём своего же действия.
+    public var hint: String?
+
+    public init(source: Source, chips: [Chip], offersNew: Bool, enabled: Bool, hint: String?) {
+        self.source = source
+        self.chips = chips
+        self.offersNew = offersNew
+        self.enabled = enabled
+        self.hint = hint
     }
 }
 
 extension AppModel {
     public var toolbarSpec: WindowToolbarSpec {
-        WindowToolbarSpec.make(permission: permission, installedUpdate: installedUpdate, selectedPane: selectedPane)
+        WindowToolbarSpec.make(
+            permission: permission, installedUpdate: installedUpdate, selectedPane: selectedPane, arrangements: arrangementStrip)
     }
 }
 

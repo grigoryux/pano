@@ -97,8 +97,14 @@ public final class AppModel {
     }
     @ObservationIgnored var renamingArrangementSince: Date?
     public var arrangementDraft = ""
-    /// Какую расстановку сейчас включают (её капсула говорит «Переключаю…»).
-    public internal(set) var switchingArrangementID: String?
+    /// Какую расстановку сейчас ставят нажатием на её капсулу и как (её капсула говорит «Переключаю…», «Возвращаю…», «Переношу…»).
+    public internal(set) var applyingArrangement: ArrangementApply?
+    /// Какая капсула только что стала выбранной нажатием и когда: второй щелчок двойного по ней же (раньше `confirmationDelay`) «Вернуть»
+    /// не запускает.
+    @ObservationIgnored var arrangementAppliedAt: (id: String, at: Date)?
+    /// Окна по наборам мониторов, как их отдал слой окон (у набора, по которому он работает сейчас, — `isCurrent`): из них — капсулы
+    /// текущего набора и расстановки прежних мониторов для «Перенести».
+    public internal(set) var windowProfiles: [WindowProfileInfo] = []
     /// Разрешения подключённых экранов по местам: перечитываются при открытии окна, после смены разрешения и когда экраны сменились.
     public internal(set) var modeOptions: [SlotID: [DisplayModeOption]] = [:]
     /// Экран, которому сейчас ставят разрешение (у его списка — «Меняю разрешение…»).
@@ -237,7 +243,8 @@ public final class AppModel {
             windowsBusy: windowState.status.isBusy,
             savedLayoutWaitsForScreens: canvas.monitors.contains { $0.isGhost },
             lastAction: lastAction,
-            monitorUnrecognized: missingScreen?.unrecognized == true
+            monitorUnrecognized: missingScreen?.unrecognized == true,
+            duplicateUndecided: undecidedDuplicate != nil
         )
     }
 
@@ -253,7 +260,7 @@ public final class AppModel {
     /// Почему кнопки группы «Мониторы» не нажимаются (нет — всё доступно). Кого не хватает — тот же, что у состояния:
     /// «„Вернуть“ заработает, когда подключится TriFold-R».
     public var layoutHint: String? {
-        ActionHints.displays(status: status, context: actionContext, missing: missingScreen)
+        ActionHints.displays(status: status, context: actionContext, missing: missingScreen, duplicate: undecidedDuplicateName)
     }
 
     /// То же для группы «Окна».
@@ -408,7 +415,8 @@ public final class AppModel {
         async let windowInfo = windows.profileInfo()
         let (summaries, info) = await (display, windowInfo)
         guard !Task.isCancelled else { return }
-        let previousSet = currentProfile?.id
+        let previousSet = currentWindows?.setID
+        if info != windowProfiles { windowProfiles = info }
         profiles = ProfileRow.merge(display: summaries, windows: info)
         if let pending = pendingDeletion, !profiles.contains(where: { $0.id == pending }) { pendingDeletion = nil }
         dropStaleArrangementQuestions(previousSet: previousSet)

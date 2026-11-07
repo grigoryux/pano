@@ -138,6 +138,12 @@ struct WindowMappingTests {
         ])
     }
 
+    @Test("Подтверждённый набор в состоянии для окна — отпечаток набора слоя окон; пока набор не подтверждён — нет")
+    func layerStateNamesTheConfirmedSet() {
+        #expect(WindowMapping.layerState(MonitorWindows.WindowStatus(epoch: 3, fingerprint: "набор-A"), lastReal: nil).confirmedSetID == "набор-A")
+        #expect(WindowMapping.layerState(MonitorWindows.WindowStatus(), lastReal: nil).confirmedSetID == nil)
+    }
+
     @Test("Ревизия столов в состоянии для окна — как у слоя: по ней окно перечитывает столы")
     func desksRevisionReachesTheWindow() {
         #expect(WindowMapping.layerState(MonitorWindows.WindowStatus(desksRevision: 7), lastReal: nil).desksRevision == 7)

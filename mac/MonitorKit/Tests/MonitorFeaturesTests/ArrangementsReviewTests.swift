@@ -40,6 +40,64 @@ struct ArrangementsReviewTests {
         rig.model.stop()
     }
 
+    @Test("Слой окон подтвердил набор, у которого нет строки у слоя экранов (лишний монитор — раскладка и окна под разными ключами): капсулы — его")
+    func confirmedSetWithoutDisplayRowShowsItsChips() async {
+        let rig = ModelRig()
+        var infos = MonitorFixtures.windowProfiles()
+        for index in infos.indices { infos[index].isCurrent = false }
+        infos.append(WindowProfileInfo(
+            setID: "c0ffee", pinnedCount: 4, arrangements: [ArrangementInfo(id: "arr-tv", name: "С телевизором", windows: 4, isActive: true)],
+            isCurrent: true, slots: [MonitorFixtures.left, MonitorFixtures.middle]))
+        rig.windows.infoList = infos
+        rig.windows.emit(WindowLayerState(status: .idle, counts: .zero, hasProfile: true, canUndo: false, confirmedSetID: "c0ffee"))
+        await rig.start()
+        defer { rig.model.stop() }
+        #expect(!rig.model.profiles.contains { $0.id == "c0ffee" }, "у слоя экранов такой строки нет")
+        #expect(rig.model.arrangements.map(\.name) == ["С телевизором"])
+        #expect(rig.model.hasCurrentSet)
+    }
+
+    @Test("Слой окон подтвердил набор, для которого окна не запомнены: чужих капсул нет, даже если подходящий набор с расстановками подключён")
+    func confirmedSetWithoutWindowsShowsNoForeignChips() async {
+        let rig = ModelRig()
+        var infos = MonitorFixtures.windowProfiles()
+        for index in infos.indices { infos[index].isCurrent = false }
+        rig.windows.infoList = infos
+        rig.windows.emit(WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false, confirmedSetID: "new-set"))
+        await rig.start()
+        defer { rig.model.stop() }
+        #expect(rig.model.currentProfile?.id == "9f3ac01b27d4", "подходящий набор слоя экранов есть")
+        #expect(rig.model.currentWindows == nil && rig.model.arrangements.isEmpty, "но слой окон работает по другому — его капсул нет")
+        #expect(rig.model.hasCurrentSet)
+        #expect(rig.model.toolbarSpec.arrangements?.source == .predecessor(setID: "9f3ac01b27d4"),
+                "расстановки подходящего набора — только серыми капсулами переноса, не своими")
+    }
+
+    @Test("Набор не подтверждён: окна подходящего набора — только если у него все подключённые мониторы; меньший набор на большом капсул не одалживает")
+    func unconfirmedSmallerSetLendsNoChips() async {
+        let rig = ModelRig(windows: WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false))
+        var infos = MonitorFixtures.windowProfiles()
+        for index in infos.indices { infos[index].isCurrent = false }
+        infos[2].arrangements = [ArrangementInfo(id: "arr-laptop", name: "Только ноутбук", windows: 2, isActive: true)]
+        rig.windows.infoList = infos
+        var summaries = MonitorFixtures.profiles()
+        summaries[0].isCurrent = false
+        summaries[1].isCurrent = false
+        rig.displays.profileList = summaries
+        await rig.start()
+        defer { rig.model.stop() }
+        #expect(rig.model.currentProfile?.id == "c4417e6d9a03", "подходит только «ноутбук»")
+        #expect(rig.model.arrangements.isEmpty, "у него один монитор из четырёх подключённых — его капсулы не наши")
+
+        infos[0].arrangements = MonitorFixtures.arrangements()
+        rig.windows.infoList = infos
+        summaries[0].isCurrent = true
+        rig.displays.profileList = summaries
+        await rig.model.reloadProfiles()
+        #expect(rig.model.currentProfile?.id == "9f3ac01b27d4")
+        #expect(rig.model.arrangements.map(\.name) == ["Работа", "Монтаж"], "все подключённые мониторы — его: капсулы его")
+    }
+
     @Test("Набор ещё не подтверждён (слой окон свой не отметил): подключён сейчас — подходящий с наибольшим числом экранов")
     func fallbackToLargestFittingSet() {
         var infos = MonitorFixtures.windowProfiles()
@@ -118,27 +176,45 @@ struct ArrangementsReviewTests {
         #expect(!rig.displays.calls.contains { if case .setMode = $0 { true } else { false } })
     }
 
-    @Test("Другую расстановку не включить без доступа к окнам и пока слой окон сам их возвращает: капсула погашена, нажатие ничего не делает")
-    func switchGating() async {
+    @Test("Капсулу не нажать без доступа к окнам, пока слой окон сам возвращает окна и пока мониторы меняются: погашены и выбранная, и другая, нажатие ничего не делает")
+    func applyGating() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
-        #expect(!rig.model.canSwitchArrangement)
-        #expect(rig.model.switchArrangementHint?.contains("«Права»") == true, "\(rig.model.switchArrangementHint as Any)")
+        #expect(!rig.model.canApplyArrangement)
+        #expect(rig.model.applyArrangementHint?.contains("«Права»") == true, "\(rig.model.applyArrangementHint as Any)")
+        #expect(rig.model.toolbarSpec.arrangements?.enabled == false && rig.model.toolbarSpec.arrangements?.hint == rig.model.applyArrangementHint)
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
         #expect(await window.frame("arrangement.arr-edit") != nil, "капсула есть")
         _ = await window.click("arrangement.arr-edit")
+        _ = await window.click("arrangement.arr-work")
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains(.selectArrangement("arr-edit")))
+        #expect(!rig.windows.calls.contains(.restoreNow(dryRun: false)), "и выбранная не «возвращает»")
 
         let busy = ModelRig(windows: WindowLayerState(
             status: .restoring(done: 1, total: 9), counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false))
         await busy.start()
-        #expect(!busy.model.canSwitchArrangement, "слой окон сам возвращает окна — выбор подождёт")
-        await busy.model.run(.switchArrangement("arr-edit"))
+        #expect(!busy.model.canApplyArrangement, "слой окон сам возвращает окна — нажатие подождёт")
+        await busy.model.run(.applyArrangement("arr-edit"))
         #expect(!busy.windows.calls.contains(.selectArrangement("arr-edit")))
         busy.model.stop()
+
+        let moving = ModelRig(display: DisplayLayerState(status: .settling(since: MonitorFixtures.referenceNow), hasProfile: true, setIsComplete: true))
+        await moving.start()
+        #expect(!moving.model.canApplyArrangement && moving.model.applyArrangementHint == "Мониторы ещё подключаются")
+        moving.model.stop()
+
+        // Мониторы не встали прошлый раз: капсула поставит их снова — если их положение запомнено.
+        let failed = ModelRig(display: DisplayLayerState(status: .degraded(reason: "macOS вернула своё"), hasProfile: true, setIsComplete: true))
+        await failed.start()
+        #expect(failed.model.canApplyArrangement)
+        failed.model.stop()
+        let forgotten = ModelRig(display: DisplayLayerState(status: .degraded(reason: "macOS вернула своё"), hasProfile: false, setIsComplete: true))
+        await forgotten.start()
+        #expect(!forgotten.model.canApplyArrangement)
+        forgotten.model.stop()
     }
 
     // MARK: Вопросы и имя
@@ -319,21 +395,34 @@ struct ArrangementsReviewTests {
         rig.model.stop()
     }
 
-    @Test("Включили другую: экраны не двигаются, итог называет включённую; отказ слоя окон — словами, без «включена»")
-    func switchTexts() async {
-        let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
+    @Test("Тексты капсулы: другая — «Включила расстановку «Монтаж»», окна вернулись не все — сколько; окна не тронуты — почему; выбор не записался — словами, без «включила»; выбранная — как у «Вернуть»")
+    func applyTexts() async {
+        let rig = ModelRig()
         await rig.start()
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 6, moved: 6)
-        await rig.model.run(.switchArrangement("arr-edit"))
-        #expect(!rig.displays.calls.contains(.applyNow), "экраны стоят не так, но включение расстановки их не трогает")
+        await rig.model.run(.applyArrangement("arr-edit"))
         #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
 
+        rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 6, moved: 4, reasons: [PartialReason(.appNotRunning, 2)])
+        await rig.model.run(.applyArrangement("arr-work"))
+        #expect(rig.model.banner?.text == "Включила расстановку «Работа»: вернула 4 окна из 6", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.tone == .attention)
+
         rig.windows.arrangementResult = .failed("не удалось записать файл окон — ничего не изменилось")
-        await rig.model.run(.switchArrangement("arr-work"))
+        let restores = rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count
+        await rig.model.run(.applyArrangement("arr-edit"))
         #expect(rig.model.banner?.text == "Не вышло с расстановкой: не удалось записать файл окон — ничего не изменилось", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .bad)
+        #expect(rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count == restores, "выбор не записался — окна не трогаем")
         rig.model.stop()
+
+        let skipped = ActionMessages.switched(
+            layout: .nothingToDo, windows: nil, windowsSkipped: "Нужен доступ к окнам — откройте «Права»", name: "Монтаж", autoRestore: false)
+        #expect(skipped.text == "Включила расстановку «Монтаж», но окна не сдвинула: нужен доступ к окнам — откройте «Права»" && skipped.tone == .attention)
+        let notPlaced = ActionMessages.switched(
+            layout: .refused("мониторы ещё меняются — повторите"), windows: nil, windowsSkipped: nil, name: "Монтаж", autoRestore: false)
+        #expect(notPlaced.text == "Включила расстановку «Монтаж», но мониторы не встали: мониторы ещё меняются — повторите" && notPlaced.tone == .attention)
     }
 
     @Test("Смена разрешения: добавка службы к итогу не теряется («соседние мониторы переставлены вплотную»), «Что изменится» снимается")

@@ -87,7 +87,8 @@ struct ModelRig {
         permission: PermissionState = .granted,
         display: DisplayLayerState = DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true),
         windows windowState: WindowLayerState = WindowLayerState(
-            status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false
+            status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false,
+            confirmedSetID: MonitorFixtures.oldSetID
         ),
         settings: AppSettingsValues = AppSettingsValues(autoRestore: true),
         installedCheck: (@Sendable () -> InstalledUpdate?)? = nil,

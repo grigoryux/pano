@@ -18,6 +18,8 @@ extension AppModel {
         package var isProbingPermission = false
         package var canvas = MonitorFixtures.withWindows
         package var profiles: [ProfileRow] = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
+        /// Окна по наборам, как их отдал бы слой окон; `nil` — те, что у строк `profiles` (лист без строк — без капсул).
+        package var windowProfiles: [WindowProfileInfo]?
         package var login = LoginItemState(enabled: true)
         package var settings = AppSettingsValues(autoRestore: true)
         /// Что слой скорости курсора ответил (листу нужен итог, самого слоя в витрине нет).
@@ -113,6 +115,7 @@ extension AppModel {
         namelessMonitorSince = values.canvas.monitors.contains { $0.presence == .active && $0.nameless }
             ? values.now.addingTimeInterval(-Self.namelessMonitorGrace) : nil
         profiles = values.profiles
+        windowProfiles = values.windowProfiles ?? values.profiles.compactMap(\.windows)
         login = values.login
         settings = values.settings
         pointerSpeedState = values.pointerSpeed

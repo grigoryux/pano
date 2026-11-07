@@ -351,6 +351,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         case selectArrangement(String)
         case renameArrangement(String, String)
         case deleteArrangement(String)
+        case adoptArrangements(String, String?)
     }
 
     private struct Config {
@@ -359,6 +360,10 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         var info: [WindowProfileInfo]
         var arrangementResult: ActionResult = .done(count: 9)
         var nextArrangement = 1
+        /// Итог «Перенести», заданный тестом; `nil` — как у настоящего слоя.
+        var adoptResult: ActionResult?
+        var adoptGate: Gate?
+        var nextAdopted = 1
         var saveResult: ActionResult = .done(count: 9)
         var undoResult: ActionResult = .done(count: 9)
         var moveResult: ActionResult = .done()
@@ -373,7 +378,9 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     private let config: Mutex<Config>
 
     public init(
-        state: WindowLayerState = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false),
+        state: WindowLayerState = WindowLayerState(
+            status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false,
+            confirmedSetID: MonitorFixtures.oldSetID),
         ghosts: [WindowGhost] = MonitorFixtures.windowGhosts(),
         info: [WindowProfileInfo] = MonitorFixtures.windowProfiles()
     ) {
@@ -548,6 +555,67 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
             }
         }
         return result
+    }
+
+    /// Итог «Перенести», заданный тестом (`nil` — как у настоящего слоя).
+    public var adoptResult: ActionResult? {
+        get { config.withLock { $0.adoptResult } }
+        set { config.withLock { $0.adoptResult = newValue } }
+    }
+
+    /// «Перенести» ждёт, пока ворота не откроют: тест видит, что перенос идёт.
+    public var adoptGate: Gate? {
+        get { config.withLock { $0.adoptGate } }
+        set { config.withLock { $0.adoptGate = newValue } }
+    }
+
+    /// «Перенести» как у слоя окон: в подтверждённый набор (`state.confirmedSetID`), у которого своих расстановок нет; копии получают
+    /// номера `adopted-N`, выбранной становится копия `arrangementID` (без него — копия выбранной у прежнего набора), места окон —
+    /// прежние; текущим становится набор, в который перенесли, и у слоя появляются окна. Набор не подтверждён, тот же набор, прежних
+    /// расстановок нет, у нового уже свои — отказ теми же словами, что у моста.
+    public func adoptArrangements(from setID: String, selecting arrangementID: String?) async -> ActionResult {
+        record(.adoptArrangements(setID, arrangementID))
+        if let gate = adoptGate { await gate.wait() }
+        if let forced = adoptResult { return forced }
+        guard let target = state.confirmedSetID else { return .refused("мониторы ещё меняются — повторите через несколько секунд") }
+        guard target != setID else { return .nothingToDo }
+        let outcome = config.withLock { config -> ActionResult in
+            guard let source = config.info.first(where: { $0.setID == setID }), !source.arrangements.isEmpty,
+                  arrangementID.map({ id in source.arrangements.contains { $0.id == id } }) ?? true
+            else { return .failed("расстановки прежних мониторов не найдены") }
+            if config.info.first(where: { $0.setID == target })?.arrangements.isEmpty == false {
+                return .refused("у этих мониторов уже есть свои расстановки")
+            }
+            let chosen = arrangementID ?? source.activeArrangement?.id ?? source.arrangements[0].id
+            var copies: [ArrangementInfo] = []
+            for item in source.arrangements {
+                var copy = item
+                copy.id = "adopted-\(config.nextAdopted)"
+                config.nextAdopted += 1
+                copy.isActive = item.id == chosen
+                copies.append(copy)
+            }
+            let active = copies.first(where: \.isActive)
+            if let index = config.info.firstIndex(where: { $0.setID == target }) {
+                config.info[index].arrangements = copies
+                config.info[index].slots = source.slots
+                config.info[index].pinnedCount = active?.windows
+                config.info[index].pinnedAt = active?.savedAt
+                config.info[index].pinnedDesktops = active?.desktops
+            } else {
+                config.info.append(WindowProfileInfo(
+                    setID: target, pinnedCount: active?.windows, pinnedAt: active?.savedAt, pinnedDesktops: active?.desktops,
+                    arrangements: copies, slots: source.slots))
+            }
+            for index in config.info.indices { config.info[index].isCurrent = config.info[index].setID == target }
+            return .done(count: copies.count)
+        }
+        if outcome.kind == .done {
+            var updated = state
+            updated.hasProfile = true
+            emit(updated)
+        }
+        return outcome
     }
 
     /// Удаление, как у слоя окон: удалили выбранную — выбранной становится предыдущая, у первой — следующая.

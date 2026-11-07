@@ -128,7 +128,7 @@ struct WindowControlAdapterTests {
         let first = try #require(profile.activeArrangement)
         #expect(infos == [WindowProfileInfo(
             setID: "set-1", pinnedCount: 1, pinnedAt: t0,
-            arrangements: [ArrangementInfo(id: first.id, name: "Первая", windows: 1, savedAt: t0, isActive: true)])])
+            arrangements: [ArrangementInfo(id: first.id, name: "Первая", windows: 1, savedAt: t0, isActive: true)], slots: ["левая"])])
     }
 
     @Test("Призраки: записи слоя окон становятся призраками холста — те же номера, экраны, доли, закрепление, состояние и приложение (для значка)")

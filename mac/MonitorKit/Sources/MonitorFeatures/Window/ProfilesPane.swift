@@ -18,7 +18,7 @@ struct ProfilesPane: View {
             title: "Расстановки",
             subtitle: "Разные расстановки окон для одних мониторов. После сна вернётся выбранная."
         ) {
-            if model.currentProfile != nil {
+            if model.hasCurrentSet {
                 sectionTitle("Для этих мониторов")
                 if model.arrangements.isEmpty {
                     HintLine(text: "Пока пусто. Расставьте окна и нажмите «Запомнить».")
@@ -187,12 +187,12 @@ private struct ArrangementRowView: View {
                     if item.isActive {
                         StatusPill("Выбрана", tone: Palette.accent, symbol: "checkmark")
                     } else {
-                        let busy = model.activity == .switchingArrangement && model.switchingArrangementID == item.id
-                        Button(busy ? Activity.switchingArrangement.title : "Включить") { model.perform(.switchArrangement(item.id)) }
+                        let busy = model.activity == .applyingArrangement && model.applyingArrangement?.id == item.id
+                        Button(busy ? Activity.applyingArrangement.title : "Включить") { model.perform(.applyArrangement(item.id)) }
                             .buttonStyle(.bordered)
                             .fixedSize()
-                            .disabled(model.activity != nil || !model.canSwitchArrangement)
-                            .help(model.switchArrangementHint ?? "Окна встанут, как в ней")
+                            .disabled(model.activity != nil || !model.canApplyArrangement)
+                            .help(model.applyArrangementHint ?? "Всё встанет, как в ней")
                             .registerFrame("arrangement.switch.\(item.id)")
                     }
                 }

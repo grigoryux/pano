@@ -126,6 +126,12 @@ public protocol WindowControlling: Sendable {
 
     /// Удалить расстановку. Выбранной становится соседняя; последнюю удалить можно — тогда окна набора не запомнены.
     func deleteArrangement(_ id: String) async -> ActionResult
+
+    /// «Перенести»: расстановки набора `setID` (прежние мониторы) — копиями в подтверждённый набор (`WindowLayerState.confirmedSetID`),
+    /// у которого своих расстановок нет. Выбранной становится копия `arrangementID` (нажатая капсула), без него — копия выбранной у
+    /// прежнего набора. Окна не двигает. `.done(count:)` — сколько перенесено; отказ — словами («у этих мониторов уже есть свои
+    /// расстановки», «мониторы не совпадают с прежними — расстановки не подойдут»).
+    func adoptArrangements(from setID: String, selecting arrangementID: String?) async -> ActionResult
 }
 
 /// Право «Универсальный доступ».

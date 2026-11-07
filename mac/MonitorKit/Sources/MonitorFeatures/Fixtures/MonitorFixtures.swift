@@ -325,9 +325,64 @@ public enum MonitorFixtures {
         [
             WindowProfileInfo(
                 setID: "9f3ac01b27d4", pinnedCount: 9, pinnedAt: ago(60), lastGoodCount: 9, lastGoodAt: ago(45), pinnedDesktops: 4,
-                arrangements: arrangements(), isCurrent: true),
+                arrangements: arrangements(), isCurrent: true, slots: [left, laptop, right, middle]),
             WindowProfileInfo(setID: "2be8d5a90c11", pinnedCount: 5, pinnedAt: ago(86_400 + 3_600 * 4), lastGoodCount: 6, lastGoodAt: ago(86_400 + 3_600 * 3)),
             WindowProfileInfo(setID: "c4417e6d9a03", pinnedCount: nil, pinnedAt: nil, lastGoodCount: 4, lastGoodAt: ago(86_400 * 2 + 3_600 * 7)),
+        ]
+    }
+
+    // MARK: Новые мониторы вместо прежних (07.11.2026)
+
+    /// Отпечаток прежнего набора владельца (ноутбук и прежние панели) — тот же, что у полного набора в `profiles()`.
+    public static let oldSetID = "9f3ac01b27d4"
+    /// Отпечаток нового набора: ноутбук и новый тройной монитор (те же имена панелей, другой производитель).
+    public static let newSetID = "7d1e5f0a3b88"
+
+    /// Новый тройной монитор, второй вход средней уже спрятан («Спрятать»): левая, средняя и правая 2560×1440 над ноутбуком, места —
+    /// прежние («левая / средняя / правая»).
+    public static var replacedSet: MonitorsCanvasModel {
+        MonitorsCanvasModel(monitors: [
+            CanvasMonitor(slot: left, name: "TriFold-L", bounds: CGRect(x: -2872, y: -1440, width: 2560, height: 1440), presence: .active, link: .direct),
+            CanvasMonitor(
+                slot: middle, name: "TriFold-M", bounds: CGRect(x: -312, y: -1440, width: 2560, height: 1440), presence: .active, link: .direct,
+                hiddenDuplicate: true),
+            CanvasMonitor(slot: laptop, name: "Экран ноутбука", bounds: laptopBounds, presence: .active, isBuiltIn: true, link: .direct),
+            CanvasMonitor(slot: right, name: "TriFold-R", bounds: CGRect(x: 2248, y: -1440, width: 2560, height: 1440), presence: .active, link: .displayLink),
+        ], displayLink: displayLinkOn)
+    }
+
+    /// Мониторы нового набора ещё не запомнены («Мониторы ещё не запомнены»): набор не подтверждён.
+    public static let replacedSetDisplay = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
+
+    /// Слой окон при новых мониторах: набор не подтверждён, окон для него нет.
+    public static let replacedSetWindowState = WindowLayerState(
+        status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 0), hasProfile: false, canUndo: false)
+
+    /// Сохранённые наборы при новых мониторах: прежний (его панелей нет — не подходит) и «только ноутбук» (подходит: ноутбук подключён).
+    public static func replacedSetProfiles() -> [DisplayProfileSummary] {
+        let all = profiles()
+        return [
+            DisplayProfileSummary(id: oldSetID, screens: all[0].screens, savedAt: all[0].savedAt, isCurrent: false),
+            DisplayProfileSummary(id: all[2].id, screens: all[2].screens, savedAt: all[2].savedAt, isCurrent: true),
+        ]
+    }
+
+    /// Расстановки прежнего набора: «Первая» выбрана, «Вторая» — запасная.
+    public static func predecessorArrangements() -> [ArrangementInfo] {
+        [
+            ArrangementInfo(id: "arr-first", name: "Первая", windows: 9, desktops: 4, savedAt: ago(86_400 * 16), isActive: true),
+            ArrangementInfo(id: "arr-second", name: "Вторая", windows: 6, desktops: 2, savedAt: ago(86_400 * 14)),
+        ]
+    }
+
+    /// Окна по наборам при новых мониторах: у прежнего — «Первая» и «Вторая» на левой, средней, правой и ноутбуке; у «только ноутбук» —
+    /// окна, запомненные самой программой. Слой окон новый набор ещё не подтвердил: текущего нет.
+    public static func replacedSetWindowProfiles() -> [WindowProfileInfo] {
+        [
+            WindowProfileInfo(
+                setID: oldSetID, pinnedCount: 9, pinnedAt: ago(86_400 * 16), lastGoodCount: 9, lastGoodAt: ago(86_400 * 14), pinnedDesktops: 4,
+                arrangements: predecessorArrangements(), slots: [left, laptop, right, middle]),
+            WindowProfileInfo(setID: profiles()[2].id, lastGoodCount: 4, lastGoodAt: ago(86_400 * 2 + 3_600 * 7)),
         ]
     }
 

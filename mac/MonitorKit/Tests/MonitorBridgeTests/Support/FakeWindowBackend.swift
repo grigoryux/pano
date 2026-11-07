@@ -20,6 +20,7 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         var deleteResult = false
         var newArrangement = SaveReport(outcome: .saved, records: 5)
         var arrangementOutcome = ArrangementOutcome.done
+        var adopt = AdoptReport(outcome: .adopted, arrangements: 2, selectedID: "copy-1")
     }
 
     let statuses: AsyncStream<MonitorWindows.WindowStatus>
@@ -113,7 +114,15 @@ final class FakeWindowBackend: WindowLayerBackend, @unchecked Sendable {
         }
     }
 
+    func adoptArrangements(from source: String, selecting arrangementID: String?) async -> AdoptReport {
+        state.withLock {
+            $0.calls.append("adoptArrangements(\(source), \(arrangementID ?? "nil"))")
+            return $0.adopt
+        }
+    }
+
     // Управление из тестов.
+    func set(adopt report: AdoptReport) { state.withLock { $0.adopt = report } }
     func set(newArrangement report: SaveReport) { state.withLock { $0.newArrangement = report } }
     func set(arrangementOutcome outcome: ArrangementOutcome) { state.withLock { $0.arrangementOutcome = outcome } }
     func set(save report: SaveReport) { state.withLock { $0.save = report } }

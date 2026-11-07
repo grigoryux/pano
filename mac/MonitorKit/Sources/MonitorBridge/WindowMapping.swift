@@ -42,7 +42,8 @@ enum WindowMapping {
             counts: WindowCounts(seen: status.seenWindows ?? 0, known: status.knownWindows ?? 0, saved: status.profileRecords),
             hasProfile: status.profileRecords > 0,
             canUndo: status.canUndo,
-            desksRevision: status.desksRevision)
+            desksRevision: status.desksRevision,
+            confirmedSetID: status.fingerprint)
     }
 
     /// «Призрак» окна на холсте по записи слоя окон. Номер записи непрозрачный: имени приложения и заголовка в нём нет;
@@ -106,7 +107,8 @@ enum WindowMapping {
     /// Что записано для каждого набора экранов: сколько окон закреплено и в «последнем удачном» снимке и когда. Ключ — отпечаток набора
     /// (тот же, что у раскладки), поэтому окно склеивает раскладку и окна одного набора в одну строку.
     /// Расстановки набора — по порядку создания, выбранная отмечена; «закреплено» (`pinnedCount`, `pinnedAt`, `pinnedDesktops`) —
-    /// выбранной расстановки. Имя расстановки — текст владельца: оно идёт только окну (из `windows.json`), в журнал не попадает.
+    /// выбранной расстановки; места — где стоят окна всех расстановок (по ним окно решает, подойдут ли они новым мониторам). Имя
+    /// расстановки — текст владельца: оно идёт только окну (из `windows.json`), в журнал не попадает.
     static func profileInfos(_ document: WindowsDocument) -> [WindowProfileInfo] {
         document.profiles.values.map { profile in
             WindowProfileInfo(
@@ -121,7 +123,8 @@ enum WindowMapping {
                         id: arrangement.id, name: arrangement.name, windows: arrangement.records.count,
                         desktops: desktopCount(arrangement.records), savedAt: arrangement.savedAt,
                         isActive: arrangement.id == profile.activeArrangementID)
-                })
+                },
+                slots: Set(profile.arrangements.flatMap { $0.records.map(\.placement.slot) }).sorted())
         }.sorted { $0.setID < $1.setID }
     }
 
@@ -233,6 +236,21 @@ enum WindowMapping {
         case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
         case .aborted where report.desktopChanged: .failed("рабочий стол сменился, пока окна запоминались — повторите")
         default: saveResult(report)
+        }
+    }
+
+    /// Итог «Перенести»: перенесено — сколько расстановок; отказ — коротко, словами для человека.
+    static func adoptionResult(_ report: AdoptReport) -> ActionResult {
+        switch report.outcome {
+        case .adopted: .done(count: report.arrangements)
+        case .displaysNotVerified: .refused(notSettled)
+        case .sameSet: .nothingToDo
+        case .targetHasArrangements: .refused("у этих мониторов уже есть свои расстановки")
+        case .placesDoNotMatch: .refused("мониторы не совпадают с прежними — расстановки не подойдут")
+        case .sourceNotFound: .failed("расстановки прежних мониторов не найдены")
+        case .readOnlyStore: .failed("файл с расстановками окон записан более новой версией PANO")
+        case .notWritten: .failed("не удалось записать файл окон — ничего не перенесено")
+        case .aborted: .failed("мониторы изменились — повторите")
         }
     }
 

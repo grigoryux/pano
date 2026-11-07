@@ -56,6 +56,37 @@ struct ArrangementProfileTests {
         #expect(profile.activeLayer == .lastGood && profile.activeRecords == profile.lastGood)
     }
 
+    @Test("Перенос — только в набор без расстановок: выбранной становится просимая, незнакомая — первая; пустые отброшены; второй раз и в набор со своими — отказ, ничего не меняется")
+    func adoptFillsOnlyAnEmptySet() throws {
+        let first = WindowArrangement(id: "c1", name: "Первая", records: records(2, tag: "a"), savedAt: t0)
+        let second = WindowArrangement(id: "c2", name: "Вторая", records: records(1, tag: "b"), savedAt: t0.addingTimeInterval(60))
+        let hollow = WindowArrangement(id: "c0", name: "Пустая", records: [], savedAt: t0)
+
+        var profile = WindowProfile(fingerprint: "set-new")
+        let known = records(1, tag: "lg")
+        profile.updateLastGood(known, at: t0)
+        let adopted = profile.adopt([hollow, first, second], selecting: "c2")
+        #expect(adopted)
+        #expect(profile.arrangements.map(\.id) == ["c1", "c2"], "пустая отброшена, порядок прежний")
+        #expect(profile.activeArrangementID == "c2" && profile.activeLayer == .pinned)
+        #expect(profile.lastGood == known, "«последнее хорошее» не тронуто")
+        let before = profile
+        let again = profile.adopt([first], selecting: "c1")
+        #expect(!again && profile == before, "второй раз ничего не дублирует и не заменяет")
+
+        var unknown = WindowProfile(fingerprint: "set-x")
+        let byFirst = unknown.adopt([first, second], selecting: "нет-такой")
+        #expect(byFirst && unknown.activeArrangementID == "c1", "незнакомая выбранная — первая")
+        var nothing = WindowProfile(fingerprint: "set-y")
+        let none = nothing.adopt([hollow], selecting: nil)
+        #expect(!none && nothing.arrangements.isEmpty && nothing.activeArrangementID == nil, "переносить нечего")
+        var own = WindowProfile(fingerprint: "set-z")
+        own.pin(records(1, tag: "own"), at: t0)
+        let mine = own.arrangements
+        let refused = own.adopt([first, second], selecting: "c2")
+        #expect(!refused && own.arrangements == mine, "у набора свои — перенос их не заменяет")
+    }
+
     @Test("Удаление НЕ выбранной выбор не меняет; переименование меняет только имя")
     func deletingAnotherKeepsTheSelection() throws {
         var profile = WindowProfile(fingerprint: "set-A")
@@ -151,6 +182,25 @@ struct ArrangementFileTests {
         #expect(read == document)
         #expect(read.schemaVersion == 2 && WindowsDocument.currentSchemaVersion == 2)
         #expect(read.profile(for: "set-A")?.activeArrangementID == evening)
+    }
+
+    @Test("Перенесённые расстановки переживают запись и чтение файла: имена, время, записи и выбранная — как были перенесены")
+    func adoptSurvivesTheFile() throws {
+        let dir = TempDir()
+        let store = WindowsStore(url: dir.file("windows.json"))
+        var document = WindowsDocument()
+        document.withProfile(for: "set-new") { profile in
+            _ = profile.adopt([
+                WindowArrangement(id: "c1", name: "Первая", records: records(2, tag: "a"), savedAt: t0),
+                WindowArrangement(id: "c2", name: "Вторая", records: records(1, tag: "b", x: 900), savedAt: t0.addingTimeInterval(60)),
+            ], selecting: "c2")
+        }
+        try store.save(document)
+        let read = store.load().document
+        #expect(read == document)
+        let profile = try #require(read.profile(for: "set-new"))
+        #expect(profile.arrangements.map(\.name) == ["Первая", "Вторая"] && profile.activeArrangementID == "c2")
+        #expect(profile.arrangements[1].savedAt == t0.addingTimeInterval(60))
     }
 
     /// Правило прежней сборки (схема 1): файл более новой схемы — только чтение, она его не перезаписывает.

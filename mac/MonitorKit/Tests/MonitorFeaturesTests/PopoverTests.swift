@@ -46,7 +46,7 @@ struct PopoverTests {
         #expect(await eventually { quits.value == 1 })
     }
 
-    @Test("Капсулы расстановок в панели — только переключение: другая включается одним нажатием; «Новой» и подписи с числом окон здесь нет")
+    @Test("Капсулы расстановок в панели — нажатие целиком: другая выбирается и окна встают по ней, выбранная — «Вернуть»; «Новой» и подписи с числом окон здесь нет")
     func arrangementChips() async {
         let rig = ModelRig()
         await rig.start()
@@ -61,7 +61,15 @@ struct PopoverTests {
         await rig.model.waitForActions()
         #expect(rig.model.activeArrangement?.name == "Монтаж")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
+        #expect(rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count == 1, "включить — значит сразу поставить окна")
         #expect(!rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } })
+
+        await rig.time.advance(1)
+        await window.settle(200)
+        #expect(await window.click("arrangement.arr-edit"), "выбранная капсула нажимается")
+        await rig.model.waitForActions()
+        #expect(rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count == 2, "нажатие на выбранную — «Вернуть»")
+        #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
     }
 
     @Test("«Запомнить» и «Вернуть» в панели доходят до служб; «Отменить» — словом в строке «Вернула …», пока есть что отменять")
