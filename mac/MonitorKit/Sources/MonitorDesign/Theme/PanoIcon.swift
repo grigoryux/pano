@@ -50,10 +50,13 @@ public enum PanoIcon {
     public static let resolution = "aspectratio"
     /// DisplayLink: монитор через USB-драйвер («Включить DisplayLink»).
     public static let displayLink = "cable.connector"
+    /// Второй вход монитора: тот же монитор подключён дважды («TriFold-M подключён дважды», «Спрятать»).
+    public static let duplicate = "rectangle.on.rectangle"
 
     /// Все значки словаря — для проверки, что каждый есть в системе.
     public static let all: [String] = [
         remember, restore, undo, preview, previewHide, profiles, monitorSet, settings, access, openWindow, quit,
         brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy, resolution, displayLink,
+        duplicate,
     ]
 }

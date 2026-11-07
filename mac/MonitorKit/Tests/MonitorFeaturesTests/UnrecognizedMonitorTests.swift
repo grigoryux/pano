@@ -32,6 +32,17 @@ struct UnrecognizedMonitorTests {
         }
     }
 
+    @Test("«Не узнан» важнее второго входа и переноса: пока монитор не узнан, ни «Спрятать», ни «Перенести» не предлагаются")
+    func unrecognizedStillWins() {
+        let duplicate = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
+        let offer = StatusPresenter.CarryOverOffer(setID: MonitorFixtures.oldSetID, names: ["Первая", "Вторая"])
+        for status in [RestoreStatus.assembling(have: 3, want: 4, since: now.addingTimeInterval(-20)), .incompleteSet(have: 3, want: 4)] {
+            let shown = StatusPresenter.present(status, now: now, missing: middle, duplicate: duplicate, carryOver: offer)
+            #expect(shown.title == "TriFold-M не узнан", "\(status): \(shown.title)")
+            #expect(shown.callToAction == nil && shown.secondaryAction == nil)
+        }
+    }
+
     @Test("Узнан — прежние тексты: «Ждём TriFold-M · 7 с», «Подключено 3 из 4»; в остальных состояниях «не узнан» не говорится")
     func otherStates() {
         let plain = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false)

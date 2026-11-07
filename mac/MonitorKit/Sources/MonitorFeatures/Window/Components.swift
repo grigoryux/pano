@@ -143,6 +143,24 @@ struct CallToActionLink: View {
     }
 }
 
+/// Второй выход из состояния — тихой ссылкой рядом с синим призывом («Спрятать» · «Это другой монитор»): синяя кнопка на странице одна,
+/// а второй путь виден, но не спорит с главным. Поле сверху — как у призыва: они стоят в одной строке.
+struct SecondaryActionLink: View {
+    let title: String
+    var size: CGFloat = 13
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: size, weight: .medium))
+        }
+        .buttonStyle(QuietLinkButtonStyle())
+        .padding(.top, 6)
+        .registerFrame("status.secondaryAction")
+    }
+}
+
 /// Строка-«дверь»: название, пояснение и шеврон; по нажатию раскрывает или сворачивает блок под ней. Своя, а не `DisclosureGroup`:
 /// системная стоит на AppKit и на листах состояний рисуется «запрещающим знаком».
 struct FoldRow: View {

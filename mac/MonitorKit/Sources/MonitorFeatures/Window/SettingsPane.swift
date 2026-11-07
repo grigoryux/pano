@@ -3,7 +3,8 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Панель «Настройки» — открывается справа (сцены `Settings` нет). Сверху два переключателя, которые нужны всем: «Возвращать после сна» и
-// запуск при входе (macOS ждёт разрешения — кнопка «Открыть «Объекты входа»»), затем «Стекло окна». Всё остальное (отдельные шаги,
+// запуск при входе (macOS ждёт разрешения — кнопка «Открыть «Объекты входа»»), спрятанный второй вход монитора — «Показать», затем
+// «Стекло окна». Всё остальное (отдельные шаги,
 // проверка мониторов, паузы ожидания) спрятано под «Дополнительно»: открывать это нужно редко. Переключатель, ползунок и списки —
 // системные (`PanoSwitchStyle`, `PanoSlider`, `PanoPopUp`: на листе вместо них рисованные копии), кнопки — системные.
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -42,6 +43,16 @@ struct SettingsPane: View {
             if model.canvas.displayLink?.installed == true {
                 RowGroup {
                     displayLinkIconRow
+                }
+            }
+
+            let hidden = model.hiddenDuplicateOriginals
+            if !hidden.isEmpty {
+                RowGroup {
+                    ForEach(Array(hidden.enumerated()), id: \.element.slot) { index, monitor in
+                        if index > 0 { GroupDivider(inset: 14) }
+                        hiddenDuplicateRow(monitor)
+                    }
                 }
             }
 
@@ -114,6 +125,27 @@ struct SettingsPane: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+    }
+
+    /// Второй вход монитора спрятан по решению владельца («Спрятать»): одна строка и «Показать» — снова отдельным монитором, больше не
+    /// прятать. Только здесь: на странице и в шапке спрятанного второго входа нет.
+    private func hiddenDuplicateRow(_ monitor: CanvasMonitor) -> some View {
+        let busy = model.activity == .showingDuplicate
+        return HStack(alignment: .center, spacing: 12) {
+            Text("Второй вход \(monitor.name) спрятан")
+                .font(Typo.row)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button(busy ? Activity.showingDuplicate.title : "Показать") { model.perform(.showDuplicate(monitor.slot)) }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(model.activity != nil || !model.availability.decideDuplicate)
+                .help("Снова показать его отдельным монитором — PANO больше не будет его прятать")
+                .registerFrame("settings.duplicate.show.\(monitor.slot.rawValue)")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .accessibilityElement(children: .contain)
     }
 
     /// То, что нужно редко: раскрывается по «Дополнительно».

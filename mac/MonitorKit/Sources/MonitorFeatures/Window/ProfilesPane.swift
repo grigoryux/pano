@@ -4,7 +4,8 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Панель «Расстановки»: сверху — расстановки окон подключённого набора мониторов (выбранная — «Выбрана»; «Включить», «Переименовать»,
-// «Удалить», «Запомнить как новую»), ниже — наборы мониторов (положение мониторов и окна каждого набора, удаление набора). Удаление
+// «Удалить», «Запомнить как новую»); у новых мониторов своих нет, а у прежних есть — «С прежних мониторов» с их именами и «Перенести».
+// Ниже — наборы мониторов (положение мониторов и окна каждого набора, удаление набора). Удаление
 // просит подтверждения прямо в строке: вопрос обычного размера встаёт вместо строки подробностей, а под ним «Удалить · Отмена».
 // Системный лист к окну, стоящему за экраном, прикрепляться не должен. «Отмена» встаёт на место кнопки, вызвавшей вопрос, и строка
 // при этом не меняет высоту: двойной щелчок не удаляет.
@@ -18,9 +19,12 @@ struct ProfilesPane: View {
             title: "Расстановки",
             subtitle: "Разные расстановки окон для одних мониторов. После сна вернётся выбранная."
         ) {
-            if model.hasCurrentSet {
+            let carryOver = model.carryOverSource
+            if model.hasCurrentSet || carryOver != nil {
                 sectionTitle("Для этих мониторов")
-                if model.arrangements.isEmpty {
+                if let carryOver {
+                    CarryOverBlock(model: model, source: carryOver)
+                } else if model.arrangements.isEmpty {
                     HintLine(text: "Пока пусто. Расставьте окна и нажмите «Запомнить».")
                 } else {
                     RowGroup {
@@ -30,17 +34,21 @@ struct ProfilesPane: View {
                         }
                     }
                 }
-                Button {
-                    model.perform(.saveNewArrangement)
-                } label: {
-                    Label(model.activity == .savingArrangement ? Activity.savingArrangement.title : "Новая расстановка",
-                          systemImage: model.activity == .savingArrangement ? PanoIcon.busy : "plus")
-                        .labelStyle(.titleAndIcon)
+                // Пока предлагается перенос, новой расстановки нет (как и «+» в шапке): своя расстановка у этих мониторов закрыла бы
+                // перенос прежних — «Запомнить» в этом случае переносит их и добавляет окна сейчас третьей.
+                if carryOver == nil {
+                    Button {
+                        model.perform(.saveNewArrangement)
+                    } label: {
+                        Label(model.activity == .savingArrangement ? Activity.savingArrangement.title : "Новая расстановка",
+                              systemImage: model.activity == .savingArrangement ? PanoIcon.busy : "plus")
+                            .labelStyle(.titleAndIcon)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.activity != nil || !model.canSaveNewArrangement)
+                    .help("Запомнить, как всё стоит сейчас, новой расстановкой")
+                    .registerFrame("arrangements.new")
                 }
-                .buttonStyle(.bordered)
-                .disabled(model.activity != nil || !model.canSaveNewArrangement)
-                .help("Запомнить, как всё стоит сейчас, новой расстановкой")
-                .registerFrame("arrangements.new")
             }
             if model.profiles.isEmpty {
                 emptyState
@@ -109,6 +117,51 @@ struct ProfilesPane: View {
         return screens.enumerated()
             .sorted { (rank($0.element.slot), $0.offset) < (rank($1.element.slot), $1.offset) }
             .map(\.element)
+    }
+}
+
+/// Расстановки прежних мониторов, которые можно перенести на эти: их имена капсулами и «Перенести» отдельной строкой у правого края
+/// (панель узкая — рядом с текстом кнопку сжимало бы). Окна при переносе не двигаются: встанут по нажатию на капсулу или «Вернуть».
+private struct CarryOverBlock: View {
+    let model: AppModel
+    let source: CarryOverSource
+
+    var body: some View {
+        let busy = model.activity == .carryingOver
+        RowGroup {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("С прежних мониторов")
+                        .font(Typo.row)
+                    FlowLayout(spacing: 6, lineSpacing: 4) {
+                        ForEach(source.arrangements) { item in
+                            // Имя не переносится внутри капсулы: целиком уходит на следующую строку.
+                            Text(item.name)
+                                .font(Typo.caption.weight(.medium))
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(Palette.chip))
+                        }
+                    }
+                }
+                HStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    Button(busy ? Activity.carryingOver.title : "Перенести") {
+                        model.perform(.carryOverArrangements(from: source.setID, apply: nil))
+                    }
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+                    .disabled(model.activity != nil || !model.canCarryOver)
+                    .help(model.carryOverHint ?? "Расстановки встанут на эти мониторы — окна не сдвинутся")
+                    .registerFrame("arrangements.carryOver")
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -207,7 +260,7 @@ private struct ArrangementRowView: View {
 
     /// «9 окон на 4 столах · сегодня в 15:30».
     private var details: String {
-        var text = ArrangementChips.summary(item)
+        var text = item.summary
         if let savedAt = item.savedAt { text += " · " + RussianText.dayAndClock(savedAt, now: model.now, timeZone: timeZone) }
         return text
     }

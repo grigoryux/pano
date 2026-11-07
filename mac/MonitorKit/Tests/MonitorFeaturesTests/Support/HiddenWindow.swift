@@ -89,6 +89,17 @@ final class HiddenWindow {
         return frames.frame(id)
     }
 
+    /// Ждёт, пока вид уберёт рамку элемента: уход вида бывает анимацией (у строки состояния — до полсекунды), и рамка стирается, когда
+    /// вид правда исчез. `true` — рамки больше нет. Срок — шагами, как у `frame`.
+    func gone(_ id: String, steps: Int = 60) async -> Bool {
+        var done = 0
+        while frames.frame(id) != nil, done < steps {
+            await settle(40)
+            done += 1
+        }
+        return frames.frame(id) == nil
+    }
+
     /// Точка окна в координатах AppKit (начало — левый нижний угол) по точке из рамок (начало — левый верхний). Высота — у самого
     /// содержимого: окно могло поменять размер под вид.
     func appKitPoint(_ point: CGPoint) -> NSPoint {

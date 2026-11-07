@@ -224,6 +224,21 @@ extension AppModel {
         renamingArrangement = nil
     }
 
+    /// «Переименовать…» из капсулы в шапке окна: поле имени живёт в правой панели «Расстановки». Сначала открыть панель, потом начать:
+    /// смена панели снимает все вопросы (`paneChanged` → `dropQuestions`), и начатое раньше поле тут же пропало бы.
+    public func openArrangementRename(_ id: String) {
+        guard arrangements.contains(where: { $0.id == id }), activity == nil else { return }
+        selectedPane = .profiles
+        beginRename(id)
+    }
+
+    /// «Удалить…» из капсулы в шапке окна: вопрос «Удалить?» — в строке расстановки правой панели (тот же порядок, что у имени).
+    public func openArrangementDeletion(_ id: String) {
+        guard arrangements.contains(where: { $0.id == id }), activity == nil else { return }
+        selectedPane = .profiles
+        requestArrangementDeletion(id)
+    }
+
     /// В правой панели открыт вопрос в строке («Удалить?») или поле имени: Esc достаётся их «Отмена», а не закрытию панели.
     public var hasInlineQuestion: Bool {
         renamingArrangement != nil || pendingArrangementDeletion != nil || pendingDeletion != nil

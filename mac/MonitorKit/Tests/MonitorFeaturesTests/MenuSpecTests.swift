@@ -1,4 +1,5 @@
 import Foundation
+import MonitorDesign
 import Testing
 @testable import MonitorFeatures
 
@@ -32,6 +33,7 @@ struct MenuSpecTests {
             switch item {
             case .status: "status"
             case .callToAction: "callToAction"
+            case .secondaryAction: "secondaryAction"
             case .lastAction: "lastAction"
             case .command: "command"
             case .autoRestore: "toggle"
@@ -224,6 +226,31 @@ struct MenuSpecTests {
         #expect(!can(.failed(.storeCorrupt), ActionContext()))
         #expect(!can(.failed(.displayLayer(reason: "x")), ActionContext()))
         #expect(can(.restoring(done: 1, total: 9), ActionContext(windowsBusy: true)), "окна перенос не ждёт: он их не двигает")
+    }
+
+    @Test("Второй вход: призыв «Спрятать» и тихая ссылка «Это другой монитор» сразу за ним; обе выключены, пока мониторы меняются; значки по смыслу")
+    func duplicateSecondaryAction() throws {
+        let duplicate = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
+        let presentation = StatusPresenter.present(.idle, now: now, duplicate: duplicate)
+        let menu = MenuSpec.make(status: .idle, presentation: presentation, context: ActionContext(duplicateUndecided: true))
+        let primary = try #require(menu.callToAction)
+        let secondary = try #require(menu.secondaryAction)
+        #expect(primary.title == "Спрятать" && primary.command == .hideDuplicate(MonitorFixtures.middleDuplicate) && primary.enabled)
+        #expect(primary.symbol == PanoIcon.duplicate)
+        #expect(secondary.title == "Это другой монитор" && secondary.command == .notDuplicate(MonitorFixtures.middleDuplicate) && secondary.enabled)
+        #expect(secondary.symbol == PanoIcon.externalDisplay)
+        #expect(Array(menu.items.map(\.id).prefix(3)) == ["status", "callToAction.\(primary.id)", "secondaryAction.\(secondary.id)"],
+                "состояние · призыв · ссылка: \(menu.items.map(\.id))")
+        #expect(Set(menu.items.map(\.id)).count == menu.items.count)
+        let busy = MenuSpec.make(status: .idle, presentation: presentation, context: ActionContext(displayBusy: true, duplicateUndecided: true))
+        #expect(busy.callToAction?.enabled == false && busy.secondaryAction?.enabled == false, "мониторы меняются — решать нельзя")
+        #expect(spec(.idle).secondaryAction == nil, "у прочих состояний второй ссылки нет")
+
+        let carry = StatusPresenter.present(.noProfile, now: now, carryOver: .init(setID: "old", names: ["Первая"]))
+        let carryMenu = MenuSpec.make(status: .noProfile, presentation: carry, context: ActionContext(hasLayoutProfile: false, hasWindowProfile: false))
+        #expect(carryMenu.callToAction?.title == "Перенести" && carryMenu.callToAction?.command == .carryOverArrangements(from: "old", apply: nil))
+        #expect(carryMenu.callToAction?.symbol == PanoIcon.profiles && carryMenu.callToAction?.enabled == true)
+        #expect(carryMenu.secondaryAction == nil)
     }
 
     @Test("Доступность действий одна для панели и окна: пункты панели совпадают с `ActionAvailability`")

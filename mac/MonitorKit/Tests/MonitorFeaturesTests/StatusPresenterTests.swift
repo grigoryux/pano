@@ -233,6 +233,87 @@ struct StatusPresenterTests {
         #expect(Set(all.map(\.name)).count == all.count, "имена листов не повторяются")
     }
 
+    // MARK: Второй вход и перенос
+
+    let duplicate = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
+    let offer = StatusPresenter.CarryOverOffer(setID: MonitorFixtures.oldSetID, names: ["Первая", "Вторая"])
+
+    @Test("Второй вход: «TriFold-M подключён дважды · Второй вход через DisplayLink — его не видно», «Спрятать» и тихое «Это другой монитор»; значок с «!»")
+    func duplicateTexts() {
+        let shown = StatusPresenter.present(.idle, now: now, timeZone: zone, duplicate: duplicate)
+        #expect(shown.title == "TriFold-M подключён дважды")
+        #expect(shown.subtitle == "Второй вход через DisplayLink — его не видно")
+        #expect(shown.compact == "TriFold-M дважды")
+        #expect(shown.symbol == PanoIcon.duplicate && shown.tone == .attention)
+        #expect(shown.glyph == MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark")))
+        #expect(shown.callToAction == StatusCallToAction(title: "Спрятать", command: .hideDuplicate(MonitorFixtures.middleDuplicate)))
+        #expect(shown.secondaryAction == StatusCallToAction(title: "Это другой монитор", command: .notDuplicate(MonitorFixtures.middleDuplicate)))
+        #expect(shown.callToAction?.isCoveredByMainButtons == false && shown.secondaryAction?.isCoveredByMainButtons == false,
+                "это не «Запомнить» и не «Вернуть» — кнопки под состоянием нужны")
+        #expect(!shown.offersUndo)
+        #expect(present(.idle).secondaryAction == nil, "у прочих состояний второй ссылки нет")
+    }
+
+    @Test("Второй вход важнее спокойных, «не запомнено», «нужен доступ», частичного возврата, «стоят не так» и неполного набора; пока мониторы подключаются, ждём или возвращаю и при сбоях — нет")
+    func duplicateYieldsOnlyWhereItMatters() {
+        let yields: [RestoreStatus] = [
+            .idle, .paused, .applied(at: nil), .noProfile, .needsPermission(.notGranted), .needsPermission(.grantedToEarlierBuild),
+            .partial(placed: 1, total: 2, reasons: []), .layoutDiffers(changes: 2), .incompleteSet(have: 3, want: 4),
+        ]
+        for status in yields {
+            #expect(StatusPresenter.present(status, now: now, duplicate: duplicate).title == "TriFold-M подключён дважды", "\(status)")
+        }
+        let keeps: [RestoreStatus] = [
+            .settling, .restoring(done: 1, total: 3), .restoring(done: 0, total: 2), .assembling(have: 3, want: 4, since: now),
+            .failed(.storeCorrupt), .failed(.axUnresponsive), .failed(.displayLayer(reason: "x")), .failed(.displayApplyFailed(reason: "x")),
+            .failed(.windowLayer(reason: "x")),
+        ]
+        for status in keeps {
+            let shown = StatusPresenter.present(status, now: now, duplicate: duplicate)
+            #expect(shown == StatusPresenter.present(status, now: now), "\(status): \(shown.title)")
+        }
+    }
+
+    @Test("Порядок: настройка DisplayLink > «не узнан» > второй вход > перенос > сдвинутые окна")
+    func priorityOrder() {
+        let unrecognized = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false, unrecognized: true)
+        #expect(StatusPresenter.present(.idle, now: now, setup: .notInstalled, duplicate: duplicate, carryOver: offer).title == "Нужен DisplayLink Manager")
+        #expect(StatusPresenter.present(.noProfile, now: now, setup: .off, duplicate: duplicate, carryOver: offer).title == "DisplayLink Manager выключен")
+        #expect(StatusPresenter.present(.incompleteSet(have: 3, want: 4), now: now, missing: unrecognized, duplicate: duplicate).title
+                == "TriFold-M не узнан", "«не узнан» важнее второго входа")
+        #expect(StatusPresenter.present(.noProfile, now: now, duplicate: duplicate, carryOver: offer).title == "TriFold-M подключён дважды",
+                "второй вход важнее переноса: пока не решено, мониторы не запомнить")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 2, duplicate: duplicate).title == "TriFold-M подключён дважды")
+        #expect(StatusPresenter.present(.noProfile, now: now, misplacedWindows: 2, carryOver: offer).title == "Новые мониторы")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 2, carryOver: offer).title == "2 окна сдвинуты",
+                "перенос — только у «Мониторы ещё не запомнены»")
+    }
+
+    @Test("Перенос: «Новые мониторы» и вопрос — одна по имени, две по именам, три и больше числом; «Перенести» — всех; значок «+»")
+    func carryOverWording() {
+        func subtitle(_ names: [String]) -> String? {
+            StatusPresenter.present(.noProfile, now: now, carryOver: .init(setID: "old", names: names)).subtitle
+        }
+        #expect(subtitle(["Первая"]) == "Перенести расстановку «Первая»?")
+        #expect(subtitle(["Первая", "Вторая"]) == "Перенести расстановки «Первая» и «Вторая»?")
+        #expect(subtitle(["Первая", "Вторая", "Третья"]) == "Перенести 3 расстановки?")
+        #expect(subtitle(["1", "2", "3", "4", "5"]) == "Перенести 5 расстановок?")
+        let shown = StatusPresenter.present(.noProfile, now: now, carryOver: offer)
+        #expect(shown.title == "Новые мониторы" && shown.compact == "Новые мониторы")
+        #expect(shown.symbol == "display.2" && shown.tone == .progress)
+        #expect(shown.glyph == MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("plus")))
+        #expect(shown.callToAction == StatusCallToAction(title: "Перенести", command: .carryOverArrangements(from: MonitorFixtures.oldSetID, apply: nil)))
+        #expect(shown.secondaryAction == nil)
+    }
+
+    @Test("«Мониторы ещё не запомнены» без переноса и без второго входа — как прежде")
+    func noProfileUnchanged() {
+        let plain = present(.noProfile)
+        #expect(StatusPresenter.present(.noProfile, now: now, timeZone: zone, duplicate: nil, carryOver: nil) == plain)
+        #expect(plain.title == "Мониторы ещё не запомнены" && plain.callToAction == StatusCallToAction(title: "Запомнить", command: .remember))
+        #expect(plain.secondaryAction == nil)
+    }
+
     @Test("Все значки состояний, меню и панелей есть в SF Symbols этой системы")
     func symbolsExist() {
         var symbols: Set<String> = []
@@ -241,6 +322,12 @@ struct StatusPresenterTests {
             symbols.insert(presentation.symbol)
             symbols.insert(presentation.glyph.symbol)
             if case .symbol(let badge) = presentation.glyph.badge { symbols.insert(badge) }
+        }
+        for extra in [
+            StatusPresenter.present(.idle, now: now, duplicate: duplicate), StatusPresenter.present(.noProfile, now: now, carryOver: offer),
+        ] {
+            symbols.insert(extra.symbol)
+            if case .symbol(let badge) = extra.glyph.badge { symbols.insert(badge) }
         }
         for pane in Pane.allCases { symbols.insert(pane.symbol) }
         for symbol in PanoIcon.all { symbols.insert(symbol) }

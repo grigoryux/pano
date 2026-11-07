@@ -89,13 +89,41 @@ private func desktopSheets() -> [Sheet] {
 
 // MARK: - Шапка окна
 
+/// Шесть расстановок у подключённого набора (тесная шапка: «+N», длинное имя с многоточием).
+@MainActor
+private func manyArrangementsModel() -> AppModel {
+    var infos = MonitorFixtures.windowProfiles()
+    infos[0].arrangements = MonitorFixtures.manyArrangements()
+    return AppModel.showcase {
+        $0.windowProfiles = infos
+        $0.profiles = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: infos)
+    }
+}
+
+/// Новые мониторы, мониторы не запомнены: у прежних «Первая» и «Вторая» — пунктирными капсулами переноса.
+@MainActor
+private func predecessorModel() -> AppModel {
+    AppModel.showcase {
+        $0.display = MonitorFixtures.replacedSetDisplay
+        $0.windows = MonitorFixtures.replacedSetWindowState
+        $0.canvas = MonitorFixtures.replacedSet
+        $0.windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
+        $0.profiles = ProfileRow.merge(display: MonitorFixtures.replacedSetProfiles(), windows: MonitorFixtures.replacedSetWindowProfiles())
+    }
+}
+
 @MainActor
 private func headerSheet() -> Sheet {
-    let cases: [(String, AppModel)] = [
-        ("1 · обычный день: «pano», значок прав, капсула «Расстановки · Настройки»", AppModel.showcase { _ in }),
-        ("2 · нужен доступ: оранжевая кнопка с подписью", AppModel.showcase { $0.permission = .notGranted }),
-        ("3 · поставлена новая сборка: «Перезапустить»", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }),
-        ("4 · открыты настройки: значок отмечен", AppModel.showcase { $0.pane = .settings }),
+    let cases: [(String, AppModel, CGFloat)] = [
+        ("1 · обычный день: «pano», капсулы расстановок, значок прав, капсула «Расстановки · Настройки»", AppModel.showcase { _ in }, 1100),
+        ("2 · нужен доступ: оранжевая кнопка с подписью", AppModel.showcase { $0.permission = .notGranted }, 1100),
+        ("3 · поставлена новая сборка: «Перезапустить»", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }, 1100),
+        ("4 · открыты настройки: значок отмечен", AppModel.showcase { $0.pane = .settings }, 1100),
+        ("5 · шесть расстановок, выбранная — с длинным именем", manyArrangementsModel(), 1100),
+        ("6 · новые мониторы: расстановки прежних — пунктиром, без «+»", predecessorModel(), 1100),
+        ("7 · узкое окно 660 pt", AppModel.showcase { _ in }, 660),
+        ("8 · узкое окно 660 pt, шесть расстановок: выбранная и «+N»", manyArrangementsModel(), 660),
+        ("9 · узкое окно 660 pt, новые мониторы", predecessorModel(), 660),
     ]
     return Sheet(
         name: "header-states", width: 1180,
@@ -106,7 +134,7 @@ private func headerSheet() -> Sheet {
                         VStack(alignment: .leading, spacing: 8) {
                             CellLabel(text: item.0)
                             WindowHeaderRow(model: item.1)
-                                .frame(width: 1100)
+                                .frame(width: item.2)
                                 .background(StaticWindowGlass(amount: item.1.settings.windowGlass))
                                 .overlay(alignment: .leading) {
                                     HStack(spacing: 8) {
@@ -174,7 +202,7 @@ private func iconSheet() -> Sheet {
         ("Настройки", PanoIcon.settings), ("Права", PanoIcon.access), ("Открыть окно", PanoIcon.openWindow),
         ("Выйти", PanoIcon.quit), ("Яркость", PanoIcon.brightnessHigh), ("Встроенный экран", PanoIcon.builtInDisplay),
         ("Внешний монитор", PanoIcon.externalDisplay), ("Во весь экран", PanoIcon.fullScreen), ("Перезапустить", PanoIcon.relaunch),
-        ("Разрешение", PanoIcon.resolution), ("DisplayLink", PanoIcon.displayLink),
+        ("Разрешение", PanoIcon.resolution), ("DisplayLink", PanoIcon.displayLink), ("Второй вход", PanoIcon.duplicate),
     ]
     return Sheet(
         name: "icons", width: 1180,

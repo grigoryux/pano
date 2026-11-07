@@ -35,23 +35,36 @@ struct DeskStatusRow: View {
                 .frame(width: 28)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(presentation.title)
-                    .font(.system(size: 20, weight: .semibold))
-                    .contentTransition(.numericText())
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let subtitle = presentation.subtitle {
-                    SubtitleWithUndo(model: model, presentation: presentation, subtitle: subtitle, size: 13, frameID: "action.undo")
+                // Озвучка читает заголовок и пояснение одной фразой, а кнопки под ними — отдельно.
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(presentation.title)
+                        .font(.system(size: 20, weight: .semibold))
+                        .contentTransition(.numericText())
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let subtitle = presentation.subtitle {
+                        SubtitleWithUndo(model: model, presentation: presentation, subtitle: subtitle, size: 13, frameID: "action.undo")
+                    }
                 }
-                if let action = callToAction(presentation) {
-                    // «Открыть «Права»», «Перезапустить PANO»: то, что не решается кнопками «Запомнить» и «Вернуть».
-                    CallToActionLink(title: model.callToActionTitle(action)) { model.perform(action.command) }
-                        .disabled(model.activity != nil)
+                .accessibilityElement(children: .combine)
+                let action = callToAction(presentation)
+                if action != nil || presentation.secondaryAction != nil {
+                    // «Открыть «Права»», «Перезапустить PANO», «Спрятать»: то, что не решается кнопками «Запомнить» и «Вернуть», — синей
+                    // кнопкой; второй выход («Это другой монитор») — тихой ссылкой рядом.
+                    HStack(alignment: .center, spacing: 12) {
+                        if let action {
+                            CallToActionLink(title: model.callToActionTitle(action)) { model.perform(action.command) }
+                                .disabled(model.activity != nil || !model.availability.isEnabled(action.command))
+                        }
+                        if let secondary = presentation.secondaryAction {
+                            SecondaryActionLink(title: model.callToActionTitle(secondary)) { model.perform(secondary.command) }
+                                .disabled(model.activity != nil || !model.availability.isEnabled(secondary.command))
+                        }
+                    }
                 }
             }
             .motion(Motion.number, value: presentation.title)
         }
-        .accessibilityElement(children: .combine)
     }
 
     /// Призыв под состоянием — кроме того, что делают главные кнопки, и кроме «Открыть «Права»», когда «Права» уже открыты справа.
@@ -92,34 +105,34 @@ struct HeroButtons: View {
     var expands = false
 
     var body: some View {
-        let status = model.status
+        let main = Self.prominent(status: model.status, presentation: model.presentation)
         HStack(alignment: .center, spacing: 10) {
             HeroButton(
                 model: model, command: .remember, title: "Запомнить", symbol: PanoIcon.remember, activity: .remembering,
-                prominent: rememberIsMain(status), expands: expands
+                prominent: main.remember, expands: expands
             )
             HeroButton(
                 model: model, command: .restore, title: "Вернуть", symbol: PanoIcon.restore, activity: .restoringAll,
-                prominent: restoreIsMain(status), expands: expands
+                prominent: main.restore, expands: expands
             )
         }
     }
 
-    /// «Запомнить» главное, пока для набора ничего не сохранено. При неполном наборе — нет: запомнится отдельный профиль для
-    /// неполного набора, а обычно владелец ждёт, пока подключится недостающий экран.
-    private func rememberIsMain(_ status: RestoreStatus) -> Bool {
-        switch status {
+    /// Какая из главных кнопок заметная (синяя). Синяя кнопка на странице одна: у состояния свой призыв («Спрятать», «Перенести»,
+    /// «Установить», «Выдать доступ…») — обе главные обычные (раньше «Мониторы ещё не запомнены» с шагом настройки DisplayLink давали две
+    /// синие). Иначе «Запомнить» — пока для набора ничего не сохранено (при неполном наборе — нет: запомнится отдельный набор, а обычно
+    /// владелец ждёт недостающий монитор), «Вернуть» — когда есть что возвращать: мониторы стоят не так или окна вернулись не все.
+    static func prominent(status: RestoreStatus, presentation: StatusPresentation) -> (remember: Bool, restore: Bool) {
+        if let action = presentation.callToAction, !action.isCoveredByMainButtons { return (false, false) }
+        let remember: Bool = switch status {
         case .noProfile: true
         default: false
         }
-    }
-
-    /// «Вернуть» главное, когда есть что возвращать: экраны стоят не так или окна вернулись не все.
-    private func restoreIsMain(_ status: RestoreStatus) -> Bool {
-        switch status {
+        let restore: Bool = switch status {
         case .layoutDiffers, .partial, .failed(.displayApplyFailed): true
         default: false
         }
+        return (remember, restore)
     }
 }
 

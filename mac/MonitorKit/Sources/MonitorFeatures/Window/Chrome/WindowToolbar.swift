@@ -2,9 +2,10 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Шапка окна — системная полоса инструментов в строке светофора (как у DeskOS): слева слово «pano», справа отдельной стеклянной
-// кнопкой «Права», за ней капсула «Профили · Настройки». «Перезапустить» появляется слева от них, только когда поверх
-// открытой программы поставили новую сборку. Стекло кнопок рисует сама macOS 26.
+// Шапка окна — системная полоса инструментов в строке светофора (как у DeskOS): слева слово «pano» и сразу за ним капсулы расстановок
+// (`ToolbarArrangements`: сколько влезет — считает `ArrangementStripFit`), справа отдельной стеклянной кнопкой «Права», за ней капсула
+// «Расстановки · Настройки». «Перезапустить» появляется слева от них, только когда поверх открытой программы поставили новую сборку.
+// Стекло кнопок рисует сама macOS 26.
 //
 // Что в шапке — чистое описание `WindowToolbarSpec` (проверяется без экрана). Кнопки — отдельные виды, которые стоят и в
 // настоящей полосе (`chrome: .system`, рисует система), и в рисованной строке `WindowHeaderRow` (`chrome: .drawn`): её рисуют
@@ -104,6 +105,25 @@ public struct ArrangementStrip: Sendable, Equatable {
     }
 }
 
+extension ArrangementStrip.Chip {
+    /// «6 окон на 2 столах» — для подсказки капсулы.
+    public var summary: String { ArrangementInfo.summary(windows: windows, desktops: desktops) }
+}
+
+extension ArrangementInfo {
+    /// «9 окон на 4 столах» (подсказка капсулы и строка расстановки в правой панели).
+    public var summary: String { Self.summary(windows: windows, desktops: desktops) }
+
+    /// «9 окон на 4 столах»; столы неизвестны или стол один — только окна.
+    public static func summary(windows: Int, desktops: Int?) -> String {
+        var text = RussianText.windows(windows)
+        if let desktops, desktops > 1 {
+            text += " на \(desktops) \(RussianText.plural(desktops, one: "столе", few: "столах", many: "столах"))"
+        }
+        return text
+    }
+}
+
 extension AppModel {
     public var toolbarSpec: WindowToolbarSpec {
         WindowToolbarSpec.make(
@@ -172,12 +192,15 @@ struct ToolbarAccessButton: View {
 /// «Нужен доступ»: значок и текст оранжевым для текста (`Palette.orangeText`) — цвет стоит у самих значка и текста, поэтому стиль
 /// кнопки шапки его не перекрашивает.
 struct AccessAttentionLabel: View {
+    /// Подпись кнопки — по ней же полоса расстановок считает, сколько места занято справа.
+    static let title = "Нужен доступ"
+
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: PanoIcon.access)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.orangeText)
-            Text("Нужен доступ")
+            Text(Self.title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.orangeText)
         }
@@ -259,9 +282,14 @@ struct ToolbarRelaunchButton: View {
 /// Содержимое системной полосы инструментов окна.
 struct WindowToolbar: ToolbarContent {
     let model: AppModel
+    /// Ширина окна и страницы (окно без правой панели) — из `MainWindow`: по ним `ArrangementStripFit` решает, сколько капсул
+    /// расстановок влезет (у системной полосы нет приоритета видимости — лишнее она унесла бы в меню «»», вместе с «Настройками»).
+    let width: CGFloat
+    let pageWidth: CGFloat
 
     var body: some ToolbarContent {
         let spec = model.toolbarSpec
+        let fit = ArrangementStripFit.layout(strip: spec.arrangements, windowWidth: width, pageWidth: pageWidth, spec: spec, chrome: .system)
         ToolbarItem(placement: .navigation) {
             // Поля сверху и снизу на выносной элемент «p»: он внутри рамки элемента полосы (не обрежется), а строчные по центру.
             PanoWordmark(xHeight: 14)
@@ -269,6 +297,14 @@ struct WindowToolbar: ToolbarContent {
                 .padding(.horizontal, 8)
         }
         .sharedBackgroundVisibility(.hidden)
+        // Капсулы расстановок — сразу за «pano»; не влезает даже выбранная — полосы нет (значок «Расстановки» справа остаётся).
+        if !fit.collapsed {
+            ToolbarSpacer(.fixed, placement: .navigation)
+            ToolbarItem(placement: .navigation) {
+                ToolbarArrangements(model: model, chrome: .system, fit: fit)
+                    .fixedSize()
+            }
+        }
         ToolbarSpacer(.flexible)
         if spec.relaunch != nil {
             ToolbarItem(placement: .primaryAction) {
@@ -292,7 +328,8 @@ struct WindowToolbar: ToolbarContent {
 // MARK: - Рисованная строка шапки
 
 /// Рисованная копия шапки: листы состояний (настоящую полосу рисует система) и тесты нажатий (у невидимого окна тестов полосы
-/// инструментов нет). Слева место под светофор, слово «pano», справа те же кнопки, что в настоящей полосе.
+/// инструментов нет). Слева место под светофор, слово «pano» и капсулы расстановок, справа те же кнопки, что в настоящей полосе.
+/// Ширину строки даёт `GeometryReader` (листы рисуют его за один проход); страница — строка без правой панели, когда та открыта.
 public struct WindowHeaderRow: View {
     private let model: AppModel
 
@@ -304,31 +341,49 @@ public struct WindowHeaderRow: View {
     public static let height: CGFloat = 52
 
     public var body: some View {
+        GeometryReader { proxy in
+            row(width: proxy.size.width)
+        }
+        .frame(height: Self.height)
+    }
+
+    private func row(width: CGFloat) -> some View {
         let spec = model.toolbarSpec
-        HStack(spacing: 12) {
+        let page = model.selectedPane == .now ? width : width - InspectorPanel.idealWidth
+        let fit = ArrangementStripFit.layout(strip: spec.arrangements, windowWidth: width, pageWidth: page, spec: spec)
+        return HStack(spacing: 0) {
             // Светофор системы (на листе его рисует макет окна).
-            Color.clear.frame(width: 64, height: 1)
+            Color.clear.frame(width: ArrangementStripFit.trafficLights, height: 1)
             PanoWordmark(xHeight: 14)
                 .padding(.vertical, PanoWordmark.descender(xHeight: 14))
-            Spacer(minLength: 12)
-            if spec.relaunch != nil {
-                ToolbarRelaunchButton(model: model, chrome: .drawn)
+                .registerFrame("toolbar.wordmark")
+                .padding(.leading, ArrangementStripFit.gap)
+            if !fit.collapsed {
+                ToolbarArrangements(model: model, chrome: .drawn, fit: fit)
+                    .fixedSize()
+                    .padding(.leading, ArrangementStripFit.gap)
             }
-            ToolbarAccessButton(model: model, chrome: .drawn)
-            HStack(spacing: 0) {
-                ForEach(spec.panes) { pane in
-                    ToolbarPaneButton(model: model, pane: pane, chrome: .drawn)
+            // Свободное место — за него окно тянут мышью.
+            Spacer(minLength: ArrangementStripFit.dragGap)
+            HStack(spacing: ArrangementStripFit.gap) {
+                if spec.relaunch != nil {
+                    ToolbarRelaunchButton(model: model, chrome: .drawn)
                 }
+                ToolbarAccessButton(model: model, chrome: .drawn)
+                HStack(spacing: 0) {
+                    ForEach(spec.panes) { pane in
+                        ToolbarPaneButton(model: model, pane: pane, chrome: .drawn)
+                    }
+                }
+                .drawnToolbarGlass(selected: false)
             }
-            .drawnToolbarGlass(selected: false)
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 14)
-        .frame(height: Self.height)
+        .padding(.horizontal, ArrangementStripFit.edgePadding)
+        .frame(width: width, height: Self.height)
     }
 }
 
-private extension View {
+extension View {
     /// Рисованная капсула стекла полосы инструментов (листы и тесты): ровная заливка и тонкий край, без градиентов.
     func drawnToolbarGlass(selected: Bool) -> some View {
         modifier(DrawnToolbarGlass(selected: selected))

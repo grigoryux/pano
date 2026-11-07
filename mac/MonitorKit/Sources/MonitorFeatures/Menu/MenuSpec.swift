@@ -223,6 +223,8 @@ public struct MenuSpec: Equatable, Sendable {
         case status(title: String, subtitle: String?, symbol: String, tone: StatusTone)
         /// Что сделать, когда это не «Запомнить» и не «Вернуть»: открыть «Права», перезапустить, повторить.
         case callToAction(MenuCommand)
+        /// Второй выход из состояния — тихой ссылкой рядом с призывом: «Это другой монитор».
+        case secondaryAction(MenuCommand)
         /// Что программа сделала последним: «Последнее действие: Раскладка запомнена · 15:42».
         case lastAction(title: String, symbol: String, tone: StatusTone)
         case command(MenuCommand)
@@ -233,6 +235,7 @@ public struct MenuSpec: Equatable, Sendable {
             switch self {
             case .status: "status"
             case .callToAction(let command): "callToAction.\(command.id)"
+            case .secondaryAction(let command): "secondaryAction.\(command.id)"
             case .lastAction: "lastAction"
             case .command(let command): command.id
             case .autoRestore: "toggle.autoRestore"
@@ -267,6 +270,12 @@ public struct MenuSpec: Equatable, Sendable {
         return nil
     }
 
+    /// Тихая ссылка рядом с призывом («Это другой монитор»).
+    public var secondaryAction: MenuCommand? {
+        for case .secondaryAction(let command) in items { return command }
+        return nil
+    }
+
     /// «Последнее действие» (10 минут после действия).
     public var lastAction: (title: String, symbol: String, tone: StatusTone)? {
         for case .lastAction(let title, let symbol, let tone) in items { return (title, symbol, tone) }
@@ -278,7 +287,8 @@ public struct MenuSpec: Equatable, Sendable {
         return nil
     }
 
-    /// Описание панели для состояния. Порядок: состояние · призыв (если это не «Запомнить»/«Вернуть») · «Последнее действие»
+    /// Описание панели для состояния. Порядок: состояние · призыв (если это не «Запомнить»/«Вернуть») · тихая ссылка второго выхода
+    /// («Это другой монитор») · «Последнее действие»
     /// (10 минут после действия) · «Запомнить» · «Вернуть» · «Отменить» (только когда есть что отменять) · «Возвращать после сна» ·
     /// «Перезапустить» (только если поверх открытой поставили новую сборку) · «Настройки» · «Открыть окно» · «Выйти».
     ///
@@ -298,6 +308,9 @@ public struct MenuSpec: Equatable, Sendable {
         items.append(.status(title: presentation.title, subtitle: presentation.subtitle, symbol: presentation.symbol, tone: presentation.tone))
         if let action = presentation.callToAction, !action.isCoveredByMainButtons {
             items.append(.callToAction(command(action.command, action.title, symbol: callToActionSymbol(action.command))))
+        }
+        if let secondary = presentation.secondaryAction {
+            items.append(.secondaryAction(command(secondary.command, secondary.title, symbol: callToActionSymbol(secondary.command))))
         }
         if let last = context.lastAction {
             items.append(.lastAction(title: last.menuTitle(timeZone: timeZone), symbol: last.symbol, tone: last.tone))
@@ -325,6 +338,9 @@ public struct MenuSpec: Equatable, Sendable {
         case .restore: PanoIcon.restore
         case .startDisplayLink, .installDisplayLink: PanoIcon.displayLink
         case .openScreenRecordingSettings, .openMenuBarSettings: PanoIcon.settings
+        case .hideDuplicate, .showDuplicate: PanoIcon.duplicate
+        case .notDuplicate: PanoIcon.externalDisplay
+        case .carryOverArrangements: PanoIcon.profiles
         default: "arrow.right"
         }
     }

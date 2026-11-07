@@ -28,10 +28,10 @@ public struct MenuPopover: View {
         VStack(alignment: .leading, spacing: 14) {
             header(spec)
             if let status = spec.status {
-                statusLine(status, callToAction: spec.callToAction)
+                statusLine(status, callToAction: spec.callToAction, secondary: spec.secondaryAction)
             }
             MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...112, padding: 3, compact: true, unrecognized: model.unrecognizedSlot)
-            ArrangementChips(model: model, compact: true)
+            PopoverArrangementChips(model: model)
             HeroButtons(model: model, expands: true)
             hairline
             AutoRestoreSwitch(model: model, switchOnRight: true)
@@ -79,7 +79,7 @@ public struct MenuPopover: View {
     }
 
     private func statusLine(
-        _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?
+        _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?, secondary: MenuCommand?
     ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: status.symbol)
@@ -95,9 +95,23 @@ public struct MenuPopover: View {
                 if let subtitle = status.subtitle {
                     SubtitleWithUndo(model: model, presentation: model.presentation, subtitle: subtitle, size: 11, frameID: "popover.undo")
                 }
-                if let action = callToAction {
-                    CallToActionLink(title: model.callToActionTitle(StatusCallToAction(title: action.title, command: action.command))) {
-                        perform(action.command)
+                if callToAction != nil || secondary != nil {
+                    // Призыв и, если есть, второй выход тихой ссылкой рядом: «Спрятать» · «Это другой монитор».
+                    HStack(alignment: .center, spacing: 10) {
+                        if let action = callToAction {
+                            CallToActionLink(title: model.callToActionTitle(StatusCallToAction(title: action.title, command: action.command))) {
+                                perform(action.command)
+                            }
+                            .disabled(!action.enabled || model.activity != nil)
+                        }
+                        if let action = secondary {
+                            SecondaryActionLink(
+                                title: model.callToActionTitle(StatusCallToAction(title: action.title, command: action.command)), size: 12
+                            ) {
+                                perform(action.command)
+                            }
+                            .disabled(!action.enabled || model.activity != nil)
+                        }
                     }
                 }
             }
@@ -109,7 +123,8 @@ public struct MenuPopover: View {
     /// Яркость подключённых экранов — по строке с системным ползунком: путь к яркости — два нажатия, без окна.
     @ViewBuilder
     private var brightnessSection: some View {
-        let monitors = ScreenCards.ordered(model.canvas.monitors).filter { $0.presence == .active }
+        // Второй вход монитора — не отдельный экран: его яркость — это яркость оригинала.
+        let monitors = ScreenCards.ordered(model.canvas.monitors).filter { $0.presence == .active && $0.duplicateOf == nil }
         if !monitors.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Яркость")

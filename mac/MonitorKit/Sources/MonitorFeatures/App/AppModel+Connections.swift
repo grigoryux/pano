@@ -140,10 +140,20 @@ extension AppModel {
         if late != displayLinkNoPicture { displayLinkNoPicture = late }
     }
 
-    /// Подпись кнопки под состоянием: пока скачивается установщик — «Скачиваю… 40 %».
+    /// Подпись кнопки (и тихой ссылки) под состоянием, пока её действие идёт: «Скачиваю… 40 %», «Прячу…», «Запоминаю…», «Переношу…».
     public func callToActionTitle(_ action: StatusCallToAction) -> String {
-        guard action.command == .installDisplayLink, activity == .installingDisplayLink else { return action.title }
-        return displayLinkDownload.map { "Скачиваю… \(Int(($0 * 100).rounded())) %" } ?? Activity.installingDisplayLink.title
+        switch action.command {
+        case .installDisplayLink where activity == .installingDisplayLink:
+            return displayLinkDownload.map { "Скачиваю… \(Int(($0 * 100).rounded())) %" } ?? Activity.installingDisplayLink.title
+        case .hideDuplicate where activity == .hidingDuplicate:
+            return Activity.hidingDuplicate.title
+        case .notDuplicate where activity == .decidingDuplicate:
+            return Activity.decidingDuplicate.title
+        case .carryOverArrangements where activity == .carryingOver:
+            return Activity.carryingOver.title
+        default:
+            return action.title
+        }
     }
 
     /// «Установить»: официальный установщик DisplayLink Manager скачивается с сайта производителя (сколько скачано — на кнопке), его подпись

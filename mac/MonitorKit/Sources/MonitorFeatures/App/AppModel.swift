@@ -225,7 +225,20 @@ public final class AppModel {
         // слой окна не держит (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
         StatusPresenter.present(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore,
-            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, missing: missingScreen, setup: displayLinkSetup)
+            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, missing: missingScreen, setup: displayLinkSetup,
+            duplicate: duplicateScreen, carryOver: carryOverOffer)
+    }
+
+    /// Второй вход монитора, о котором не решено, — для состояния: чей он и где его плитка. Спрятанный по решению, но показанный macOS
+    /// снова, сюда не попадает: вопроса к владельцу нет, PANO спрячет его сама.
+    var duplicateScreen: StatusPresenter.DuplicateScreen? {
+        guard let tile = undecidedDuplicate, let name = undecidedDuplicateName else { return nil }
+        return StatusPresenter.DuplicateScreen(name: name, slot: tile.slot)
+    }
+
+    /// Расстановки прежних мониторов для «Новые мониторы · Перенести …?».
+    var carryOverOffer: StatusPresenter.CarryOverOffer? {
+        carryOverSource.map { StatusPresenter.CarryOverOffer(setID: $0.setID, names: $0.arrangements.map(\.name)) }
     }
 
     public var actionContext: ActionContext {

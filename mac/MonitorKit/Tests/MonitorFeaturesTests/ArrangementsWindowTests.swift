@@ -9,6 +9,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 // Несколько расстановок и разрешение экрана «как человек»: настоящее окно программы в невидимом окне, нажатия настоящими событиями
 // мыши (системный список разрешений — его средствами, см. `HiddenWindow.nativeControl`). Нажатие доходит до службы — один раз.
+// Капсулы расстановок — в шапке окна (её рисованная копия `WindowHeaderRow` над окном тестов, рамки `toolbar.arrangement.*`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
@@ -30,8 +31,8 @@ struct ArrangementsWindowTests {
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
         #expect(rig.model.activeArrangement?.name == "Работа")
-        #expect(await window.frame("arrangement.arr-work") != nil, "выбранная — капсулой")
-        #expect(await window.click("arrangement.arr-edit"))
+        #expect(await window.frame("toolbar.arrangement.arr-work") != nil, "выбранная — капсулой в шапке")
+        #expect(await window.click("toolbar.arrangement.arr-edit"))
         #expect(await eventually { rig.windows.calls.contains(.selectArrangement("arr-edit")) })
         await rig.model.waitForActions()
         #expect(restores(rig) == 1, "включить — значит сразу поставить окна, как в ней")
@@ -41,13 +42,13 @@ struct ArrangementsWindowTests {
         #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
 
         await window.settle(200)
-        #expect(await window.click("arrangement.arr-edit"))  // второй щелчок того же двойного — уже по выбранной
+        #expect(await window.click("toolbar.arrangement.arr-edit"))  // второй щелчок того же двойного — уже по выбранной
         await rig.model.waitForActions()
         #expect(restores(rig) == 1, "второй щелчок двойного «Вернуть» не запускает")
 
         await rig.time.advance(1)
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
-        #expect(await window.click("arrangement.arr-edit"))
+        #expect(await window.click("toolbar.arrangement.arr-edit"))
         await rig.model.waitForActions()
         #expect(restores(rig) == 2, "нажатие на выбранную — «Вернуть»")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1, "выбирать уже нечего")
@@ -78,18 +79,21 @@ struct ArrangementsWindowTests {
         #expect(stuck.model.banner?.tone == .bad)
     }
 
-    @Test("Строка расстановок без числа окон (владелец: меньше текста): «Расстановка · капсулы · Новая»; сколько окон — в подсказке капсулы")
-    func noSummaryInRow() async throws {
+    @Test("Капсулы в шапке по порядку: «pano» → расстановки по порядку создания → «+»; числа окон в шапке нет (владелец: меньше текста), оно — в подсказке капсулы")
+    func chipsInToolbarOrder() async throws {
         let rig = ModelRig()
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        let new = try #require(await window.frame("arrangement.new"))
-        let work = try #require(await window.frame("arrangement.arr-work"))
-        #expect(new.minX >= work.maxX, "«Новая» — в конце строки")
-        #expect(window.frames.frame("arrangement.summary") == nil, "подписи «9 окон на 4 столах» в строке нет")
-        #expect(ArrangementChips.summary(try #require(rig.model.activeArrangement)) == "9 окон на 4 столах", "число окон — в подсказке")
+        let wordmark = try #require(await window.frame("toolbar.wordmark"))
+        let work = try #require(await window.frame("toolbar.arrangement.arr-work"))
+        let edit = try #require(await window.frame("toolbar.arrangement.arr-edit"))
+        let new = try #require(await window.frame("toolbar.arrangement.new"))
+        #expect(wordmark.maxX <= work.minX && work.maxX <= edit.minX && edit.maxX <= new.minX, "\(wordmark) · \(work) · \(edit) · \(new)")
+        #expect(abs(work.midY - edit.midY) < 0.5 && abs(edit.midY - new.midY) < 0.5, "одной строкой")
+        #expect(window.frames.frame("arrangement.summary") == nil, "подписи «9 окон на 4 столах» нет")
+        #expect(try #require(rig.model.activeArrangement).summary == "9 окон на 4 столах", "число окон — в подсказке")
     }
 
     @Test("«Запомнить» при нескольких расстановках — коротко «Запомнила»: какую обновит, сказано в подсказке кнопки")
@@ -101,14 +105,14 @@ struct ArrangementsWindowTests {
         rig.model.stop()
     }
 
-    @Test("«Новая»: экраны, затем окна новой расстановкой «Третья»; она становится выбранной")
+    @Test("«+» в шапке: мониторы, затем окна новой расстановкой «Третья»; она становится выбранной")
     func newChipSavesArrangement() async {
         let rig = ModelRig()
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.click("arrangement.new"))
+        #expect(await window.click("toolbar.arrangement.new"))
         #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третья")) })
         await rig.model.waitForActions()
         #expect(rig.displays.calls.contains(.saveCurrentLayout), "раскладка экранов общая для расстановок — запоминается тоже")
@@ -116,7 +120,7 @@ struct ArrangementsWindowTests {
         #expect(rig.model.banner?.text == "Запомнила как новую — «Третья»", "\(rig.model.banner as Any)")
     }
 
-    @Test("Без доступа к окнам новую расстановку не запомнить: капсула погашена, нажатие ничего не делает")
+    @Test("Без доступа к окнам новую расстановку не запомнить: «+» погашен, нажатие до службы не доходит")
     func newChipNeedsPermission() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
@@ -124,8 +128,8 @@ struct ArrangementsWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.frame("arrangement.new") != nil, "капсула есть, но погашена")
-        _ = await window.click("arrangement.new")
+        #expect(await window.frame("toolbar.arrangement.new") != nil, "«+» есть, но погашен")
+        _ = await window.click("toolbar.arrangement.new")
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } })
     }

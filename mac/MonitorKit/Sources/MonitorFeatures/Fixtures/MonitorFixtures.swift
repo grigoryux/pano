@@ -287,6 +287,19 @@ public enum MonitorFixtures {
         ]
     }
 
+    /// Шесть расстановок полного набора — для тесной шапки окна: выбрана четвёртая, у неё имя в предельные 40 знаков (в капсуле — с
+    /// многоточием), остальные разной длины.
+    public static func manyArrangements() -> [ArrangementInfo] {
+        [
+            ArrangementInfo(id: "arr-1", name: "Работа", windows: 9, desktops: 4, savedAt: ago(60)),
+            ArrangementInfo(id: "arr-2", name: "Монтаж видео", windows: 6, desktops: 2, savedAt: ago(3_600)),
+            ArrangementInfo(id: "arr-3", name: "Вечер", windows: 3, desktops: 1, savedAt: ago(7_200)),
+            ArrangementInfo(id: "arr-4", name: "Длинное имя расстановки ровно сорок букв", windows: 12, desktops: 5, savedAt: ago(86_400), isActive: true),
+            ArrangementInfo(id: "arr-5", name: "Пятая", windows: 4, desktops: 2, savedAt: ago(86_400 * 2)),
+            ArrangementInfo(id: "arr-6", name: "Шестая", windows: 5, desktops: 3, savedAt: ago(86_400 * 3)),
+        ]
+    }
+
     /// Разрешения экранов, как их отдаёт система владельца (замер 21.10.2026, сокращённо): сейчас у панелей TriFold-L/M — 2048×1280,
     /// у правой — 2560×1600, у встроенного — чёткий 2056×1329; «по умолчанию» у системы — чёткий 1280×800 у панелей и чёткий
     /// 1728×1117 у встроенного.

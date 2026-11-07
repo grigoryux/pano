@@ -26,6 +26,11 @@ public enum RussianText {
         "\(number) \(plural(number, one: "окно", few: "окна", many: "окон"))"
     }
 
+    /// «1 окно ждёт», «4 окна ждут», «5 окон ждут»: окна отсутствующего монитора ждут его.
+    public static func windowsWaiting(_ number: Int) -> String {
+        "\(windows(number)) \(plural(number, one: "ждёт", few: "ждут", many: "ждут"))"
+    }
+
     /// «3 расстановки».
     public static func arrangements(_ number: Int) -> String {
         "\(number) \(plural(number, one: "расстановка", few: "расстановки", many: "расстановок"))"

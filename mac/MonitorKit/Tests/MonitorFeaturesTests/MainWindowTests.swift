@@ -46,9 +46,12 @@ struct HiddenWindowTests {
         #expect(!onScreen(window.window.frame), "окно за экраном: \(window.window.frame)")
         #expect(window.window.alphaValue == 0 && window.window.ignoresMouseEvents)
         #expect(window.window.styleMask == [.borderless], "стиль окна тестов не меняют: с заголовком система тянет окно на экран")
-        // Нажатия и открытие правой панели окно с места не двигают.
+        // Нажатия (значки шапки, капсула расстановки) и открытие правой панели окно с места не двигают.
         await window.click("toolbar.pane.profiles")
         await window.click("toolbar.pane.settings")
+        #expect(await window.click("toolbar.arrangement.arr-edit"), "капсула расстановки в шапке нажимается")
+        #expect(await eventually { rig.windows.calls.contains(.selectArrangement("arr-edit")) })
+        await rig.model.waitForActions()
         await window.settle(200)
         #expect(!onScreen(window.window.frame), "после нажатий окно всё ещё за экраном: \(window.window.frame)")
         window.window.setFrameOrigin(NSPoint(x: 100, y: 100))

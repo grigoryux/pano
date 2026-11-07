@@ -1,4 +1,5 @@
 import Foundation
+import MonitorCore
 import MonitorDesign
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -72,6 +73,8 @@ public struct StatusPresentation: Sendable, Equatable {
     public var tone: StatusTone
     public var glyph: MenuBarGlyph
     public var callToAction: StatusCallToAction?
+    /// Второй выход из состояния — тихой ссылкой рядом с призывом («Спрятать» · «Это другой монитор»): синяя кнопка на странице одна.
+    public var secondaryAction: StatusCallToAction? = nil
     /// Состояние говорит о возврате («Вернула сегодня в 23:20», «Вернула 4 окна из 6»): рядом с пояснением — «Отменить» (если есть что
     /// отменять). Отмена привязана к тому, что отменяет, а не стоит второй кнопкой рядом с «Вернуть»: значок ↶ рядом с ↻ «Вернуть»
     /// владелец прочитал как две кнопки на одно действие (22.10.2026).
@@ -116,6 +119,32 @@ public enum StatusPresenter {
         }
     }
 
+    /// Второй вход монитора, о котором владелец ещё не решил (`AppModel.undecidedDuplicate`): чей он и где его плитка.
+    public struct DuplicateScreen: Sendable, Equatable {
+        /// Имя оригинала: «TriFold-M».
+        public var name: String
+        /// Место плитки второго входа — его команды «Спрятать» (`hideDuplicate`) и «Это другой монитор» (`notDuplicate`).
+        public var slot: SlotID
+
+        public init(name: String, slot: SlotID) {
+            self.name = name
+            self.slot = slot
+        }
+    }
+
+    /// Расстановки прежних мониторов, которые можно перенести на эти (`AppModel.carryOverSource`).
+    public struct CarryOverOffer: Sendable, Equatable {
+        /// Набор прежних мониторов (команда «Перенести»).
+        public var setID: String
+        /// Имена его расстановок по порядку.
+        public var names: [String]
+
+        public init(setID: String, names: [String]) {
+            self.setID = setID
+            self.names = names
+        }
+    }
+
     /// Призыв «Запустить DisplayLink Manager» — полным именем программы, как она называется в «Программах» (словарь окна, проверка
     /// дизайна 21.10.2026): DisplayLink Manager выключен, а без него монитор через DisplayLink не появится.
     static let startDisplayLink = StatusCallToAction(title: "Запустить DisplayLink Manager", command: .startDisplayLink)
@@ -136,13 +165,18 @@ public enum StatusPresenter {
     ///   - missing: кого не хватает в наборе (для «Ждём TriFold-R» и «Подключено 3 из 4 мониторов»).
     ///   - setup: шаг настройки DisplayLink — важнее спокойных состояний, «не запомнено», «нужен доступ» и ожидания (без драйвера монитор
     ///     не появится вовсе); уступает только работе («Возвращаю…»), «стоят не так» и сбоям.
+    ///   - duplicate: второй вход монитора, о котором не решено, — после настройки DisplayLink и «не узнан», но выше переноса и всего
+    ///     спокойного (`RestoreStatus.yieldsToDuplicate`): пока он не решён, мониторы не запомнить.
+    ///   - carryOver: расстановки прежних мониторов — только у «Мониторы ещё не запомнены»: «Перенести» запомнит их само.
     public static func present(
         _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0,
-        missing: MissingScreen? = nil, setup: DisplayLinkSetup? = nil
+        missing: MissingScreen? = nil, setup: DisplayLinkSetup? = nil, duplicate: DuplicateScreen? = nil, carryOver: CarryOverOffer? = nil
     ) -> StatusPresentation {
         // «Выключен» с известным пропавшим монитором точнее скажет само ожидание: «Ждём TriFold-R · 7 с / Выключен DisplayLink Manager…».
         if let setup, status.yieldsToSetup, !(setup == .off && missing?.displayLinkOff == true) { return displayLink(setup) }
         if let missing, missing.unrecognized, status.waitsForMonitor { return unrecognized(missing.name, status: status) }
+        if let duplicate, status.yieldsToDuplicate { return Self.duplicate(duplicate) }
+        if let carryOver, status == .noProfile { return Self.carryOver(carryOver) }
         if misplacedWindows > 0, status.isCalm { return misplaced(misplacedWindows) }
         switch status {
         case .needsPermission(.notGranted):
@@ -387,6 +421,42 @@ public enum StatusPresenter {
             symbol: "display.trianglebadge.exclamationmark",
             tone: .attention,
             glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: badge)
+        )
+    }
+
+    /// Тот же монитор подключён дважды: второй вход средней панели идёт через DisplayLink и стоит невидимым экраном (замер 07.11.2026 —
+    /// macOS увела на него 8 окон). Главное действие — «Спрятать» (видеоповтор оригинала), второе — тихой ссылкой «Это другой монитор».
+    static func duplicate(_ duplicate: DuplicateScreen) -> StatusPresentation {
+        StatusPresentation(
+            title: "\(duplicate.name) подключён дважды",
+            subtitle: "Второй вход через DisplayLink — его не видно",
+            compact: "\(duplicate.name) дважды",
+            symbol: PanoIcon.duplicate,
+            tone: .attention,
+            glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("exclamationmark")),
+            callToAction: StatusCallToAction(title: "Спрятать", command: .hideDuplicate(duplicate.slot)),
+            secondaryAction: StatusCallToAction(title: "Это другой монитор", command: .notDuplicate(duplicate.slot))
+        )
+    }
+
+    /// Новые мониторы на местах прежних (новый тройной монитор): у прежних есть расстановки — перенести их одной кнопкой. Одна — по
+    /// имени, две — обе по имени, больше — числом: «Перенести 3 расстановки?».
+    static func carryOver(_ offer: CarryOverOffer) -> StatusPresentation {
+        let names = offer.names
+        let question: String = switch names.count {
+        case 0: "Перенести расстановки?"
+        case 1: "Перенести расстановку «\(names[0])»?"
+        case 2: "Перенести расстановки \(RussianText.quotedNames(names))?"
+        default: "Перенести \(RussianText.arrangements(names.count))?"
+        }
+        return StatusPresentation(
+            title: "Новые мониторы",
+            subtitle: question,
+            compact: "Новые мониторы",
+            symbol: "display.2",
+            tone: .progress,
+            glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("plus")),
+            callToAction: StatusCallToAction(title: "Перенести", command: .carryOverArrangements(from: offer.setID, apply: nil))
         )
     }
 

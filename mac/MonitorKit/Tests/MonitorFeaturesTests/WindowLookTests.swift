@@ -33,6 +33,49 @@ struct WindowToolbarSpecTests {
         #expect(spec.relaunch == "Перезапустить")
         #expect(spec.selected == .settings)
     }
+
+    @MainActor
+    @Test("Капсулы своих расстановок: по порядку создания, выбранная отмечена, нажатие — «включить» её; в конце «+»")
+    func currentArrangements() throws {
+        let strip = try #require(AppModel.showcase { _ in }.toolbarSpec.arrangements)
+        #expect(strip.source == .current && strip.offersNew && strip.enabled && strip.hint == nil)
+        #expect(strip.chips.map(\.name) == ["Работа", "Монтаж"] && strip.chips.map(\.isActive) == [true, false])
+        #expect(strip.chips.map(\.command) == [.applyArrangement("arr-work"), .applyArrangement("arr-edit")])
+        #expect(strip.chips.first?.summary == "9 окон на 4 столах")
+    }
+
+    @MainActor
+    @Test("Новые мониторы, у прежних есть расстановки: их капсулы — переносом (нажатие переносит все и включает нажатую), без «+»")
+    func predecessorArrangements() throws {
+        let model = AppModel.showcase {
+            $0.display = MonitorFixtures.replacedSetDisplay
+            $0.windows = MonitorFixtures.replacedSetWindowState
+            $0.canvas = MonitorFixtures.replacedSet
+            $0.windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
+            $0.profiles = ProfileRow.merge(display: MonitorFixtures.replacedSetProfiles(), windows: MonitorFixtures.replacedSetWindowProfiles())
+        }
+        let strip = try #require(model.toolbarSpec.arrangements)
+        #expect(strip.source == .predecessor(setID: MonitorFixtures.oldSetID) && !strip.offersNew)
+        #expect(strip.chips.map(\.name) == ["Первая", "Вторая"])
+        #expect(strip.chips.map(\.command) == [
+            .carryOverArrangements(from: MonitorFixtures.oldSetID, apply: "arr-first"),
+            .carryOverArrangements(from: MonitorFixtures.oldSetID, apply: "arr-second"),
+        ])
+    }
+
+    @MainActor
+    @Test("Расстановок нет ни у этих мониторов, ни у прежних — капсул нет (в шапке тогда «+ Новая расстановка»)")
+    func noArrangements() {
+        var infos = MonitorFixtures.windowProfiles()
+        infos[0].arrangements = []
+        let model = AppModel.showcase {
+            $0.windowProfiles = infos
+            $0.profiles = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: infos)
+        }
+        #expect(model.toolbarSpec.arrangements == nil)
+        let fit = ArrangementStripFit.layout(strip: nil, windowWidth: 1120, pageWidth: 1120, spec: model.toolbarSpec)
+        #expect(fit.showsNew && fit.newIsLabelled && fit.visible.isEmpty)
+    }
 }
 
 @Suite("«Стекло окна»: настройка и правило плотности", .timeLimit(.minutes(1)))

@@ -181,6 +181,35 @@ struct TextsTests {
             }
             for row in PermissionChecklist.rows(for: permission) { clean(row.value, "право: слово"); clean(row.detail, "право: пояснение") }
         }
+        // Второй вход и перенос — поверх каждого состояния, куда они проходят; подписи кнопок, пока действие идёт.
+        let duplicate = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
+        for (name, status) in MonitorFixtures.allStatuses(now: now) {
+            for names in [["Первая"], ["Первая", "Вторая"], ["Первая", "Вторая", "Третья"]] {
+                let offer = StatusPresenter.CarryOverOffer(setID: MonitorFixtures.oldSetID, names: names)
+                for p in [
+                    StatusPresenter.present(status, now: now, timeZone: zone, duplicate: duplicate),
+                    StatusPresenter.present(status, now: now, timeZone: zone, carryOver: offer),
+                ] {
+                    clean(p.title, "\(name) заголовок"); clean(p.subtitle, "\(name) пояснение"); clean(p.compact, "\(name) короткая подпись")
+                    clean(p.callToAction?.title, "\(name) призыв"); clean(p.secondaryAction?.title, "\(name) ссылка")
+                }
+            }
+        }
+        for activity in [Activity.hidingDuplicate, .decidingDuplicate, .carryingOver, .showingDuplicate, .applyingArrangement] {
+            clean(activity.title, "идёт: \(activity)")
+        }
+        // Капсулы расстановок в шапке: подсказки и озвучка.
+        let model = AppModel.showcase { _ in }
+        if let strip = model.arrangementStrip {
+            for chip in strip.chips {
+                let look = ArrangementChipLook.make(chip: chip, strip: strip, applying: nil, activity: nil)
+                clean(look.help, "подсказка капсулы"); clean(look.accessibilityLabel, "озвучка капсулы")
+            }
+            clean(MoreArrangementsChip.help(strip.chips), "подсказка «+N»")
+        }
+        clean(NewArrangementChip.help(model), "подсказка «+»")
+        clean(NewArrangementChip.help(AppModel.showcase { $0.permission = .notGranted }), "подсказка «+» без доступа")
+        clean(ArrangementStripFit.newTitle, "«Новая расстановка»")
         for field in RestoreTuning.Field.allCases { clean(field.title, "пауза"); clean(field.hint, "пояснение паузы") }
         for check in WriteCheck.allCases { clean(check.title, "проверка"); clean(check.hint, "пояснение проверки") }
         for kind in PartialReason.Kind.allCases { clean(kind.phrase, "причина") }

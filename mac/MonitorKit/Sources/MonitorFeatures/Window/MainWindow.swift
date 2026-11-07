@@ -3,7 +3,8 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Единственное окно программы — одна страница, как у DeskOS, но родная для macOS 26: стекло окна до самого верха, шапка —
-// системная полоса инструментов в строке светофора (слово «pano» и значки), правая панель — системная боковая (`.inspector`).
+// системная полоса инструментов в строке светофора (слово «pano», капсулы расстановок и значки), правая панель — системная боковая
+// (`.inspector`).
 // Расстановки, настройки и права открываются справа по значкам шапки и не уводят со страницы. Внизу — сообщение об итоге
 // действия. Окно открывается только действием владельца (пункт панели из строки меню или повторный запуск программы).
 //
@@ -19,6 +20,9 @@ public struct MainWindow: View {
 
     private let model: AppModel
     @Environment(\.staticRender) private var staticRender
+    /// Ширина окна и страницы (без правой панели): по ним полоса инструментов решает, сколько капсул расстановок влезет.
+    @State private var windowWidth: CGFloat = 1120
+    @State private var pageWidth: CGFloat = 1120
 
     public init(model: AppModel) {
         self.model = model
@@ -50,13 +54,15 @@ public struct MainWindow: View {
     private var liveWindow: some View {
         page
             .frame(minHeight: 560)
+            .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.width } action: { pageWidth = $0 }
             .background(WindowGlass(amount: model.settings.windowGlass))
             .inspector(isPresented: inspectorShown) {
                 InspectorPanel(model: model)
                     .inspectorColumnWidth(min: InspectorPanel.minWidth, ideal: InspectorPanel.idealWidth, max: InspectorPanel.maxWidth)
             }
+            .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.width } action: { windowWidth = $0 }
             // Полоса — после боковой панели: так её кнопки остаются у правого края окна и при открытой панели.
-            .toolbar { WindowToolbar(model: model) }
+            .toolbar { WindowToolbar(model: model, width: windowWidth, pageWidth: pageWidth) }
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .onAppear { model.windowAppeared() }
             .onDisappear { model.windowDisappeared() }

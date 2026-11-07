@@ -186,9 +186,9 @@ struct ArrangementsReviewTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.frame("arrangement.arr-edit") != nil, "капсула есть")
-        _ = await window.click("arrangement.arr-edit")
-        _ = await window.click("arrangement.arr-work")
+        #expect(await window.frame("toolbar.arrangement.arr-edit") != nil, "капсула есть")
+        _ = await window.click("toolbar.arrangement.arr-edit")
+        _ = await window.click("toolbar.arrangement.arr-work")
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains(.selectArrangement("arr-edit")))
         #expect(!rig.windows.calls.contains(.restoreNow(dryRun: false)), "и выбранная не «возвращает»")
