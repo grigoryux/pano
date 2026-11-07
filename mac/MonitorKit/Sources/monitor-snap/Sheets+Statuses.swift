@@ -10,7 +10,8 @@ import SwiftUI
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Модель, в которой состояние встречается на деле: у «нужен доступ» права нет, у «нет раскладки» нет профиля, у «ждём экраны» набор
-/// неполный и на столе пунктир, после «вернула» есть что отменять.
+/// неполный и на столе пунктир, после «вернула» есть что отменять. Имя ячейки выбирает и остальное: «duplicate», «newSet», «carried» —
+/// новый тройной монитор по шагам владельца (второй вход не решён → перенести расстановки → перенесено).
 @MainActor
 private func model(for name: String, status: RestoreStatus) -> AppModel {
     AppModel.showcase { values in
@@ -19,6 +20,9 @@ private func model(for name: String, status: RestoreStatus) -> AppModel {
         case "assembling-shadow": values.settings.autoRestore = false
         case "applied", "partial": values.windows.canUndo = true
         case "noProfile", "incompleteSet": values.profiles = []
+        case "duplicate": values.newMonitors(.duplicate)
+        case "newSet": values.newMonitors(.carry)
+        case "carried": values.newMonitors(.carried)
         default: break
         }
         switch status {
@@ -73,6 +77,10 @@ func statusSheets() -> [Sheet] {
         (name: "restoring-zero", status: RestoreStatus.restoring(done: 0, total: 2)),
         (name: "assembling-unrecognized", status: RestoreStatus.assembling(have: 3, want: 4, since: MonitorFixtures.ago(20))),
         (name: "incompleteSet-unrecognized", status: RestoreStatus.incompleteSet(have: 3, want: 4)),
+        // Новый тройной монитор: состояния выводит не `RestoreStatus`, а подключённые мониторы (`model(for:)` берёт их по имени).
+        (name: "duplicate", status: RestoreStatus.noProfile),
+        (name: "newSet", status: RestoreStatus.noProfile),
+        (name: "carried", status: RestoreStatus.idle),
     ]
     func pick(_ names: [String]) -> [(name: String, status: RestoreStatus)] {
         names.compactMap { wanted in all.first { $0.name == wanted } }
@@ -118,29 +126,36 @@ func statusSheets() -> [Sheet] {
             subtitle: "Вместо TriFold-M подключён безымянный монитор (запасной паспорт по кабелю): «TriFold-M не узнан» — вынуть и вставить кабель; «Запомнить» не предлагается",
             statuses: pick(["incompleteSet", "assembling-unrecognized", "incompleteSet-unrecognized"])
         ),
+        statusSheet(
+            name: "statuses-i", title: "Состояния · новый тройной монитор",
+            subtitle: "Второй вход TriFold-M не решён — «Спрятать» и тихая ссылка «Это другой монитор», капсулы прежних погашены; второй вход спрятан — «Перенести» и капсулы прежних пунктиром; перенесено — «Всё на месте» и капсулы нового набора",
+            statuses: pick(["duplicate", "newSet", "carried"])
+        ),
         glyphSheet(),
     ]
 }
 
-/// Все значки строки меню крупно, на светлой и тёмной строке: что видно в углу экрана.
+/// Все значки строки меню крупно, на светлой и тёмной строке: что видно в углу экрана. В конце — два состояния, которые выводят
+/// подключённые мониторы (второй вход и перенос расстановок), а не `RestoreStatus`.
 @MainActor
 private func glyphSheet() -> Sheet {
-    let all = MonitorFixtures.allStatuses()
+    let all = MonitorFixtures.allStatuses().map { item in
+        (name: item.name, presentation: StatusPresenter.present(item.status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone))
+    } + MonitorFixtures.monitorOffers()
     return Sheet(
         name: "menubar-glyphs", width: 1010, scale: 3,
         view: AnyView(
-            SheetFrame(title: "Значок в строке меню", subtitle: "Шаблонная картинка: macOS красит её под строку меню; пометка справа — «3/4», галочка, пауза, плюс") {
+            SheetFrame(title: "Значок в строке меню", subtitle: "Шаблонная картинка: macOS красит её под строку меню; пометка справа — «3/4», галочка, пауза, плюс, восклицательный знак") {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(all, id: \.name) { item in
-                        let presentation = StatusPresenter.present(item.status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone)
                         HStack(spacing: 18) {
-                            MenuBarMock(glyph: presentation.glyph)
+                            MenuBarMock(glyph: item.presentation.glyph)
                                 .frame(width: 240, alignment: .leading)
                             Text(item.name)
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .frame(width: 210, alignment: .leading)
-                            Text(presentation.help)
+                            Text(item.presentation.help)
                                 .font(.system(size: 12))
                                 .lineLimit(1)
                         }

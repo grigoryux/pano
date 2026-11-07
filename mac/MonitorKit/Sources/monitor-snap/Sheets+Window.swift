@@ -6,8 +6,9 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Окно целиком в характерных состояниях: всё на месте, ждём экраны, нет раскладки, нужен доступ, «что изменится»,
-// слой не подключён (так выглядит настоящая программа, пока слои не подключены). Модель — настоящая `AppModel` на
-// подставных службах; окно рисуется тем же `MainWindow`, что и в программе.
+// слой не подключён (так выглядит настоящая программа, пока слои не подключены), мониторов нет на месте, новый тройной монитор по
+// шагам владельца (второй вход → перенос расстановок → перенесено). Модель — настоящая `AppModel` на подставных службах; окно
+// рисуется тем же `MainWindow`, что и в программе.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
@@ -88,12 +89,36 @@ func windowSheets() -> [Sheet] {
             values.canvas = MonitorsCanvasModel(monitors: monitors, ghosts: MonitorFixtures.windowGhosts(), desks: desks)
         },
 
-        windowSheet(name: "window-now-incomplete", title: "Окно · страница · набор неполный", subtitle: "Правая панель не пришла за срок ожидания: «Подключено 3 из 4», в пунктире — сколько её окон запомнено; «Запомнить» доступно, но не навязано") { values in
+        windowSheet(name: "window-now-incomplete", title: "Окно · страница · набор неполный", subtitle: "Правая панель не пришла за срок ожидания: «Подключено 3 из 4»; в её пунктире и в её маленькой карточке под остальными — «4 окна ждут»; «Запомнить» доступно, но не навязано") { values in
             values.display = DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: false, setIsComplete: false)
             values.settings = AppSettingsValues(autoRestore: false)
             values.canvas = MonitorsCanvasModel(
                 monitors: MonitorFixtures.missingRightWithWindows.monitors, ghosts: MonitorFixtures.missingRightWithWindows.ghosts,
                 desks: MonitorFixtures.desks())
+        },
+
+        windowSheet(name: "window-now-missing-three", title: "Окно · страница · три монитора не подключены", subtitle: "Ноутбук без панелей, DisplayLink Manager выключен: полная карточка — только у ноутбука, левая, средняя и правая — маленькими под ней («2 окна ждут», у правой — «Выключен DisplayLink Manager»); их пунктиры — на своих местах над ноутбуком") { values in
+            let canvas = MonitorFixtures.missingThree(displayLinkOff: true)
+            values.display = DisplayLayerState(status: .incomplete(have: 1, want: 4), hasProfile: true, setIsComplete: false)
+            values.canvas = canvas
+        },
+
+        windowSheet(name: "window-now-ghost-shifted", title: "Окно · страница · пунктир вытолкнут из-под плитки", subtitle: "После сна macOS поставила левую на место средней, а средняя ещё не пришла (ждём 7 с): её пунктир — рядом с плитками, а не под левой; подписи не налезают друг на друга") { values in
+            values.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false)
+            values.canvas = MonitorFixtures.ghostShifted
+        },
+
+        windowSheet(name: "window-new-1-duplicate", title: "Окно · новые мониторы · 1 · TriFold-M подключён дважды", subtitle: "Новый тройной монитор: второй вход средней через DisplayLink — невидимый экран слева сверху (сплошная оранжевая рамка). Вопрос — в строке состояния: «Спрятать» или «Это другой монитор»; до ответа «Запомнить» и перенос ждут, «Первая» и «Вторая» прежних мониторов — пунктиром и погашены") { values in
+            values.newMonitors(.duplicate)
+        },
+
+        windowSheet(name: "window-new-2-carry", title: "Окно · новые мониторы · 2 · перенести расстановки", subtitle: "Второй вход спрятан (повторяет среднюю): «Новые мониторы · Перенести расстановки «Первая» и «Вторая»?» и одна синяя кнопка «Перенести»; в шапке они же пунктиром — нажатие переносит обе и включает нажатую") { values in
+            values.newMonitors(.carry)
+        },
+
+        windowSheet(name: "window-new-3-carried", title: "Окно · новые мониторы · 3 · расстановки перенесены", subtitle: "В шапке — «✓ Первая · Вторая · +» нового набора: нажатие ставит мониторы и окна целиком; под окном итог «Перенесла «Первая» и «Вторая»». Прежний набор со своими расстановками остался в «Расстановках»") { values in
+            values.newMonitors(.carried)
+            values.banner = .afterCarryingOver(names: MonitorFixtures.carriedArrangements().map(\.name))
         },
 
         windowSheet(name: "window-now-permission", title: "Окно · страница · нужен доступ к окнам", subtitle: "Универсальный доступ не выдан: кнопки окон выключены и объясняют почему") { values in
@@ -152,7 +177,7 @@ func windowSheets() -> [Sheet] {
             values.settingsAdvancedOpen = true
         },
 
-        windowSheet(name: "window-inspector-profiles", title: "Окно · расстановки открыты справа", subtitle: "Расстановки этих мониторов (включить, переименовать, удалить, запомнить как новую) и наборы мониторов", pane: .profiles) { _ in },
+        windowSheet(name: "window-inspector-profiles", title: "Окно · расстановки открыты справа", subtitle: "Справа — расстановки этих мониторов (включить, переименовать, удалить, запомнить как новую) и наборы мониторов; те же расстановки капсулами — в шапке рядом с «pano» (на странице строки капсул нет), полоса не заходит на правую панель", pane: .profiles) { _ in },
 
         windowSheet(name: "window-inspector-permissions", title: "Окно · доступ к окнам не выдан", subtitle: "Оранжевая кнопка «Нужен доступ» в шапке открывает «Права» справа", pane: .permissions) { values in
             values.permission = .notGranted

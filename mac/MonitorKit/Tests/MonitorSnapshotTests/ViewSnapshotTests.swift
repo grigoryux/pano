@@ -255,6 +255,97 @@ struct ViewSnapshotTests {
         }
     }
 
+    @Test("Шапка с капсулами расстановок на 1100 и 660 pt рисуется в обеих темах без «запрещающего знака» — в тех состояниях, что на листе: шесть, прежние мониторы, второй вход не решён, «занято», пусто, полоса свёрнута")
+    func headerStatesRender() async throws {
+        let busy = AppModel.showcase {
+            $0.newMonitors(.carried)
+            $0.activity = .applyingArrangement
+            $0.applyingArrangement = ArrangementApply(id: MonitorFixtures.carriedArrangements()[1].id, kind: .switching)
+        }
+        let crowded = AppModel.showcase {
+            $0.permission = .notGranted
+            $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)")
+        }
+        let cases: [(String, AppModel)] = [
+            ("обычный день", AppModel.showcase { _ in }),
+            ("шесть расстановок", AppModel.showcase { $0.manyArrangements() }),
+            ("прежние мониторы", AppModel.showcase { $0.newMonitors(.carry) }),
+            ("второй вход не решён", AppModel.showcase { $0.newMonitors(.duplicate) }),
+            ("занято", busy),
+            ("пусто", AppModel.showcase { $0.noArrangements() }),
+            ("нужен доступ и новая сборка", crowded),
+        ]
+        // Лист показывает то, что написано в подписях его ячеек.
+        let undecided = try #require(cases[3].1.arrangementStrip)
+        #expect(undecided.source == .predecessor(setID: MonitorFixtures.oldSetID) && !undecided.enabled)
+        #expect(undecided.hint == "Сначала решите про второй вход TriFold-M", "\(undecided.hint as Any)")
+        let applying = try #require(busy.arrangementStrip)
+        #expect(applying.chips.map(\.name) == ["Первая", "Вторая"] && !applying.enabled)
+        let marks = applying.chips.map { ArrangementChipLook.make(chip: $0, strip: applying, applying: busy.applyingArrangement, activity: busy.activity).mark }
+        #expect(marks == [.check, .busy], "«…» — на «Вторая», «✓» — на «Первая»: \(marks)")
+        #expect(cases[5].1.arrangementStrip == nil, "пусто: в шапке только «+ Новая расстановка»")
+        let narrow = crowded.toolbarSpec
+        #expect(ArrangementStripFit.layout(strip: narrow.arrangements, windowWidth: 660, pageWidth: 660, spec: narrow).collapsed,
+                "660 pt с «Нужен доступ» и «Перезапустить»: полоса свёрнута")
+
+        for (name, model) in cases {
+            for width in [1100.0, 660.0] {
+                await Task.yield()
+                for scheme in [ColorScheme.light, .dark] {
+                    let row = WindowHeaderRow(model: model)
+                        .frame(width: width)
+                        .background(StaticWindowGlass(amount: model.settings.windowGlass))
+                    let output = try #require(render(row, width: width, scheme: scheme, height: WindowHeaderRow.height), "\(name), \(width)")
+                    #expect(output.png.count > 3_000, "\(name), \(width) в \(scheme): непустая")
+                    let pixels = try #require(Pixels(output.image))
+                    #expect(pixels.count(isForbiddenSignYellow) == 0, "\(name), \(width) в \(scheme): нет «запрещающего знака»")
+                }
+            }
+        }
+    }
+
+    // MARK: Новые мониторы
+
+    @Test("Новый тройной монитор по шагам (второй вход → перенести → перенесено): окно рисуется в обеих темах без «запрещающего знака», шаги различимы глазами, а заголовок и капсулы — те, что обещает лист")
+    func newMonitorStepsRender() async throws {
+        var light: [AppModel.Showcase.NewMonitorsStep: Pixels] = [:]
+        for step in AppModel.Showcase.NewMonitorsStep.allCases {
+            await Task.yield()
+            let model = AppModel.showcase { $0.newMonitors(step) }
+            switch step {
+            case .duplicate:
+                #expect(model.presentation.title == "TriFold-M подключён дважды" && model.presentation.callToAction?.title == "Спрятать")
+                #expect(model.arrangementStrip?.enabled == false, "капсулы прежних погашены до решения")
+            case .carry:
+                #expect(model.presentation.title == "Новые мониторы" && model.presentation.callToAction?.title == "Перенести")
+                #expect(model.arrangementStrip?.source == .predecessor(setID: MonitorFixtures.oldSetID) && model.arrangementStrip?.enabled == true)
+            case .carried:
+                #expect(model.presentation.title == "Всё на месте", "\(model.presentation.title)")
+                #expect(model.arrangementStrip?.source == .current && model.arrangementStrip?.chips.map(\.name) == ["Первая", "Вторая"])
+                #expect(model.activeArrangement?.name == "Первая" && model.arrangementStrip?.offersNew == true)
+            }
+            var themes: [Data] = []
+            for scheme in [ColorScheme.light, .dark] {
+                let output = try #require(
+                    render(MainWindow(model: model).frame(width: 960, height: 760), width: 960, scheme: scheme, height: 760), "\(step) в \(scheme)")
+                #expect(output.png.count > 20_000, "\(step) в \(scheme): непустая")
+                let pixels = try #require(Pixels(output.image))
+                #expect(pixels.count(isForbiddenSignYellow) == 0, "\(step) в \(scheme): нет «запрещающего знака»")
+                themes.append(output.png)
+                if scheme == .light { light[step] = pixels }
+            }
+            #expect(themes[0] != themes[1], "\(step): темы различаются")
+        }
+        let steps = AppModel.Showcase.NewMonitorsStep.allCases
+        for (index, first) in steps.enumerated() {
+            for second in steps[(index + 1)...] {
+                let a = try #require(light[first])
+                let b = try #require(light[second])
+                #expect(a.differenceRatio(with: b) > 0.002, "шаги «\(first)» и «\(second)» различимы глазами: \(a.differenceRatio(with: b))")
+            }
+        }
+    }
+
     // MARK: Сообщение об итоге
 
     @Test("Итог провала не обрезается двумя строками: тост с длинным текстом выше тоста в две строки; у залипшего есть крестик")
@@ -459,11 +550,14 @@ struct MenuBarGlyphTests {
         #expect(alpha(symbol, in: symbolArea) > 8, "галочка нарисована правее значка")
     }
 
-    @Test("Значки всех состояний рисуются непустыми; одинаковые значки берутся из кэша")
+    @Test("Значки всех состояний (и двух состояний от мониторов: второй вход, перенос расстановок) рисуются непустыми; одинаковые значки берутся из кэша")
     func everyGlyphRenders() async throws {
-        for (name, status) in MonitorFixtures.allStatuses() {
+        let glyphs = MonitorFixtures.allStatuses().map { item in
+            (item.name, StatusPresenter.present(item.status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone).glyph)
+        } + MonitorFixtures.monitorOffers().map { ($0.name, $0.presentation.glyph) }
+        #expect(glyphs.count == MonitorFixtures.allStatuses().count + 2)
+        for (name, glyph) in glyphs {
             await Task.yield()
-            let glyph = StatusPresenter.present(status, now: MonitorFixtures.referenceNow, timeZone: MonitorFixtures.timeZone).glyph
             let image = MenuBarGlyphRenderer.image(for: glyph)
             let rep = try #require(image.representations.first as? NSBitmapImageRep, "\(name)")
             #expect(alpha(image, in: CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh)) > 60, "\(name): не пустой")

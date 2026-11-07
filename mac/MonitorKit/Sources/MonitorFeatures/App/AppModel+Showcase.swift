@@ -44,6 +44,9 @@ extension AppModel {
         package var pendingArrangementDeletion: String?
         package var renamingArrangement: String?
         package var arrangementDraft = ""
+        /// Какую капсулу расстановки сейчас ставят нажатием (на ней «…»; вместе с `activity = .applyingArrangement`). Чьи расстановки
+        /// предложить перенести (`carryOverSource`), поля нет: модель выводит это сама из мониторов, слоёв и окон по наборам.
+        package var applyingArrangement: ArrangementApply?
 
         package init() {}
 
@@ -79,6 +82,52 @@ extension AppModel {
             case .failed(.displayApplyFailed(let reason)): display.status = .degraded(reason: reason)
             case .failed(.windowLayer(let reason)): windows.status = .unavailable(reason: reason)
             }
+        }
+
+        /// Новый тройной монитор вместо прежнего — что владелец видит по шагам (07.11.2026).
+        package enum NewMonitorsStep: String, CaseIterable, Sendable {
+            /// «TriFold-M подключён дважды»: второй вход средней через DisplayLink не решён — «Запомнить» и перенос ждут решения,
+            /// капсулы прежних погашены.
+            case duplicate
+            /// Второй вход спрятан, мониторы не запомнены: «Новые мониторы · Перенести расстановки «Первая» и «Вторая»?».
+            case carry
+            /// Перенесено: мониторы запомнены, у нового набора свои «Первая» (выбрана) и «Вторая»; прежний набор остался.
+            case carried
+        }
+
+        /// Входы шага `step`: мониторы, оба слоя, окна по наборам и наборы — те же заготовки, что у тестов слоёв; разрешения — новых панелей.
+        package mutating func newMonitors(_ step: NewMonitorsStep) {
+            canvas = step == .duplicate ? MonitorFixtures.duplicateSet : MonitorFixtures.replacedSet
+            canvas.desks = MonitorFixtures.newTripleDesks()
+            modeOptions = MonitorFixtures.newTripleModeOptions()
+            switch step {
+            case .duplicate, .carry:
+                display = MonitorFixtures.replacedSetDisplay
+                windows = MonitorFixtures.replacedSetWindowState
+                windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
+                profiles = ProfileRow.merge(display: MonitorFixtures.replacedSetProfiles(), windows: MonitorFixtures.replacedSetWindowProfiles())
+            case .carried:
+                display = DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true)
+                windows = MonitorFixtures.carriedSetWindowState
+                windowProfiles = MonitorFixtures.carriedSetWindowProfiles()
+                profiles = ProfileRow.merge(display: MonitorFixtures.carriedSetProfiles(), windows: MonitorFixtures.carriedSetWindowProfiles())
+            }
+        }
+
+        /// Шесть расстановок у подключённого набора (тесная шапка: «+N», выбранная — с именем в 40 знаков).
+        package mutating func manyArrangements() {
+            var infos = MonitorFixtures.windowProfiles()
+            infos[0].arrangements = MonitorFixtures.manyArrangements()
+            windowProfiles = infos
+            profiles = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: infos)
+        }
+
+        /// Расстановок нет ни у этих мониторов, ни у прежних: в шапке — «+ Новая расстановка».
+        package mutating func noArrangements() {
+            var infos = MonitorFixtures.windowProfiles()
+            infos[0].arrangements = []
+            windowProfiles = infos
+            profiles = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: infos)
         }
     }
 
@@ -134,6 +183,7 @@ extension AppModel {
         pendingArrangementDeletion = values.pendingArrangementDeletion
         renamingArrangement = values.renamingArrangement
         arrangementDraft = values.arrangementDraft
+        applyingArrangement = values.applyingArrangement
         viewedDesktops = values.viewedDesktops
     }
 }
@@ -142,6 +192,12 @@ extension Banner {
     /// Сообщение, которое покажет «Применить окна» с таким отчётом (для листов: текст берётся из настоящего кода, а не пишется заново).
     package static func afterApplyingWindows(_ report: WindowRestoreReport, id: Int = 1) -> Banner {
         let message = ActionMessages.applyWindows(report)
+        return Banner(id: id, text: message.text, tone: message.tone)
+    }
+
+    /// Сообщение после «Перенести» (для листов): «Перенесла «Первая» и «Вторая»».
+    package static func afterCarryingOver(names: [String], id: Int = 1) -> Banner {
+        let message = ActionMessages.carriedOver(names: names)
         return Banner(id: id, text: message.text, tone: message.tone)
     }
 

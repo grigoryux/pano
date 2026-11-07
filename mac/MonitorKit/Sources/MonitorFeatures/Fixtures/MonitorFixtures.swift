@@ -461,6 +461,107 @@ public enum MonitorFixtures {
         ]
     }
 
+    /// Те же окна и столы на мониторах `canvas`: каждое окно — в тех же долях своего монитора на его новом месте (у нового тройного
+    /// монитора другие размеры и места, и окна прежних координат легли бы мимо плиток). Окна мониторов, которых на холсте нет, пропадают.
+    public static func desks(_ desks: DesksSnapshot, movedTo canvas: MonitorsCanvasModel) -> DesksSnapshot {
+        let old = Dictionary(uniqueKeysWithValues: monitors().map { ($0.slot, $0.bounds) })
+        var copy = desks
+        copy.windows = desks.windows.compactMap { window in
+            guard let from = old[window.slot], let to = canvas.monitor(for: window.slot)?.bounds else { return nil }
+            var moved = window
+            moved.frame = CGRect(
+                x: to.minX + (window.frame.minX - from.minX) / from.width * to.width,
+                y: to.minY + (window.frame.minY - from.minY) / from.height * to.height,
+                width: window.frame.width / from.width * to.width, height: window.frame.height / from.height * to.height)
+            return moved
+        }
+        return copy
+    }
+
+    /// Разрешения нового тройного монитора: у панелей сейчас 2560×1440 (как их плитки в `replacedSet`), «по умолчанию» — чёткий вдвое
+    /// меньший, по образцу прежних панелей (не замер); у встроенного — как в `modeOptions()`. У второго входа своего списка нет: его
+    /// маленькая карточка разрешения не показывает.
+    public static func newTripleModeOptions() -> [SlotID: [DisplayModeOption]] {
+        func panel(_ prefix: String) -> [DisplayModeOption] {
+            [
+                DisplayModeOption(id: "\(prefix)-2560x1440", width: 2560, height: 1440, hz: 60, isCurrent: true),
+                DisplayModeOption(id: "\(prefix)-1920x1080", width: 1920, height: 1080, hz: 60),
+                DisplayModeOption(id: "\(prefix)-1600x900", width: 1600, height: 900, hz: 60),
+                DisplayModeOption(id: "\(prefix)-1280x720r", width: 1280, height: 720, isHiDPI: true, hz: 60, isDefault: true),
+            ]
+        }
+        var options = modeOptions()
+        options[left] = panel("L")
+        options[middle] = panel("M")
+        options[right] = panel("R")
+        return options
+    }
+
+    /// Окна и столы владельца на новом тройном мониторе: те же окна в тех же долях своих панелей. Рамок «не на месте» нет — для нового
+    /// набора ещё ничего не запомнено, а после переноса окна стоят ровно как в расстановке.
+    public static func newTripleDesks() -> DesksSnapshot {
+        var moved = desks(desks(), movedTo: replacedSet)
+        moved.windows = moved.windows.map { window in
+            var copy = window
+            copy.misplacedGhostID = nil
+            return copy
+        }
+        return moved
+    }
+
+    // MARK: Расстановки перенесены (07.11.2026)
+
+    /// Расстановки нового набора после «Перенести»: копии «Первая» (выбрана) и «Вторая» под своими номерами — как их делает слой окон
+    /// (имена, время и окна — как были; номера — как у подставного слоя окон).
+    public static func carriedArrangements() -> [ArrangementInfo] {
+        predecessorArrangements().enumerated().map { index, item in
+            var copy = item
+            copy.id = "adopted-\(index + 1)"
+            return copy
+        }
+    }
+
+    /// Слой окон после переноса: новый набор подтверждён, окна для него есть.
+    public static let carriedSetWindowState = WindowLayerState(
+        status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: false, confirmedSetID: newSetID)
+
+    /// Наборы мониторов после переноса: новый запомнен (его запомнил сам перенос) и подключён; прежний остался, его панелей нет; «только
+    /// ноутбук» подходит.
+    public static func carriedSetProfiles() -> [DisplayProfileSummary] {
+        [DisplayProfileSummary(id: newSetID, screens: profiles()[0].screens, savedAt: ago(30), isCurrent: true)] + replacedSetProfiles()
+    }
+
+    /// Окна по наборам после переноса: у нового (по нему работает слой окон) — копии «Первая» и «Вторая» на тех же местах; прежний со
+    /// своими расстановками остался.
+    public static func carriedSetWindowProfiles() -> [WindowProfileInfo] {
+        let copies = carriedArrangements()
+        let active = copies.first(where: \.isActive)
+        return [
+            WindowProfileInfo(
+                setID: newSetID, pinnedCount: active?.windows, pinnedAt: active?.savedAt, pinnedDesktops: active?.desktops,
+                arrangements: copies, isCurrent: true, slots: [left, laptop, right, middle]),
+        ] + replacedSetWindowProfiles()
+    }
+
+    // MARK: Состояния от подключённых мониторов
+
+    /// Второй вход TriFold-M, о котором владелец не решил (`StatusPresenter.present(…, duplicate:)`).
+    public static let undecidedDuplicateScreen = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: middleDuplicate)
+
+    /// Расстановки прежнего набора для «Новые мониторы · Перенести расстановки «Первая» и «Вторая»?» (`present(…, carryOver:)`).
+    public static var carryOverOffer: StatusPresenter.CarryOverOffer {
+        StatusPresenter.CarryOverOffer(setID: oldSetID, names: predecessorArrangements().map(\.name))
+    }
+
+    /// Два состояния, которые выводит не `RestoreStatus`, а подключённые мониторы: второй вход монитора и новые мониторы с расстановками
+    /// прежних (оба — поверх «Мониторы ещё не запомнены»). Для листа значков и тестов «каждый значок рисуется».
+    public static func monitorOffers(now: Date = referenceNow) -> [(name: String, presentation: StatusPresentation)] {
+        [
+            ("duplicate", StatusPresenter.present(.noProfile, now: now, timeZone: timeZone, duplicate: undecidedDuplicateScreen)),
+            ("carryOver", StatusPresenter.present(.noProfile, now: now, timeZone: timeZone, carryOver: carryOverOffer)),
+        ]
+    }
+
     // MARK: Состояния
 
     /// По одному примеру каждого состояния (для листов, меню-макетов и тестов «каждое состояние рисуется»).

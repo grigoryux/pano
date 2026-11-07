@@ -90,6 +90,7 @@ struct StatusPresenterTests {
         #expect(present(.incompleteSet(have: 3, want: 4)).title == "Подключено 3 из 4 мониторов")
         #expect(present(.incompleteSet(have: 1, want: 21)).title == "Подключено 1 из 21 монитора")
         #expect(present(.incompleteSet(have: 3, want: 4)).subtitle == "Подключите недостающий монитор или нажмите «Запомнить»")
+        #expect(present(.incompleteSet(have: 1, want: 4)).subtitle == "Подключите недостающие мониторы или нажмите «Запомнить»")
         let named = StatusPresenter.present(
             .incompleteSet(have: 3, want: 4), now: now, missing: .init(name: "TriFold-L", viaDisplayLink: false, displayLinkOff: false))
         #expect(named.subtitle == "Подключите TriFold-L или нажмите «Запомнить»")

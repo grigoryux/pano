@@ -89,41 +89,35 @@ private func desktopSheets() -> [Sheet] {
 
 // MARK: - Шапка окна
 
-/// Шесть расстановок у подключённого набора (тесная шапка: «+N», длинное имя с многоточием).
-@MainActor
-private func manyArrangementsModel() -> AppModel {
-    var infos = MonitorFixtures.windowProfiles()
-    infos[0].arrangements = MonitorFixtures.manyArrangements()
-    return AppModel.showcase {
-        $0.windowProfiles = infos
-        $0.profiles = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: infos)
-    }
-}
-
-/// Новые мониторы, мониторы не запомнены: у прежних «Первая» и «Вторая» — пунктирными капсулами переноса.
-@MainActor
-private func predecessorModel() -> AppModel {
-    AppModel.showcase {
-        $0.display = MonitorFixtures.replacedSetDisplay
-        $0.windows = MonitorFixtures.replacedSetWindowState
-        $0.canvas = MonitorFixtures.replacedSet
-        $0.windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
-        $0.profiles = ProfileRow.merge(display: MonitorFixtures.replacedSetProfiles(), windows: MonitorFixtures.replacedSetWindowProfiles())
-    }
-}
-
 @MainActor
 private func headerSheet() -> Sheet {
+    // «Вторая» нового набора (после переноса) ставится нажатием: на ней «…», остальные капсулы и «+» погашены.
+    let busy = AppModel.showcase {
+        $0.newMonitors(.carried)
+        $0.activity = .applyingArrangement
+        $0.applyingArrangement = ArrangementApply(id: MonitorFixtures.carriedArrangements()[1].id, kind: .switching)
+    }
+    let crowded = AppModel.showcase {
+        $0.permission = .notGranted
+        $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)")
+    }
     let cases: [(String, AppModel, CGFloat)] = [
         ("1 · обычный день: «pano», капсулы расстановок, значок прав, капсула «Расстановки · Настройки»", AppModel.showcase { _ in }, 1100),
         ("2 · нужен доступ: оранжевая кнопка с подписью", AppModel.showcase { $0.permission = .notGranted }, 1100),
         ("3 · поставлена новая сборка: «Перезапустить»", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }, 1100),
         ("4 · открыты настройки: значок отмечен", AppModel.showcase { $0.pane = .settings }, 1100),
-        ("5 · шесть расстановок, выбранная — с длинным именем", manyArrangementsModel(), 1100),
-        ("6 · новые мониторы: расстановки прежних — пунктиром, без «+»", predecessorModel(), 1100),
+        ("5 · шесть расстановок, выбранная — с длинным именем", AppModel.showcase { $0.manyArrangements() }, 1100),
+        ("6 · новые мониторы: расстановки прежних — пунктиром, без «+»", AppModel.showcase { $0.newMonitors(.carry) }, 1100),
         ("7 · узкое окно 660 pt", AppModel.showcase { _ in }, 660),
-        ("8 · узкое окно 660 pt, шесть расстановок: выбранная и «+N»", manyArrangementsModel(), 660),
-        ("9 · узкое окно 660 pt, новые мониторы", predecessorModel(), 660),
+        ("8 · узкое окно 660 pt, шесть расстановок: выбранная и «+N»", AppModel.showcase { $0.manyArrangements() }, 660),
+        ("9 · узкое окно 660 pt, новые мониторы", AppModel.showcase { $0.newMonitors(.carry) }, 660),
+        ("10 · второй вход TriFold-M не решён: расстановки прежних — пунктиром и погашены («Сначала решите про второй вход TriFold-M»)",
+         AppModel.showcase { $0.newMonitors(.duplicate) }, 1100),
+        ("11 · расстановки перенесены, ставится «Вторая»: на ней «…», остальные и «+» погашены", busy, 1100),
+        ("12 · расстановок нет ни у этих мониторов, ни у прежних: «+ Новая расстановка»", AppModel.showcase { $0.noArrangements() }, 1100),
+        ("13 · узкое окно 660 pt, «Нужен доступ» и «Перезапустить»: капсулам места нет — полосы нет, значок «Расстановки» справа остаётся",
+         crowded, 660),
+        ("14 · узкое окно 660 pt, ставится «Вторая»", busy, 660),
     ]
     return Sheet(
         name: "header-states", width: 1180,

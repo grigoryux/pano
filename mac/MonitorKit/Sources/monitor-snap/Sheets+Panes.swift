@@ -5,7 +5,7 @@ import MonitorFeatures
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Листы панелей: четыре состояния чек-листа прав, четыре состояния холста, список профилей, журнал, настройки.
+// Листы панелей: четыре состояния чек-листа прав, восемь состояний холста, расстановки (и перенос с прежних мониторов), настройки.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // MARK: - Права
@@ -52,6 +52,8 @@ func permissionSheets() -> [Sheet] {
 func canvasSheets() -> [Sheet] {
     let now = MonitorFixtures.referenceNow
     let icons = SystemAppIcons()
+    var duplicate = MonitorFixtures.duplicateSet
+    duplicate.desks = MonitorFixtures.newTripleDesks()
     let states: [(String, MonitorsCanvasModel, [SlotID: String], Bool)] = [
         ("1 · полный набор, окон нет", MonitorFixtures.completeSet, [:], false),
         ("2 · одного экрана нет — пунктиром", MonitorFixtures.missingRight, [:], false),
@@ -59,12 +61,14 @@ func canvasSheets() -> [Sheet] {
         ("4 · окна открытых столов; два не на своих местах — в оранжевой рамке", MonitorFixtures.withWindows, [:], false),
         ("5 · на левой показан неоткрытый стол 2 (выбран точкой)", MonitorFixtures.withWindows, [MonitorFixtures.left: MonitorFixtures.Desks.left2], false),
         ("6 · «Что изменится»: пунктир — куда встанут окна, точек нет", MonitorFixtures.withWindows, [:], true),
+        ("7 · новый тройной: второй вход TriFold-M — сплошная оранжевая рамка и «второй вход»", duplicate, [:], false),
+        ("8 · левая на месте средней, средней нет: её пунктир вытолкнут из-под плитки левой", MonitorFixtures.ghostShifted, [:], false),
     ]
     return [
         Sheet(
             name: "canvas-states", width: 1300,
             view: AnyView(
-                SheetFrame(title: "Стол · состояния", subtitle: "Общие координаты: встроенный (0, 0) 2056×1329; средняя (0, −1280); левая (−2048, −1280); правая (2056, −1421) 2560×1600. Плитки ровные, без градиентов") {
+                SheetFrame(title: "Стол · состояния", subtitle: "Общие координаты: встроенный (0, 0) 2056×1329; средняя (0, −1280); левая (−2048, −1280); правая (2056, −1421) 2560×1600; в 7 — новые панели 2560×1440 и второй вход средней 1280×720 слева сверху. Плитки ровные, без градиентов") {
                     VStack(alignment: .leading, spacing: 30) {
                         ForEach(chunked(states, by: 2), id: \.first?.0) { pair in
                             HStack(alignment: .top, spacing: 30) {
@@ -101,9 +105,12 @@ func paneSheets() -> [Sheet] {
         Sheet(
             name: "profiles", width: 1340,
             view: AnyView(
-                SheetFrame(title: "Расстановки", subtitle: "Слева — расстановки этих мониторов (выбрана «Работа») и наборы мониторов; справа — переименование, вопрос удаления расстановки, вопрос удаления набора, пустой список") {
+                SheetFrame(title: "Расстановки", subtitle: "Слева — расстановки этих мониторов (выбрана «Работа») и наборы мониторов, под ними — новые мониторы: «С прежних мониторов» и «Перенести»; справа — переименование, вопрос удаления расстановки, вопрос удаления набора, пустой список") {
                     HStack(alignment: .top, spacing: 30) {
-                        PanelMock(width: 640) { PaneView(pane: .profiles, model: AppModel.showcase { _ in }) }
+                        VStack(spacing: 30) {
+                            PanelMock(width: 640) { PaneView(pane: .profiles, model: AppModel.showcase { _ in }) }
+                            PanelMock(width: 640) { PaneView(pane: .profiles, model: AppModel.showcase { $0.newMonitors(.carry) }) }
+                        }
                         VStack(spacing: 30) {
                             PanelMock(width: 640) {
                                 PaneView(pane: .profiles, model: AppModel.showcase { values in

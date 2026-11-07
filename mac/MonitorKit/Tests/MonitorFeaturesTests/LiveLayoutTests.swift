@@ -193,23 +193,6 @@ struct LiveLayoutTests {
     }
 }
 
-/// Столы заготовки владельца на других мониторах: каждое окно — в тех же долях своего монитора, на его новом месте (иначе окна прежних
-/// координат лежали бы мимо плиток).
-func desks(_ desks: DesksSnapshot, movedTo canvas: MonitorsCanvasModel) -> DesksSnapshot {
-    let old = Dictionary(uniqueKeysWithValues: MonitorFixtures.monitors().map { ($0.slot, $0.bounds) })
-    var copy = desks
-    copy.windows = desks.windows.compactMap { window in
-        guard let from = old[window.slot], let to = canvas.monitor(for: window.slot)?.bounds else { return nil }
-        var moved = window
-        moved.frame = CGRect(
-            x: to.minX + (window.frame.minX - from.minX) / from.width * to.width,
-            y: to.minY + (window.frame.minY - from.minY) / from.height * to.height,
-            width: window.frame.width / from.width * to.width, height: window.frame.height / from.height * to.height)
-        return moved
-    }
-    return copy
-}
-
 /// Снимки настоящего окна в PNG — смотреть глазами: страница на разных ширинах, правые панели, панель из строки меню, состояния,
 /// обе темы. Только с `PANO_RENDER_DIR` (папка для снимков); в гейте не идут.
 @MainActor
@@ -231,6 +214,29 @@ struct LiveWindowRenders {
     func crowdedRig(permission: PermissionState = .granted) -> ModelRig {
         let rig = ModelRig(permission: permission)
         rig.windows.desksSnapshot = crowdedDesks()
+        return rig
+    }
+
+    /// Новый тройной монитор на шаге владельца — те же заготовки, что у листов `window-new-*`, но в подставных слоях: густые столы
+    /// владельца на новых панелях без рамок «не на месте» (для нового набора ничего не запомнено, после переноса окна стоят как в
+    /// расстановке), разрешения новых панелей (у прежних списков стояло бы «2048×1280» у панели 2560×1440).
+    func newMonitorsRig(_ step: AppModel.Showcase.NewMonitorsStep) -> ModelRig {
+        let carried = step == .carried
+        let rig = ModelRig(
+            display: carried ? DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true) : MonitorFixtures.replacedSetDisplay,
+            windows: carried ? MonitorFixtures.carriedSetWindowState : MonitorFixtures.replacedSetWindowState)
+        let canvas = step == .duplicate ? MonitorFixtures.duplicateSet : MonitorFixtures.replacedSet
+        rig.displays.monitors = canvas
+        rig.displays.profileList = carried ? MonitorFixtures.carriedSetProfiles() : MonitorFixtures.replacedSetProfiles()
+        rig.displays.modeOptionsBySlot = MonitorFixtures.newTripleModeOptions()
+        rig.windows.infoList = carried ? MonitorFixtures.carriedSetWindowProfiles() : MonitorFixtures.replacedSetWindowProfiles()
+        var desks = MonitorFixtures.desks(crowdedDesks(), movedTo: canvas)
+        desks.windows = desks.windows.map { window in
+            var copy = window
+            copy.misplacedGhostID = nil
+            return copy
+        }
+        rig.windows.desksSnapshot = desks
         return rig
     }
 
@@ -342,7 +348,7 @@ struct LiveWindowRenders {
         }
     }
 
-    @Test("Мониторы не на месте: три монитора отсутствуют, новый тройной с непроверенным вторым входом, пунктир вытолкнут из-под плитки", arguments: [
+    @Test("Мониторы не на месте: три монитора отсутствуют, новый тройной по шагам (второй вход не решён, перенести расстановки, перенесено), пунктир вытолкнут из-под плитки", arguments: [
         (1120.0, "dark"), (760.0, "dark"), (1120.0, "light"),
     ])
     func monitorStates(width: Double, theme: String) async {
@@ -375,21 +381,18 @@ struct LiveWindowRenders {
             await popover(rig, "missing-three")
             rig.model.stop()
         }
-        do {
-            let canvas = MonitorFixtures.duplicateSet
-            let rig = ModelRig(display: MonitorFixtures.replacedSetDisplay, windows: MonitorFixtures.replacedSetWindowState)
-            rig.displays.monitors = canvas
-            rig.displays.profileList = MonitorFixtures.replacedSetProfiles()
-            rig.windows.infoList = MonitorFixtures.replacedSetWindowProfiles()
-            rig.windows.desksSnapshot = desks(crowdedDesks(), movedTo: canvas)
-            await LiveLayoutTests.start(rig, monitors: 5)
+        // Новый тройной монитор по шагам владельца: второй вход не решён → перенести расстановки → перенесено.
+        for step in AppModel.Showcase.NewMonitorsStep.allCases {
+            let rig = newMonitorsRig(step)
+            await LiveLayoutTests.start(rig, monitors: rig.displays.monitors.monitors.count)
             rig.model.windowAppeared()
             let window = stage(rig, size: NSSize(width: width, height: height))
             themed(window, theme)
             await window.settle(1000)
-            shoot(window, "state-new-duplicate-\(suffix)")
+            let name = "new-\(step.rawValue)"
+            shoot(window, "state-\(name)-\(suffix)")
             window.close()
-            await popover(rig, "new-duplicate")
+            await popover(rig, name)
             rig.model.stop()
         }
         do {

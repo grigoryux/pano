@@ -600,7 +600,8 @@ private struct DesktopDots: View {
     }
 }
 
-/// Отсутствующий экран: что для него запомнено — значки приложений и сколько окон. Окна вернутся вместе с экраном.
+/// Отсутствующий экран: что для него запомнено — значки приложений и «4 окна ждут» (теми же словами, что его карточка). Окна вернутся
+/// вместе с экраном.
 private struct RememberedWindows: View {
     let ghosts: [WindowGhost]
     let icons: any AppIconProviding
@@ -622,7 +623,7 @@ private struct RememberedWindows: View {
                 }
                 .opacity(0.8)
             }
-            Text("\(RussianText.windows(ghosts.count)) запомнено")
+            Text(RussianText.windowsWaiting(ghosts.count))
                 .font(.system(size: 10, weight: .medium))
                 .foregroundStyle(.secondary)
         }
