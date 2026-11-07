@@ -72,14 +72,30 @@ public enum MonitorFixtures {
     }
 
     /// После перезагрузки 24.10.2026: средняя по HDMI прислала macOS запасной паспорт без имени — система показывает её безымянным
-    /// «Монитором» 1920×1080 над ноутбуком, а TriFold-M ждём на её месте пунктиром.
+    /// «Монитором» 1920×1080 над ноутбуком, а TriFold-M ждём пунктиром. Её сохранённое место занято безымянным, и пунктир стоит рядом,
+    /// как его ставит мост (`AbsentMonitorLayout`), а не под ним.
     public static func middleNotRecognized(waitingFor seconds: TimeInterval = 7) -> MonitorsCanvasModel {
         var screens = monitors()
         screens[1].presence = .ghost(waitingSince: ago(seconds))
         screens.append(CanvasMonitor(
             slot: SlotID("монитор"), name: "Монитор", bounds: CGRect(x: 68, y: -1080, width: 1920, height: 1080), presence: .active,
             link: .direct, nameless: true))
-        return MonitorsCanvasModel(monitors: screens, displayLink: displayLinkOn)
+        return MonitorsCanvasModel(monitors: placedAway(screens), displayLink: displayLinkOn)
+    }
+
+    /// Места отсутствующих и выключенных — как их расставляет мост: сохранённая раскладка заготовок совпадает с `monitors()`, общие
+    /// мониторы — подключённые с прежними границами (сдвиг — по тем, кого macOS не двигала), место под плиткой выталкивается рядом.
+    static func placedAway(_ screens: [CanvasMonitor]) -> [CanvasMonitor] {
+        let saved = Dictionary(uniqueKeysWithValues: monitors().map { ($0.slot, $0.bounds) })
+        let live = screens.filter { $0.presence == .active }
+        let anchors = live.compactMap { monitor in saved[monitor.slot].map { (saved: $0, live: monitor.bounds) } }
+        let away = screens.filter { $0.presence != .active }.map { (id: $0.slot, saved: $0.bounds) }
+        let placed = AbsentMonitorLayout.place(away, live: live.map(\.bounds), anchors: anchors)
+        return screens.map { monitor in
+            var copy = monitor
+            if monitor.presence != .active, let rect = placed[monitor.slot] { copy.bounds = rect }
+            return copy
+        }
     }
 
     /// Место второго входа средней на холсте (предложено по имени: «средняя» занята настоящей).
@@ -241,6 +257,52 @@ public enum MonitorFixtures {
     /// Правой нет, её четыре окна ждут на пунктирном экране.
     public static var missingRightWithWindows: MonitorsCanvasModel {
         MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: nil)), ghosts: windowGhosts(rightState: .waiting), displayLink: displayLinkOn)
+    }
+
+    // MARK: Мониторов нет на месте (07.11.2026)
+
+    /// Ноутбук без панелей (в дороге): левая, средняя и правая — пунктиром на своих местах, их окна ждут (у левой и средней по два, у
+    /// правой четыре), столы — только у ноутбука. Адаптера DisplayLink нет; `displayLinkOff` — DisplayLink Manager к тому же выключен:
+    /// у правой (через DisplayLink) карточка говорит «Выключен DisplayLink Manager».
+    public static func missingThree(displayLinkOff: Bool = false) -> MonitorsCanvasModel {
+        var screens = monitors()
+        for index in screens.indices where !screens[index].isBuiltIn {
+            screens[index].presence = .ghost(waitingSince: nil)
+        }
+        let ghosts = windowGhosts().map { ghost -> WindowGhost in
+            var copy = ghost
+            if copy.slot != laptop { copy.state = .waiting }
+            return copy
+        }
+        var desks = desks()
+        desks.screens = desks.screens.filter { $0.slot == laptop }
+        desks.windows = desks.windows.filter { $0.slot == laptop }
+        return MonitorsCanvasModel(
+            monitors: placedAway(screens), ghosts: ghosts, desks: desks,
+            displayLink: DisplayLinkState(installed: true, running: !displayLinkOff, adapterConnected: false))
+    }
+
+    /// После сна macOS поставила левую на место средней, а средняя ещё не пришла (её ждут 7 с): сохранённое место средней занято левой, и
+    /// пунктир средней стоит рядом (вытолкнут из-под плитки), как его ставит мост. Окна левой — на её новом месте.
+    public static var ghostShifted: MonitorsCanvasModel {
+        var screens = monitors()
+        screens[0].bounds.origin = middleBounds.origin
+        screens[1].presence = .ghost(waitingSince: ago(7))
+        let shift = middleBounds.minX - leftBounds.minX
+        var desks = desks()
+        desks.screens = desks.screens.filter { $0.slot != middle }
+        desks.windows = desks.windows.compactMap { window -> DeskWindow? in
+            guard window.slot != middle else { return nil }
+            var copy = window
+            if copy.slot == left { copy.frame = copy.frame.offsetBy(dx: shift, dy: 0) }
+            return copy
+        }
+        let ghosts = windowGhosts().map { ghost -> WindowGhost in
+            var copy = ghost
+            if copy.slot == middle { copy.state = .waiting }
+            return copy
+        }
+        return MonitorsCanvasModel(monitors: placedAway(screens), ghosts: ghosts, desks: desks, displayLink: displayLinkOn)
     }
 
     // MARK: Профили

@@ -127,7 +127,7 @@ struct ArrangementsReviewTests {
 
     // MARK: Когда погашено
 
-    @Test("Список разрешений погашен, когда слой экранов всё равно откажет; подсказка говорит, что сделать")
+    @Test("Список разрешений погашен, когда слой экранов всё равно откажет; почему — подсказкой при наведении, видимой строки под списком нет")
     func resolutionGating() async throws {
         func reason(_ state: DisplayLayerState) async -> String? {
             let rig = ModelRig(display: state)
@@ -142,38 +142,29 @@ struct ArrangementsReviewTests {
         #expect(await reason(DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false)) != nil)
         #expect(await reason(DisplayLayerState(status: .settling(since: MonitorFixtures.referenceNow), hasProfile: true, setIsComplete: true)) != nil)
 
-        // Коротко — видимой строкой под погашенным списком.
-        func short(_ state: DisplayLayerState) async -> String? {
+        // В окне: мониторы не запомнены или стоят не так — системный список погашен, выбор до службы не доходит, а строки причины под
+        // списком нет ни у одной карточки («Сначала «Запомнить»» на каждой карточке было повтором — что нажать, говорит состояние).
+        for state in [
+            DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true),
+            DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true),
+        ] {
             let rig = ModelRig(display: state)
             await rig.start()
-            defer { rig.model.stop() }
-            return rig.model.modeUnavailableShortReason
+            let window = stage(rig)
+            await window.settle(500)
+            #expect(await eventually { rig.model.modeOptions[MonitorFixtures.left]?.isEmpty == false })
+            await window.settle(300)
+            let popup = try #require(await window.nativeControl(NSPopUpButton.self, in: "resolution.левая"))
+            #expect(!popup.isEnabled, "\(state.status): список погашен")
+            for slot in LiveLayoutTests.slots {
+                #expect(await window.frame("resolution.\(slot)", steps: 20) != nil, "\(state.status): у «\(slot)» список есть")
+                #expect(window.frames.frame("resolution.reason.\(slot)") == nil, "\(state.status): под списком «\(slot)» строки причины нет")
+            }
+            await rig.model.run(.setMode(MonitorFixtures.left, "L-2560"))
+            #expect(!rig.displays.calls.contains { if case .setMode = $0 { true } else { false } })
+            window.close()
+            rig.model.stop()
         }
-        let now = MonitorFixtures.referenceNow
-        #expect(await short(DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true)) == nil)
-        #expect(await short(DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true)) == "Сначала «Вернуть»")
-        #expect(await short(DisplayLayerState(status: .degraded(reason: "macOS вернула своё"), hasProfile: true, setIsComplete: true)) == "Сначала «Вернуть»")
-        #expect(await short(DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)) == "Сначала «Запомнить»")
-        // Ждём монитор или мониторы меняются — это уже в заголовке: строка под каждым списком повторяла бы его на трёх карточках.
-        #expect(await short(DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false)) == nil)
-        #expect(await short(DisplayLayerState(status: .assembling(have: 3, want: 4, since: now), hasProfile: true, setIsComplete: false)) == nil)
-        #expect(await short(DisplayLayerState(status: .settling(since: now), hasProfile: true, setIsComplete: true)) == nil)
-
-        // В окне: экраны стоят не так — системный список погашен, выбор до службы не доходит.
-        let rig = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
-        await rig.start()
-        let window = stage(rig)
-        defer { window.close(); rig.model.stop() }
-        await window.settle(500)
-        #expect(await eventually { rig.model.modeOptions[MonitorFixtures.left]?.isEmpty == false })
-        await window.settle(300)
-        let popup = try #require(await window.nativeControl(NSPopUpButton.self, in: "resolution.левая"))
-        #expect(!popup.isEnabled, "экраны стоят не так — список погашен")
-        let reasonLine = try #require(await window.frame("resolution.reason.левая"), "под погашенным списком — короткая причина")
-        let list = try #require(await window.frame("resolution.левая"))
-        #expect(reasonLine.minY >= list.maxY - 1, "причина — под списком: \(reasonLine) против \(list)")
-        await rig.model.run(.setMode(MonitorFixtures.left, "L-2560"))
-        #expect(!rig.displays.calls.contains { if case .setMode = $0 { true } else { false } })
     }
 
     @Test("Капсулу не нажать без доступа к окнам, пока слой окон сам возвращает окна и пока мониторы меняются: погашены и выбранная, и другая, нажатие ничего не делает")

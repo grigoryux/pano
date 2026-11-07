@@ -4,24 +4,31 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Карточки экранов: имя, место и как монитор подключён («левая · напрямую», «правая · через DisplayLink»); яркость (системный
-// ползунок с солнцами, серый — это уровень, а не выбор); разрешение (системный список; погашен — короткая причина под ним); рабочие
+// ползунок с солнцами, серый — это уровень, а не выбор); разрешение (системный список; погашен — почему, при наведении); рабочие
 // столы ЭТОГО экрана по порядку Mission Control — у каждого экрана macOS свои столы — со значками приложений из системы.
 // Открытый стол отмечен, строка стола показывает его окна на плитке экрана (повторное нажатие — вернуться к открытому).
 // Яркость — затемнение картинки поверх экрана: подсветкой самих панелей программа управлять не может (они не отвечают на
 // команды, правая идёт через DisplayLink). У монитора через DisplayLink видно, что это значит для человека: после сна он приходит
-// позже (полное пояснение — при наведении); пропал, а DisplayLink Manager выключен — карточка так и говорит.
+// позже (полное пояснение — при наведении).
+//
+// Сначала подключённые (карточки ряда — одной высоты), затем с новой строки — маленькие карточки тех, с кем делать нечего, кроме как
+// подождать или решить: второй вход монитора, неподключённые, выключенные. Маленькая — имя, «4 окна ждут», подсказка про DisplayLink;
+// она не тянется на высоту ряда: раньше пустая карточка «не подключён» стояла высотой с соседние (владелец 07.11.2026).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ScreenCards: View {
     let model: AppModel
 
     var body: some View {
-        let monitors = Self.ordered(model.canvas.monitors)
-        if !monitors.isEmpty {
-            // Карточки одного ряда — одной высоты (по самой высокой): нижний край ряда ровный, а не «рваный».
-            CardGrid(minWidth: 214, maxWidth: 380, spacing: 14) {
-                ForEach(monitors) { monitor in
-                    ScreenCard(model: model, monitor: monitor, desktops: model.canvas.desktops(for: monitor.slot), fillsHeight: true)
+        let sections = Self.sections(model.canvas.monitors)
+        let live = Set(sections.live.map(\.slot))
+        if !sections.live.isEmpty || !sections.quiet.isEmpty {
+            // Карточки одного ряда подключённых — одной высоты (по самой высокой): нижний край ряда ровный, а не «рваный».
+            CardGrid(minWidth: 214, maxWidth: 380, spacing: 14, breakBefore: sections.live.count) {
+                ForEach(sections.live + sections.quiet) { monitor in
+                    ScreenCard(
+                        model: model, monitor: monitor, desktops: model.canvas.desktops(for: monitor.slot),
+                        fillsHeight: live.contains(monitor.slot))
                 }
             }
         }
@@ -32,14 +39,35 @@ struct ScreenCards: View {
         let external = monitors.filter { !$0.isBuiltIn }.sorted { ($0.bounds.minX, $0.bounds.minY) < ($1.bounds.minX, $1.bounds.minY) }
         return external + monitors.filter(\.isBuiltIn)
     }
+
+    /// Подключённые (полные карточки) и остальные (маленькие): второй вход монитора, затем неподключённые, затем выключенные — каждая
+    /// группа слева направо, встроенный последним.
+    static func sections(_ monitors: [CanvasMonitor]) -> (live: [CanvasMonitor], quiet: [CanvasMonitor]) {
+        let all = ordered(monitors)
+        let duplicates = all.filter { $0.presence == .active && $0.duplicateOf != nil }
+        let live = all.filter { $0.presence == .active && $0.duplicateOf == nil }
+        return (live, duplicates + all.filter(\.isGhost) + all.filter { $0.presence == .inactive })
+    }
 }
 
-/// Сетка карточек: колонок столько, сколько влезает по ширине (карточка не уже `minWidth` и не шире `maxWidth`), и все карточки
-/// одного ряда — одной высоты.
+/// Сетка карточек: колонок столько, сколько влезает по ширине (карточка не уже `minWidth` и не шире `maxWidth`); высота ряда — по
+/// самой высокой карточке, полные карточки растягиваются до неё, маленькие (`fillsHeight: false`) остаются своей высоты.
+///
+/// `breakBefore` делит сетку на две части: вторая (маленькие карточки) начинается с новой строки, ряды каждой части режутся отдельно,
+/// а колонки у обеих общие — по большей части, — чтобы маленькие карточки стояли ровно под полными той же ширины.
 struct CardGrid: Layout {
     var minWidth: CGFloat
     var maxWidth: CGFloat
     var spacing: CGFloat
+    /// С какой карточки начинается вторая часть; `nil` (или край) — часть одна.
+    var breakBefore: Int?
+
+    init(minWidth: CGFloat, maxWidth: CGFloat, spacing: CGFloat, breakBefore: Int? = nil) {
+        self.minWidth = minWidth
+        self.maxWidth = maxWidth
+        self.spacing = spacing
+        self.breakBefore = breakBefore
+    }
 
     /// Самая узкая ячейка: не уже `minWidth` и не уже, чем позволяет содержимое карточек (системный ползунок не сжимается меньше
     /// своего минимума). Иначе карточка распирала ячейку: зазоры между карточками сжимались, а крайняя заходила в поле страницы
@@ -48,20 +76,33 @@ struct CardGrid: Layout {
         subviews.reduce(minWidth) { max($0, $1.sizeThatFits(ProposedViewSize(width: 0, height: nil)).width) }
     }
 
+    /// Части сетки (номера карточек): одна или две.
+    private func sections(_ count: Int) -> [Range<Int>] {
+        guard let cut = breakBefore, cut > 0, cut < count else { return [0..<count] }
+        return [0..<cut, cut..<count]
+    }
+
+    /// Колонок — по большей части: в меньшей карточки той же ширины, просто ряд короче.
     private func columns(for width: CGFloat, count: Int, narrowest: CGFloat) -> Int {
-        guard count > 0, width.isFinite else { return 1 }
-        return max(1, min(count, Int((width + spacing) / (narrowest + spacing))))
+        let largest = sections(count).map(\.count).max() ?? 0
+        guard largest > 0, width.isFinite else { return 1 }
+        return max(1, min(largest, Int((width + spacing) / (narrowest + spacing))))
     }
 
     private func cellWidth(for width: CGFloat, columns: Int, narrowest: CGFloat) -> CGFloat {
         max(narrowest, min(maxWidth, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns)))
     }
 
-    private func rowHeights(_ subviews: Subviews, columns: Int, cell: CGFloat) -> [CGFloat] {
-        stride(from: 0, to: subviews.count, by: columns).map { start in
-            subviews[start..<min(start + columns, subviews.count)]
-                .map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }
-                .max() ?? 0
+    /// Ряды: у каждой части свои, вторая часть — с новой строки.
+    private func rows(_ count: Int, columns: Int) -> [Range<Int>] {
+        sections(count).flatMap { section in
+            stride(from: section.lowerBound, to: section.upperBound, by: columns).map { $0..<min($0 + columns, section.upperBound) }
+        }
+    }
+
+    private func rowHeights(_ subviews: Subviews, rows: [Range<Int>], cell: CGFloat) -> [CGFloat] {
+        rows.map { row in
+            subviews[row].map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
         }
     }
 
@@ -69,7 +110,8 @@ struct CardGrid: Layout {
         let narrowest = narrowest(subviews)
         let width = proposal.width ?? (narrowest * 2 + spacing)
         let columns = columns(for: width, count: subviews.count, narrowest: narrowest)
-        let heights = rowHeights(subviews, columns: columns, cell: cellWidth(for: width, columns: columns, narrowest: narrowest))
+        let rows = rows(subviews.count, columns: columns)
+        let heights = rowHeights(subviews, rows: rows, cell: cellWidth(for: width, columns: columns, narrowest: narrowest))
         return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
     }
 
@@ -77,11 +119,10 @@ struct CardGrid: Layout {
         let narrowest = narrowest(subviews)
         let columns = columns(for: bounds.width, count: subviews.count, narrowest: narrowest)
         let cell = cellWidth(for: bounds.width, columns: columns, narrowest: narrowest)
+        let rows = rows(subviews.count, columns: columns)
         var y = bounds.minY
-        for (row, height) in rowHeights(subviews, columns: columns, cell: cell).enumerated() {
-            for column in 0..<columns {
-                let index = row * columns + column
-                guard index < subviews.count else { break }
+        for (row, height) in zip(rows, rowHeights(subviews, rows: rows, cell: cell)) {
+            for (column, index) in row.enumerated() {
                 subviews[index].place(
                     at: CGPoint(x: bounds.minX + CGFloat(column) * (cell + spacing), y: y),
                     proposal: ProposedViewSize(width: cell, height: height))
@@ -110,12 +151,15 @@ public struct ScreenCard: View {
         self.fillsHeight = fillsHeight
     }
 
+    /// Полная карточка — только у подключённого монитора с картинкой: второй вход, неподключённый и выключенный — маленькие.
+    private var isFull: Bool { monitor.presence == .active && monitor.duplicateOf == nil }
+
     public var body: some View {
-        // Выключенный и неподключённый экран — только шапка: «не подключён» уже сказано подписью под именем.
-        Card(padding: 14, fillsHeight: fillsHeight) {
-            VStack(alignment: .leading, spacing: 14) {
+        // Маленькая карточка — шапка и одна-две строки: «не подключён» уже сказано подписью под именем.
+        Card(padding: isFull ? 14 : 12, fillsHeight: fillsHeight) {
+            VStack(alignment: .leading, spacing: isFull ? 14 : 8) {
                 header
-                if monitor.presence == .active {
+                if isFull {
                     VStack(alignment: .leading, spacing: 8) {
                         brightness
                         resolution
@@ -124,8 +168,10 @@ public struct ScreenCard: View {
                     if monitor.link == .displayLink {
                         displayLinkLine
                     }
+                } else if monitor.presence == .active {
+                    duplicateLines
                 } else {
-                    remembered
+                    waiting
                 }
             }
         }
@@ -161,48 +207,112 @@ public struct ScreenCard: View {
     /// Подпись под именем: место и как подключён. Рамка для тестов — только у подписи, где сказано, как подключён.
     @ViewBuilder
     private var caption: some View {
-        let text = Text(Self.caption(
+        let words = Self.caption(
             for: monitor, showsSize: (model.modeOptions[monitor.slot] ?? []).isEmpty,
-            unrecognized: monitor.isGhost && monitor.slot == model.unrecognizedSlot))
-            .font(.system(size: 11))
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-        if Self.linkWords(for: monitor) != nil {
-            text.registerFrame("monitor.link.\(monitor.slot.rawValue)")
+            unrecognized: monitor.isGhost && monitor.slot == model.unrecognizedSlot)
+        if monitor.presence == .active, monitor.duplicateOf != nil {
+            // В узкой карточке «второй вход · через DisplayLink» обрезалось («…через Display…», 760 pt): тогда — «второй вход», а как он
+            // подключён, говорят состояние вверху и подсказка при наведении.
+            ViewThatFits(in: .horizontal) {
+                captionText(words)
+                captionText("второй вход")
+            }
+            .help(words.capitalizedFirst)
+            .registerFrame("monitor.link.\(monitor.slot.rawValue)")
+        } else if Self.linkWords(for: monitor) != nil {
+            captionText(words).registerFrame("monitor.link.\(monitor.slot.rawValue)")
         } else {
-            text
+            captionText(words)
         }
     }
 
-    /// Экран не подключён или выключен: сколько его окон запомнено и чьи — они вернутся вместе с экраном.
+    private func captionText(_ words: String) -> some View {
+        Text(words)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+    }
+
+    /// Монитор не подключён или выключен: одной строкой — чьи окна и сколько их ждёт (вернутся вместе с ним; как — при наведении), и
+    /// выключенный DisplayLink Manager, без которого монитор не появится вовсе.
     @ViewBuilder
-    private var remembered: some View {
+    private var waiting: some View {
         let ghosts = model.canvas.ghosts.filter { $0.slot == monitor.slot }
         if !ghosts.isEmpty {
             var seen = Set<String>()
             let apps = ghosts.compactMap(\.bundleID).filter { seen.insert($0).inserted }.map { AppOnScreen(bundleID: $0) }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Запомнено \(RussianText.windows(ghosts.count))")
-                    .font(.system(size: 11, weight: .semibold))
+            HStack(spacing: 6) {
+                AppIconRow(apps: apps, icons: model.icons, size: 16, limit: 4)
+                Text(RussianText.windowsWaiting(ghosts.count))
+                    .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
-                AppIconRow(apps: apps, icons: model.icons, size: 18, limit: 6)
-                // Обещание — по режиму: с «Возвращать после сна» окна встанут сами, без него — по «Вернуть».
-                Text(model.settings.autoRestore
-                     ? "Вернутся, когда монитор подключится."
-                     : "Вернутся по «Вернуть», когда монитор подключится.")
-                    .font(Typo.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(1)
+                    .fixedSize()
+                Spacer(minLength: 0)
             }
+            // Обещание — по режиму: с «Возвращать после сна» окна встанут сами, без него — по «Вернуть».
+            .help(model.settings.autoRestore
+                  ? "Вернутся, когда монитор подключится"
+                  : "Вернутся по «Вернуть», когда монитор подключится")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(RussianText.windowsWaiting(ghosts.count))
+            .registerFrame("screen.waiting.\(monitor.slot.rawValue)")
         }
         if monitor.link == .displayLink, model.canvas.displayLink?.isOff == true {
-            // Без DisplayLink Manager этот монитор не появится вовсе: сказать прямо, где включить, — кнопка в состоянии вверху.
-            HintLine(text: "Выключен DisplayLink Manager — без него этот монитор не появится.", symbol: PanoIcon.displayLink, tone: Palette.orange)
+            // Без DisplayLink Manager этот монитор не появится вовсе; включить — кнопкой в состоянии вверху.
+            HintLine(text: "Выключен DisplayLink Manager", symbol: PanoIcon.displayLink, tone: Palette.orange)
+                .help("Выключен DisplayLink Manager — без него этот монитор не появится")
+                .registerFrame("monitor.displayLinkOff.\(monitor.slot.rawValue)")
+        }
+    }
+
+    /// Второй вход монитора (тот же монитор ещё раз, через DisplayLink): окна на нём не видны. Яркости, разрешения и столов нет — это не
+    /// отдельный монитор. Кнопки «Спрятать» и «Это другой монитор» — только когда строка состояния говорит о другом: призыв на странице
+    /// один. Владелец уже решил прятать, а macOS показала его снова, — вопроса нет: PANO спрячет его сама.
+    @ViewBuilder
+    private var duplicateLines: some View {
+        if monitor.duplicateHideRemembered {
+            HintLine(
+                text: model.settings.autoRestore ? "PANO спрячет его сама" : "PANO спрячет его по «Вернуть»", symbol: PanoIcon.duplicate)
+                .registerFrame("duplicate.note.\(monitor.slot.rawValue)")
+        } else {
+            HintLine(text: "Окна на нём не видны", symbol: PanoIcon.duplicate, tone: Palette.orange)
+                .help("Второй вход через DisplayLink: macOS считает его отдельным монитором и ставит на него окна, а картинки на нём нет")
+                .registerFrame("duplicate.note.\(monitor.slot.rawValue)")
+            if model.presentation.callToAction?.command != .hideDuplicate(monitor.slot) {
+                duplicateButtons
+            }
+        }
+    }
+
+    /// «Спрятать» (обычная кнопка: синяя на странице — у строки состояния) и «Это другой монитор» тихой ссылкой; в узкой карточке ссылка
+    /// уходит на вторую строку.
+    private var duplicateButtons: some View {
+        let slot = monitor.slot
+        let hide = StatusCallToAction(title: "Спрятать", command: .hideDuplicate(slot))
+        let keep = StatusCallToAction(title: "Это другой монитор", command: .notDuplicate(slot))
+        return FlowLayout(spacing: 8, lineSpacing: 4) {
+            Button(model.callToActionTitle(hide)) { model.perform(hide.command) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(model.activity != nil || !model.availability.isEnabled(hide.command))
+                .help("Сделать его видеоповтором \(model.canvas.monitor(for: monitor.duplicateOf ?? slot)?.name ?? monitor.name) — и после сна PANO будет прятать его сама")
+                .registerFrame("duplicate.hide.\(slot.rawValue)")
+            Button { model.perform(keep.command) } label: {
+                Text(model.callToActionTitle(keep))
+                    .font(.system(size: 12, weight: .medium))
+                    .fixedSize()
+            }
+            .buttonStyle(QuietLinkButtonStyle())
+            .disabled(model.activity != nil || !model.availability.isEnabled(keep.command))
+            .help("Это правда отдельный монитор — больше не спрашивать")
+            .registerFrame("duplicate.keep.\(slot.rawValue)")
         }
     }
 
     /// Разрешение: системный список (на листе — рисованная копия). Выбор ставит разрешение и сразу запоминает его вместе с положением
-    /// мониторов набора — иначе «Возвращать после сна» вернуло бы прежнее. Погашен — под ним коротко почему (полностью — при наведении).
+    /// мониторов набора — иначе «Возвращать после сна» вернуло бы прежнее. Погашен — почему, при наведении.
     @ViewBuilder
     private var resolution: some View {
         let options = model.modeOptions[monitor.slot] ?? []
@@ -231,6 +341,8 @@ public struct ScreenCard: View {
                     .registerFrame("resolution.\(monitor.slot.rawValue)")
                     Spacer(minLength: 0)
                 }
+                // Погашенному списку своей строки нет: почему — при наведении, а что нажать, говорит состояние вверху («Сначала
+                // «Запомнить»» на каждой карточке было повтором, владелец 07.11.2026). Под списком — только «Меняю разрешение…».
                 if model.activity == .settingMode, model.changingModeSlot == monitor.slot {
                     // Своей строкой под списком: рядом с ним в узкой карточке места нет.
                     Text(Activity.settingMode.title)
@@ -238,14 +350,6 @@ public struct ScreenCard: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .padding(.leading, 22)
-                } else if let reason = model.modeUnavailableShortReason {
-                    Text(reason)
-                        .font(Typo.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 22)
-                        .help(model.modeUnavailableReason ?? reason)
-                        .registerFrame("resolution.reason.\(monitor.slot.rawValue)")
                 }
             }
         }
@@ -266,8 +370,12 @@ public struct ScreenCard: View {
 
     /// Подпись под именем: «левая · напрямую», «правая · через DisplayLink», у встроенного — только место («ноутбук»), у
     /// неподключённого — «правая · ждём» / «правая · не подключён», подключённого, но не узнанного (`unrecognized`) — «средняя · не узнан».
+    /// У второго входа — «второй вход · через DisplayLink»: место «средняя 2» владельцу ничего не говорит, имя — то же, что у оригинала.
     /// Размер — только когда списка разрешений нет (`showsSize`): иначе он уже виден в списке.
     static func caption(for monitor: CanvasMonitor, showsSize: Bool, unrecognized: Bool = false) -> String {
+        if monitor.presence == .active, monitor.duplicateOf != nil {
+            return ["второй вход", linkWords(for: monitor) ?? "через DisplayLink"].joined(separator: " · ")
+        }
         var parts = [monitor.slot.rawValue]
         switch monitor.presence {
         case .active:

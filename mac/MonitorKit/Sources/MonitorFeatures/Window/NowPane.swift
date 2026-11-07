@@ -49,7 +49,8 @@ public struct CanvasCard: View {
                     CanvasLegend(
                         showsWaiting: canvas.monitors.contains { if case .ghost(let since) = $0.presence { since != nil } else { false } },
                         showsMisplaced: canvas.desks.windows.contains(where: \.isMisplaced),
-                        showsGhosts: showsGhosts
+                        showsGhosts: showsGhosts,
+                        showsDuplicate: canvas.monitors.contains { $0.presence == .active && $0.duplicateOf != nil }
                     )
                 }
             }
@@ -57,11 +58,12 @@ public struct CanvasCard: View {
     }
 }
 
-/// Что значат знаки на столе.
+/// Что значат знаки на столе. Редкие знаки («ждём монитор», «второй вход», окна не на месте) — только когда они на столе есть.
 private struct CanvasLegend: View {
     let showsWaiting: Bool
     let showsMisplaced: Bool
     let showsGhosts: Bool
+    var showsDuplicate = false
 
     var body: some View {
         FlowLayout(spacing: 14, lineSpacing: 4) {
@@ -82,6 +84,11 @@ private struct CanvasLegend: View {
             if showsWaiting {
                 item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .strokeBorder(Palette.orange, style: StrokeStyle(lineWidth: 1.2, dash: [3, 2]))), "ждём монитор")
+            }
+            if showsDuplicate {
+                // Как плитка второго входа: подключён (рамка сплошная), но его не видно (почти пустой).
+                item(AnyView(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color.primary.opacity(0.03))
+                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Palette.orange, lineWidth: 1.5))), "второй вход")
             }
         }
         .accessibilityHidden(true)

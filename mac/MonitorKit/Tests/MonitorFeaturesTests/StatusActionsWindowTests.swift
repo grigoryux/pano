@@ -116,6 +116,89 @@ struct StatusActionsWindowTests {
         #expect(calls(rig, .hideDuplicate(F.middleDuplicate)) == 1)
     }
 
+    // MARK: Второй вход на карточке
+
+    /// Второй вход не решён, а строка состояния говорит о другом (DisplayLink Manager выключен — «Запустить DisplayLink Manager»).
+    private func duplicateBehindSetupRig() async -> ModelRig {
+        let rig = ModelRig()
+        var canvas = F.duplicateSet
+        canvas.displayLink = F.displayLinkOff
+        rig.displays.monitors = canvas
+        await start(rig, monitors: 5)
+        return rig
+    }
+
+    @Test("Карточка второго входа: пока о нём спрашивает строка состояния, у карточки кнопок нет — призыв на странице один")
+    func cardHasNoButtonsWhileTheStatusAsks() async throws {
+        let rig = await duplicateRig()
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle(400)
+        #expect(rig.model.presentation.callToAction?.command == .hideDuplicate(F.middleDuplicate))
+        #expect(await window.frame("duplicate.note.\(F.middleDuplicate.rawValue)") != nil, "«Окна на нём не видны»")
+        #expect(await window.frame("status.callToAction") != nil)
+        #expect(window.frames.frame("duplicate.hide.\(F.middleDuplicate.rawValue)") == nil)
+        #expect(window.frames.frame("duplicate.keep.\(F.middleDuplicate.rawValue)") == nil)
+    }
+
+    @Test("Строка состояния говорит о другом: «Спрятать» на карточке второго входа — обычной кнопкой, доходит до службы один раз; «Это другой монитор» не нажат")
+    func cardHideWhenTheStatusShowsSomethingElse() async throws {
+        let rig = await duplicateBehindSetupRig()
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle(400)
+        #expect(rig.model.presentation.callToAction?.command == .startDisplayLink, "\(rig.model.presentation.title)")
+        let slot = F.middleDuplicate.rawValue
+        let card = try #require(await window.frame("screen.card.\(slot)"))
+        let hide = try #require(await window.frame("duplicate.hide.\(slot)"))
+        let keep = try #require(await window.frame("duplicate.keep.\(slot)"))
+        #expect(card.contains(hide) && card.contains(keep), "кнопки — на карточке второго входа: \(hide) · \(keep) в \(card)")
+        #expect(await window.click("duplicate.hide.\(slot)"))
+        #expect(await eventually { rig.displays.calls.contains(.hideDuplicate(F.middleDuplicate)) })
+        await rig.model.waitForActions()
+        #expect(calls(rig, .hideDuplicate(F.middleDuplicate)) == 1)
+        #expect(calls(rig, .notDuplicate(F.middleDuplicate)) == 0)
+        #expect(calls(rig, .startDisplayLink) == 0, "призыв состояния не нажат")
+        #expect(rig.model.banner?.text == "Спрятала второй вход")
+        #expect(await window.gone("screen.card.\(slot)"), "спрятан — карточки второго входа нет")
+    }
+
+    @Test("Строка состояния говорит о другом: «Это другой монитор» на карточке второго входа доходит до службы один раз; «Спрятать» не нажата")
+    func cardKeepWhenTheStatusShowsSomethingElse() async throws {
+        let rig = await duplicateBehindSetupRig()
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle(400)
+        let slot = F.middleDuplicate.rawValue
+        #expect(await window.click("duplicate.keep.\(slot)"))
+        #expect(await eventually { rig.displays.calls.contains(.notDuplicate(F.middleDuplicate)) })
+        await rig.model.waitForActions()
+        #expect(calls(rig, .notDuplicate(F.middleDuplicate)) == 1)
+        #expect(calls(rig, .hideDuplicate(F.middleDuplicate)) == 0)
+        #expect(rig.model.banner?.text == "Запомнила: это другой монитор")
+        #expect(await window.gone("duplicate.keep.\(slot)"), "решено — кнопок больше нет")
+        #expect(await window.frame("brightness.\(slot)") != nil, "теперь это обычный монитор — полная карточка с яркостью")
+    }
+
+    @Test("Владелец уже решил прятать, а macOS показала второй вход снова: вопроса нет — у карточки «PANO спрячет его сама» и никаких кнопок")
+    func rememberedDuplicateCardHasNoQuestion() async throws {
+        let rig = ModelRig()
+        var canvas = F.duplicateSet
+        canvas.displayLink = F.displayLinkOff
+        for index in canvas.monitors.indices where canvas.monitors[index].duplicateOf != nil {
+            canvas.monitors[index].duplicateHideRemembered = true
+        }
+        rig.displays.monitors = canvas
+        await start(rig, monitors: 5)
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle(400)
+        let slot = F.middleDuplicate.rawValue
+        #expect(rig.model.undecidedDuplicate == nil)
+        #expect(await window.frame("duplicate.note.\(slot)") != nil)
+        #expect(window.frames.frame("duplicate.hide.\(slot)") == nil && window.frames.frame("duplicate.keep.\(slot)") == nil)
+    }
+
     @Test("«Настройки»: спрятанный второй вход — строка «Второй вход TriFold-M спрятан» и «Показать»; нажатие доходит до службы один раз, строка уходит")
     func showFromSettings() async throws {
         let rig = ModelRig()

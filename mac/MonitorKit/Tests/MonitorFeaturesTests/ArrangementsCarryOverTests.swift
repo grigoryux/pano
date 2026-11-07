@@ -103,6 +103,12 @@ struct ArrangementsCarryOverTests {
         #expect(duplicate.model.carryOverSource == nil)
         #expect(!duplicate.model.availability.carryOver)
         #expect(duplicate.model.carryOverHint == "Сначала решите про второй вход TriFold-M")
+        // В шапке до решения — прежние «Первая» и «Вторая» погашенными, с той же подсказкой, а не «+ Новая расстановка».
+        let waiting = duplicate.model.toolbarSpec.arrangements
+        #expect(waiting?.source == .predecessor(setID: F.oldSetID))
+        #expect(waiting?.chips.map(\.name) == ["Первая", "Вторая"])
+        #expect(waiting?.enabled == false && waiting?.offersNew == false)
+        #expect(waiting?.hint == "Сначала решите про второй вход TriFold-M")
         duplicate.model.stop()
 
         let own = knownRig()

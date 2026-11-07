@@ -306,6 +306,58 @@ struct ViewSnapshotTests {
         #expect(windows.count(orangeish) > 150, "окна не на своих местах — в оранжевой рамке")
     }
 
+    @Test("Второй вход монитора — сплошная оранжевая рамка и «второй вход» на плитке (и в легенде); без него оранжевого нет")
+    func duplicateTileIsOrange() throws {
+        let now = MonitorFixtures.referenceNow
+        func orange(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 225 && g > 100 && g < 175 && b < 90 }
+        func canvas(_ model: MonitorsCanvasModel) throws -> Pixels {
+            let output = try #require(render(CanvasCard(canvas: model, now: now).frame(width: 640), width: 640, scheme: .light))
+            return try #require(Pixels(output.image))
+        }
+        let duplicate = try canvas(MonitorFixtures.duplicateSet)
+        #expect(duplicate.count(orange) > 150, "второй вход нарисован оранжевым: \(duplicate.count(orange))")
+        #expect(duplicate.count(isForbiddenSignYellow) == 0)
+        #expect(try canvas(MonitorFixtures.replacedSet).count(orange) < 20, "второй вход спрятан — оранжевого нет")
+    }
+
+    @Test("Пунктир отсутствующего, легший под настоящую плитку, её не перекрашивает: настоящая сверху, её цвет на месте; торчащая часть пунктира видна")
+    func ghostsUnderLiveTiles() throws {
+        let now = MonitorFixtures.referenceNow
+        // Собрано в обход моста (мост такое место вытолкнул бы): ожидаемый монитор лёг на правую нижнюю четверть подключённого.
+        let live = CGRect(x: 0, y: 0, width: 2000, height: 1200)
+        let model = MonitorsCanvasModel(monitors: [
+            CanvasMonitor(slot: "левая", name: "TriFold-L", bounds: live, presence: .active, link: .direct),
+            CanvasMonitor(slot: "средняя", name: "TriFold-M", bounds: live.offsetBy(dx: 1000, dy: 600), presence: .ghost(waitingSince: now.addingTimeInterval(-7))),
+        ])
+        let size = CGSize(width: 600, height: CanvasTransform.height(for: 600, bounds: model.bounds, padding: 0))
+        let output = try #require(render(
+            MonitorsCanvas(canvas: model, now: now, padding: 0).frame(width: size.width, height: size.height),
+            width: size.width, scheme: .light, height: size.height))
+        let pixels = try #require(Pixels(output.image))
+        let transform = CanvasTransform(bounds: model.bounds, fitting: size, padding: 0)
+        func orange(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 200 && g > 90 && g < 190 && b < 150 && r - b > 80 }
+        func orangeCount(in rect: CGRect) -> Int {
+            var total = 0
+            for y in Int(rect.minY.rounded(.up))..<min(pixels.height, Int(rect.maxY)) {
+                for x in Int(rect.minX.rounded(.up))..<min(pixels.width, Int(rect.maxX)) {
+                    let (r, g, b) = pixels.rgb(x, y)
+                    if orange(r, g, b) { total += 1 }
+                }
+            }
+            return total
+        }
+        let tile = transform.canvasRect(live)
+        let ghost = transform.canvasRect(model.monitors[1].bounds)
+        let shared = tile.intersection(ghost).insetBy(dx: 3, dy: 3)
+        #expect(orangeCount(in: shared) == 0, "под настоящей плиткой пунктира и подписи «ждём» не видно: \(orangeCount(in: shared))")
+        // Цвет плитки в общей части — как в свободной от пунктира части той же плитки.
+        let inside = pixels.rgb(Int(shared.midX), Int(shared.midY))
+        let free = pixels.rgb(Int(tile.minX + tile.width * 0.25), Int(tile.minY + tile.height * 0.75))
+        #expect(abs(inside.r - free.r) <= 2 && abs(inside.g - free.g) <= 2 && abs(inside.b - free.b) <= 2, "\(inside) против \(free)")
+        let outside = CGRect(x: tile.maxX, y: ghost.minY, width: ghost.maxX - tile.maxX, height: ghost.height)
+        #expect(orangeCount(in: outside) > 50, "торчащая часть пунктира нарисована: \(orangeCount(in: outside))")
+    }
+
     @Test("Места окон (пунктир, куда встанут) — только в «Что изменится»: без него стол с местами и без них одинаков")
     func ghostsOnlyInPreview() async throws {
         let now = MonitorFixtures.referenceNow

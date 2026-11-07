@@ -79,6 +79,135 @@ struct LiveLayoutTests {
             #expect(Set(cards.map { Int($0.1.minY.rounded()) }).count == 1, "в окне владельца и шире все четыре карточки в один ряд: \(cards.map(\.1))")
         }
     }
+
+    // MARK: Маленькие карточки
+
+    /// Модель запущена, когда мониторов на холсте не четыре (`ModelRig.start` ждёт ровно четыре).
+    static func start(_ rig: ModelRig, monitors count: Int) async {
+        rig.model.start()
+        await rig.model.bootstrapTask?.value
+        _ = await eventually { rig.model.canvas.monitors.count == count && !rig.model.profiles.isEmpty }
+    }
+
+    /// Полные карточки — не уже 200 и не налезают; маленькие — не выше `quietHeight`, с новой строки под всеми полными, той же ширины, не
+    /// налезают; все — в полях страницы.
+    func checkSections(
+        _ window: HiddenWindow, width: Double, live: [String], quiet: [String], quietHeight: CGFloat = 120,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws -> (live: [String: CGRect], quiet: [String: CGRect]) {
+        var full: [String: CGRect] = [:]
+        var small: [String: CGRect] = [:]
+        for slot in live { full[slot] = try #require(await window.frame("screen.card.\(slot)"), "карточка «\(slot)»", sourceLocation: sourceLocation) }
+        for slot in quiet { small[slot] = try #require(await window.frame("screen.card.\(slot)"), "карточка «\(slot)»", sourceLocation: sourceLocation) }
+        let margin = Metrics.pageMargin
+        let bottom = full.values.map(\.maxY).max() ?? 0
+        for (slot, card) in full {
+            #expect(card.width >= 200, "«\(slot)» шириной \(card.width) — сжата при ширине \(width)", sourceLocation: sourceLocation)
+        }
+        for (slot, card) in small {
+            #expect(card.height <= quietHeight, "маленькая «\(slot)» высотой \(card.height) при ширине \(width)", sourceLocation: sourceLocation)
+            #expect(card.minY >= bottom + 13, "маленькая «\(slot)» \(card) не под полными (низ \(bottom)) при ширине \(width)", sourceLocation: sourceLocation)
+            if let reference = full.values.first {
+                #expect(abs(card.width - reference.width) < 1, "«\(slot)» шириной \(card.width), полные — \(reference.width)", sourceLocation: sourceLocation)
+            }
+        }
+        let all = (full.map { ($0.key, $0.value) } + small.map { ($0.key, $0.value) }).sorted { $0.0 < $1.0 }
+        for (index, (slot, card)) in all.enumerated() {
+            #expect(card.minX >= margin - 0.5 && card.maxX <= width - margin + 0.5, "«\(slot)» \(card) заходит в поле страницы при ширине \(width)",
+                    sourceLocation: sourceLocation)
+            for (other, otherCard) in all[(index + 1)...] {
+                #expect(!card.insetBy(dx: 1, dy: 1).intersects(otherCard.insetBy(dx: 1, dy: 1)), "«\(slot)» \(card) налезает на «\(other)» \(otherCard)",
+                        sourceLocation: sourceLocation)
+            }
+        }
+        return (full, small)
+    }
+
+    @Test("Мониторов нет на месте: подключённые — полными карточками, неподключённые и второй вход — маленькими, с новой строки под ними, в полях страницы; строки маленьких — внутри своей карточки", arguments: [660.0, 718.0, 760.0, 946.0, 980.0, 1120.0, 1320.0, 1600.0])
+    func absentCardsCompact(width: Double) async throws {
+        // Три монитора не подключены, DisplayLink Manager выключен: самая высокая маленькая карточка — с подсказкой о нём.
+        do {
+            let canvas = MonitorFixtures.missingThree(displayLinkOff: true)
+            let rig = ModelRig(display: DisplayLayerState(status: .incomplete(have: 1, want: 4), hasProfile: true, setIsComplete: false))
+            rig.displays.monitors = canvas
+            rig.windows.ghostList = canvas.ghosts
+            rig.windows.desksSnapshot = canvas.desks
+            await rig.start()
+            rig.model.windowAppeared()
+            let window = stage(rig, size: NSSize(width: width, height: 1600))
+            await window.settle(800)
+            let cards = try await checkSections(window, width: width, live: ["ноутбук"], quiet: ["левая", "средняя", "правая"])
+            for (slot, card) in cards.quiet {
+                let line = try #require(await window.frame("screen.waiting.\(slot)"), "у «\(slot)» — сколько окон ждёт")
+                #expect(card.insetBy(dx: -1, dy: -1).contains(line), "«\(slot)»: строка окон \(line) вылезает из карточки \(card)")
+                #expect(window.frames.frame("brightness.\(slot)") == nil && window.frames.frame("resolution.\(slot)") == nil, "у «\(slot)» нет яркости и разрешения")
+            }
+            let hint = try #require(await window.frame("monitor.displayLinkOff.правая"), "у правой — «Выключен DisplayLink Manager»")
+            let right = try #require(cards.quiet["правая"])
+            #expect(right.insetBy(dx: -1, dy: -1).contains(hint), "подсказка \(hint) вылезает из карточки \(right)")
+            #expect(hint.height < 20, "подсказка в одну строку: \(hint)")
+            #expect(window.frames.frame("monitor.displayLinkOff.левая") == nil, "левая — напрямую: подсказки нет")
+            window.close(); rig.model.stop()
+        }
+        // Новый тройной с непроверенным вторым входом: состояние спрашивает «Спрятать?» — у маленькой карточки второго входа кнопок нет.
+        do {
+            let rig = ModelRig(display: MonitorFixtures.replacedSetDisplay, windows: MonitorFixtures.replacedSetWindowState)
+            rig.displays.monitors = MonitorFixtures.duplicateSet
+            await Self.start(rig, monitors: 5)
+            rig.model.windowAppeared()
+            let window = stage(rig, size: NSSize(width: width, height: 1600))
+            await window.settle(800)
+            let duplicate = MonitorFixtures.middleDuplicate.rawValue
+            _ = try await checkSections(window, width: width, live: Self.slots, quiet: [duplicate])
+            #expect(await window.frame("duplicate.note.\(duplicate)") != nil, "«Окна на нём не видны»")
+            #expect(window.frames.frame("duplicate.hide.\(duplicate)") == nil, "«Спрятать» — только в строке состояния: призыв один")
+            #expect(window.frames.frame("brightness.\(duplicate)") == nil && window.frames.frame("resolution.\(duplicate)") == nil)
+            // Подпись не обрезана: шириной ровно в один из вариантов целиком («…через Display…» на 760 было браком).
+            let caption = try #require(await window.frame("monitor.link.\(duplicate)"))
+            let whole = ["второй вход · через DisplayLink", "второй вход"].map {
+                NSHostingView(rootView: Text($0).font(.system(size: 11)).lineLimit(1)).fittingSize.width
+            }
+            #expect(whole.contains { abs($0 - caption.width) < 1.5 }, "подпись второго входа обрезана: \(caption.width) против \(whole) при ширине \(width)")
+            window.close(); rig.model.stop()
+        }
+        // Состояние говорит о другом (DisplayLink Manager выключен): у второго входа свои «Спрятать» и «Это другой монитор» — внутри
+        // карточки, и она всё равно маленькая.
+        do {
+            var canvas = MonitorFixtures.duplicateSet
+            canvas.displayLink = MonitorFixtures.displayLinkOff
+            let rig = ModelRig(display: MonitorFixtures.replacedSetDisplay, windows: MonitorFixtures.replacedSetWindowState)
+            rig.displays.monitors = canvas
+            await Self.start(rig, monitors: 5)
+            rig.model.windowAppeared()
+            let window = stage(rig, size: NSSize(width: width, height: 1600))
+            await window.settle(800)
+            let duplicate = MonitorFixtures.middleDuplicate.rawValue
+            let cards = try await checkSections(window, width: width, live: Self.slots, quiet: [duplicate], quietHeight: 150)
+            let card = try #require(cards.quiet[duplicate])
+            for part in ["duplicate.note", "duplicate.hide", "duplicate.keep"] {
+                let frame = try #require(await window.frame("\(part).\(duplicate)"), "«\(part)» нарисована")
+                #expect(card.insetBy(dx: -1, dy: -1).contains(frame), "«\(part)» \(frame) вылезает из карточки \(card) при ширине \(width)")
+            }
+            window.close(); rig.model.stop()
+        }
+    }
+}
+
+/// Столы заготовки владельца на других мониторах: каждое окно — в тех же долях своего монитора, на его новом месте (иначе окна прежних
+/// координат лежали бы мимо плиток).
+func desks(_ desks: DesksSnapshot, movedTo canvas: MonitorsCanvasModel) -> DesksSnapshot {
+    let old = Dictionary(uniqueKeysWithValues: MonitorFixtures.monitors().map { ($0.slot, $0.bounds) })
+    var copy = desks
+    copy.windows = desks.windows.compactMap { window in
+        guard let from = old[window.slot], let to = canvas.monitor(for: window.slot)?.bounds else { return nil }
+        var moved = window
+        moved.frame = CGRect(
+            x: to.minX + (window.frame.minX - from.minX) / from.width * to.width,
+            y: to.minY + (window.frame.minY - from.minY) / from.height * to.height,
+            width: window.frame.width / from.width * to.width, height: window.frame.height / from.height * to.height)
+        return moved
+    }
+    return copy
 }
 
 /// Снимки настоящего окна в PNG — смотреть глазами: страница на разных ширинах, правые панели, панель из строки меню, состояния,
@@ -209,6 +338,75 @@ struct LiveWindowRenders {
             await popover.settle(900)
             shoot(popover, "menu-\(name)")
             popover.close()
+            rig.model.stop()
+        }
+    }
+
+    @Test("Мониторы не на месте: три монитора отсутствуют, новый тройной с непроверенным вторым входом, пунктир вытолкнут из-под плитки", arguments: [
+        (1120.0, "dark"), (760.0, "dark"), (1120.0, "light"),
+    ])
+    func monitorStates(width: Double, theme: String) async {
+        let suffix = "\(Int(width))" + (theme == "dark" ? "" : "-\(theme)")
+        let height = width < 1000 ? 1700.0 : 1300.0
+        /// Панель из строки меню того же состояния (малый холст: подписи — места) — один раз, в тёмной теме.
+        func popover(_ rig: ModelRig, _ name: String) async {
+            guard width == 1120, theme == "dark" else { return }
+            let panel = HiddenWindow(
+                MenuPopover(model: rig.model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
+                size: NSSize(width: MenuPopover.width, height: 700))
+            themed(panel, theme)
+            await panel.settle(900)
+            shoot(panel, "menu-\(name)")
+            panel.close()
+        }
+        do {
+            let canvas = MonitorFixtures.missingThree(displayLinkOff: true)
+            let rig = ModelRig(display: DisplayLayerState(status: .incomplete(have: 1, want: 4), hasProfile: true, setIsComplete: false))
+            rig.displays.monitors = canvas
+            rig.windows.ghostList = canvas.ghosts
+            rig.windows.desksSnapshot = canvas.desks
+            await rig.start()
+            rig.model.windowAppeared()
+            let window = stage(rig, size: NSSize(width: width, height: height))
+            themed(window, theme)
+            await window.settle(1000)
+            shoot(window, "state-missing-three-\(suffix)")
+            window.close()
+            await popover(rig, "missing-three")
+            rig.model.stop()
+        }
+        do {
+            let canvas = MonitorFixtures.duplicateSet
+            let rig = ModelRig(display: MonitorFixtures.replacedSetDisplay, windows: MonitorFixtures.replacedSetWindowState)
+            rig.displays.monitors = canvas
+            rig.displays.profileList = MonitorFixtures.replacedSetProfiles()
+            rig.windows.infoList = MonitorFixtures.replacedSetWindowProfiles()
+            rig.windows.desksSnapshot = desks(crowdedDesks(), movedTo: canvas)
+            await LiveLayoutTests.start(rig, monitors: 5)
+            rig.model.windowAppeared()
+            let window = stage(rig, size: NSSize(width: width, height: height))
+            themed(window, theme)
+            await window.settle(1000)
+            shoot(window, "state-new-duplicate-\(suffix)")
+            window.close()
+            await popover(rig, "new-duplicate")
+            rig.model.stop()
+        }
+        do {
+            let canvas = MonitorFixtures.ghostShifted
+            let rig = ModelRig(display: DisplayLayerState(
+                status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false))
+            rig.displays.monitors = canvas
+            rig.windows.ghostList = canvas.ghosts
+            rig.windows.desksSnapshot = canvas.desks
+            await rig.start()
+            rig.model.windowAppeared()
+            let window = stage(rig, size: NSSize(width: width, height: height))
+            themed(window, theme)
+            await window.settle(1000)
+            shoot(window, "state-ghost-shifted-\(suffix)")
+            window.close()
+            await popover(rig, "ghost-shifted")
             rig.model.stop()
         }
     }

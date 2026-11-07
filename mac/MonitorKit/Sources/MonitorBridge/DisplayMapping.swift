@@ -75,6 +75,10 @@ enum DisplayMapping {
     /// Экраны на холсте: подключённые, выключенные (закрытая крышка) и «призраки» — экраны профиля, которых сейчас нет. Видеоповтор не
     /// рисуется: своего места на рабочем столе у него нет (и призраком тоже — он подключён). Окна на холст добавляет слой окон.
     ///
+    /// Выключенные и призраки стоят по сохранённой раскладке, но не поверх подключённых: раскладка сдвигается так, как сдвинулись общие
+    /// с ней подключённые мониторы, а место, всё равно легшее на плитку, выталкивается рядом (`AbsentMonitorLayout`). Рамка холста —
+    /// по расставленным местам.
+    ///
     /// Второй вход монитора (`DuplicateSuspicion`): у его плитки — место оригинала (`duplicateOf`), а если владелец уже решил «прятать»,
     /// а macOS снова его показала, — `duplicateHideRemembered`. Решение «это другой монитор» снимает пометку. Спрятанный второй вход не
     /// рисуется, у оригинала — `hiddenDuplicate` («Показать» в «Настройках»).
@@ -89,16 +93,20 @@ enum DisplayMapping {
         let slots = slotsByDisplay(snapshot: snapshot, document: document, connections: connections)
 
         var monitors: [CanvasMonitor] = []
+        // Нарисованные по сохранённой раскладке (выключенные и призраки): номер плитки и раскладка, откуда её место.
+        var away: [(index: Int, source: DisplayProfile)] = []
         for display in snapshot.displays where display.mirrorOf == nil {
             guard let slot = slots[display.runtimeID] else { continue }
             if display.isActive {
                 monitors.append(CanvasMonitor(
                     slot: slot, name: label(for: display), bounds: display.bounds, presence: .active, isBuiltIn: display.evidence.isBuiltin,
                     nameless: !display.evidence.isBuiltin && display.evidence.name.isEmpty))
-            } else if let layout = savedLayout(for: slot, in: document) {
+            } else if let saved = savedLayout(for: slot, in: document) {
                 // Выключенный экран система рисует где попало; ставим его туда, где он стоит в сохранённой раскладке.
+                away.append((monitors.count, saved.profile))
                 monitors.append(CanvasMonitor(
-                    slot: slot, name: label(for: display), bounds: frame(of: layout), presence: .inactive, isBuiltIn: display.evidence.isBuiltin))
+                    slot: slot, name: label(for: display), bounds: frame(of: saved.layout), presence: .inactive,
+                    isBuiltIn: display.evidence.isBuiltin))
             }
         }
         if let profile {
@@ -110,15 +118,50 @@ enum DisplayMapping {
             // Выключенный экран (закрытая крышка) уже нарисован как выключенный: второго, пунктирного, не нужно.
             for layout in profile.layouts
             where !present.contains(layout.token) && !shown.contains(layout.slot) && !switchedOff.contains(layout.token) {
-                // Экран из профиля, которого сейчас нет: пунктиром на сохранённом месте; «ждём» — только пока набор собирается.
+                // Экран из профиля, которого сейчас нет: пунктиром по сохранённой раскладке; «ждём» — только пока набор собирается.
+                away.append((monitors.count, profile))
                 monitors.append(CanvasMonitor(
                     slot: layout.slot, name: label(for: layout), bounds: frame(of: layout), presence: .ghost(waitingSince: waitingSince),
                     isBuiltIn: layout.slot == "ноутбук"))
             }
         }
         markDuplicates(&monitors, snapshot: snapshot, document: document, slots: slots, connections: connections)
+        placeAway(&monitors, away: away, snapshot: snapshot, ghostsProfile: profile)
         monitors.sort { ($0.bounds.minX, $0.bounds.minY, $0.slot) < ($1.bounds.minX, $1.bounds.minY, $1.slot) }
         return MonitorsCanvasModel(monitors: monitors, ghosts: [])
+    }
+
+    /// Выключенные и призраки — рядом с подключёнными, а не поверх них (`AbsentMonitorLayout`). Сдвиг — по общим подключённым мониторам
+    /// ТОЙ раскладки, откуда взято место: у призраков это профиль набора, а выключенный экран берёт место из самой свежей раскладки, где он
+    /// есть, — у неё может быть своя система координат (другой главный экран). Первой расставляется раскладка призраков, затем остальные
+    /// от свежей к старой; уже расставленные места — препятствия для следующих.
+    private static func placeAway(
+        _ monitors: inout [CanvasMonitor], away: [(index: Int, source: DisplayProfile)], snapshot: DisplaySnapshot,
+        ghostsProfile: DisplayProfile?
+    ) {
+        guard !away.isEmpty else { return }
+        var sources: [DisplayProfile] = []
+        for entry in away where !sources.contains(where: { $0.id == entry.source.id }) { sources.append(entry.source) }
+        sources.sort { left, right in
+            if (left.id == ghostsProfile?.id) != (right.id == ghostsProfile?.id) { return left.id == ghostsProfile?.id }
+            if left.savedAt != right.savedAt { return left.savedAt > right.savedAt }
+            return left.id.uuidString < right.id.uuidString
+        }
+        var obstacles = monitors.filter { $0.presence == .active }.map(\.bounds)
+        for source in sources {
+            let entries = away.filter { $0.source.id == source.id }
+            // Общие мониторы — экраны этой раскладки, которые сейчас на рабочем столе (`bind` берёт только их).
+            let anchors = ProfileMatcher.bind(snapshot: snapshot, profile: source).compactMap { binding in
+                binding.display.map { (saved: frame(of: binding.layout), live: $0.bounds) }
+            }
+            let placed = AbsentMonitorLayout.place(
+                entries.map { (id: monitors[$0.index].slot, saved: monitors[$0.index].bounds) }, live: obstacles, anchors: anchors)
+            for entry in entries {
+                guard let rect = placed[monitors[entry.index].slot] else { continue }
+                monitors[entry.index].bounds = rect
+                obstacles.append(rect)
+            }
+        }
     }
 
     /// Пометки второго входа на плитках (см. `canvas`).
@@ -312,11 +355,12 @@ enum DisplayMapping {
         return layout.slot == "ноутбук" ? builtInLabel : layout.slot.rawValue
     }
 
-    /// Где место стоит в самой свежей раскладке, в которой оно есть (выключенному экрану своей раскладки может и не быть).
-    private static func savedLayout(for slot: SlotID, in document: LayoutDocument) -> SlotLayout? {
+    /// Где место стоит в самой свежей раскладке, в которой оно есть (выключенному экрану своей раскладки может и не быть), и сама эта
+    /// раскладка: по её общим подключённым мониторам место сдвигается на холсте (`placeAway`).
+    private static func savedLayout(for slot: SlotID, in document: LayoutDocument) -> (layout: SlotLayout, profile: DisplayProfile)? {
         document.profiles
             .sorted { $0.savedAt > $1.savedAt }
-            .lazy.compactMap { profile in profile.layouts.first { $0.slot == slot } }
+            .lazy.compactMap { profile in profile.layouts.first { $0.slot == slot }.map { (layout: $0, profile: profile) } }
             .first
     }
 

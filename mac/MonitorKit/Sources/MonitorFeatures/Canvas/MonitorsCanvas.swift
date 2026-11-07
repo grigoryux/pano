@@ -8,7 +8,9 @@ import SwiftUI
 // На плитке — НАСТОЯЩИЕ окна стола мини-окнами со значками приложений, в их размерах и местах, сзади наперёд; окно не на своём
 // месте — в оранжевой рамке. Плитка показывает открытый стол экрана или тот, что владелец выбрал точкой у нижнего края плитки.
 // Сохранённые места окон (призраки) видны только в «Что изменится» и только для показанного стола: оранжевый пунктир — куда
-// встанет окно; его можно перетащить, новое место запомнится. Отсутствующий экран — серый пунктир, ожидаемый — оранжевый.
+// встанет окно; его можно перетащить, новое место запомнится. Отсутствующий экран — серый пунктир, ожидаемый — оранжевый; они стоят
+// рядом с подключёнными и лежат ПОД ними (слои — `scene`). Второй вход монитора (тот же монитор ещё раз, через DisplayLink, невидимый) —
+// почти пустая плитка в сплошной оранжевой рамке: он подключён, но его не видно. Подпись — на светлой капсуле у каждой плитки.
 //
 // ⚠️ Ничего на AppKit (ImageRenderer рисует такое «запрещающим знаком»): только фигуры, текст, картинки и жесты.
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -116,36 +118,32 @@ struct MonitorsCanvas: View {
 
     // MARK: Сцена
 
+    /// Слои снизу вверх: мониторы, которых нет на рабочем столе (плитка, подпись, запомненные окна) → настоящие плитки → их окна →
+    /// их подписи и затемнение → места окон в «Что изменится» → точки столов. Отсутствующий мост ставит рядом с настоящими
+    /// (`AbsentMonitorLayout`), а если место всё же легло под плитку (листы, заготовки), настоящая закрывает его, а не наоборот: пунктир
+    /// прежних мониторов поверх подключённых и подписи друг на друге (владелец 07.11.2026) больше не получатся.
     private func scene(in size: CGSize) -> some View {
         let transform = CanvasTransform(bounds: canvas.bounds, fitting: size, padding: padding)
         let screens = canvas.monitors.map { WindowDrag.Screen(slot: $0.slot, bounds: $0.bounds) }
         let highlighted = active?.drag.landing?.slot
+        let live = canvas.monitors.filter { $0.presence == .active }
+        let away = canvas.monitors.filter { $0.presence != .active }
         return ZStack(alignment: .topLeading) {
-            ForEach(canvas.monitors) { monitor in
-                ScreenTile(
-                    monitor: monitor, rect: transform.canvasRect(monitor.bounds), highlighted: highlighted == monitor.slot,
-                    attention: monitor.isGhost && monitor.slot == unrecognized)
-                    .allowsHitTesting(false)
+            ForEach(away) { monitor in
+                tile(monitor, transform: transform, highlighted: highlighted)
+                overlay(monitor, transform: transform)
+            }
+            ForEach(live) { monitor in
+                tile(monitor, transform: transform, highlighted: highlighted)
             }
             if !compact {
-                ForEach(canvas.monitors) { monitor in
-                    if monitor.presence == .active {
-                        windowsLayer(monitor, transform: transform)
-                            .allowsHitTesting(false)
-                    }
+                ForEach(live) { monitor in
+                    windowsLayer(monitor, transform: transform)
+                        .allowsHitTesting(false)
                 }
             }
-            ForEach(canvas.monitors) { monitor in
-                // Подписи и затемнение поверх окон нажатий не ловят.
-                ScreenOverlay(
-                    monitor: monitor, rect: transform.canvasRect(monitor.bounds), now: now,
-                    dimming: dimming[monitor.slot.rawValue] ?? 0,
-                    desktops: canvas.desktops(for: monitor.slot), shownDesktop: shownDesktop(monitor.slot),
-                    viewingOther: viewedDesktops[monitor.slot] != nil,
-                    remembered: monitor.isGhost ? canvas.ghosts.filter { $0.slot == monitor.slot } : [],
-                    icons: icons, compact: compact, unrecognized: monitor.isGhost && monitor.slot == unrecognized
-                )
-                .allowsHitTesting(false)
+            ForEach(live) { monitor in
+                overlay(monitor, transform: transform)
             }
             if showsGhosts, !compact {
                 ForEach(movingGhosts) { ghost in
@@ -155,8 +153,8 @@ struct MonitorsCanvas: View {
                 }
             }
             if !showsGhosts {
-                ForEach(canvas.monitors) { monitor in
-                    if monitor.presence == .active, let desktops = canvas.desktops(for: monitor.slot), desktops.desktops.count > 1 {
+                ForEach(live) { monitor in
+                    if let desktops = canvas.desktops(for: monitor.slot), desktops.desktops.count > 1 {
                         DesktopDots(
                             slot: monitor.slot, desktops: desktops.desktops, shown: shownDesktop(monitor.slot),
                             rect: transform.canvasRect(monitor.bounds), compact: compact, icons: icons, onSelect: onSelectDesktop
@@ -170,6 +168,26 @@ struct MonitorsCanvas: View {
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .coordinateSpace(name: Self.space)
+    }
+
+    private func tile(_ monitor: CanvasMonitor, transform: CanvasTransform, highlighted: SlotID?) -> some View {
+        ScreenTile(
+            monitor: monitor, rect: transform.canvasRect(monitor.bounds), highlighted: highlighted == monitor.slot,
+            attention: monitor.isGhost && monitor.slot == unrecognized)
+            .allowsHitTesting(false)
+    }
+
+    /// Подпись, примечание, затемнение и запомненные окна отсутствующего. Поверх окон нажатий не ловят.
+    private func overlay(_ monitor: CanvasMonitor, transform: CanvasTransform) -> some View {
+        ScreenOverlay(
+            monitor: monitor, rect: transform.canvasRect(monitor.bounds), now: now,
+            dimming: dimming[monitor.slot.rawValue] ?? 0,
+            desktops: canvas.desktops(for: monitor.slot), shownDesktop: shownDesktop(monitor.slot),
+            viewingOther: viewedDesktops[monitor.slot] != nil,
+            remembered: monitor.isGhost ? canvas.ghosts.filter { $0.slot == monitor.slot } : [],
+            icons: icons, compact: compact, unrecognized: monitor.isGhost && monitor.slot == unrecognized
+        )
+        .allowsHitTesting(false)
     }
 
     /// Окна показанного стола экрана, сзади наперёд, обрезанные по плитке. Значок каждого — в видимой части окна (`IconPlacement`).
@@ -248,7 +266,8 @@ enum DeskTones {
 
 // MARK: - Экран
 
-/// Сам экран: ровная плитка в рамке. Главный — с полоской строки меню. Выключенный — тусклый, отсутствующий — пунктир.
+/// Сам экран: ровная плитка в рамке. Главный — с полоской строки меню. Выключенный — тусклый, отсутствующий — пунктир. Второй вход
+/// монитора — почти пустой, в сплошной оранжевой рамке: он подключён (не пунктир), но картинки на нём не видно.
 private struct ScreenTile: View {
     let monitor: CanvasMonitor
     let rect: CGRect
@@ -261,6 +280,10 @@ private struct ScreenTile: View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack(alignment: .top) {
             switch monitor.presence {
+            case .active where monitor.duplicateOf != nil:
+                // Без полоски строки меню: главным второй вход не бывает, а полоска читалась бы как «тут рабочий стол».
+                shape.fill(Color.primary.opacity(0.03))
+                shape.strokeBorder(Palette.orange, lineWidth: 1.5)
             case .active:
                 shape.fill(DeskTones.screen)
                 if monitor.bounds.origin == .zero {
@@ -333,7 +356,8 @@ private struct MiniWindow: View {
     }
 }
 
-/// Поверх окон: имя экрана, номер показанного стола (когда это не открытый), примечание («ждём · 7 с») и затемнение.
+/// Поверх окон: имя экрана, номер показанного стола (когда это не открытый), примечание («ждём · 7 с», «второй вход») и затемнение. У
+/// отсутствующего — ещё его запомненные окна; он лежит под настоящими плитками (`MonitorsCanvas.scene`).
 private struct ScreenOverlay: View {
     let monitor: CanvasMonitor
     let rect: CGRect
@@ -360,12 +384,18 @@ private struct ScreenOverlay: View {
                 RoundedRectangle(cornerRadius: monitor.isBuiltIn ? 9 : 7, style: .continuous)
                     .fill(Color.black.opacity(Double(dimming) / 100))
             }
-            // На узкой плитке подпись стола уходит целиком, а имя экрана остаётся: какой стол показан, видно и по точкам.
-            // Не узнанный в малом виде — пунктир без подписи: безымянный монитор стоит поверх него, и подписи легли бы одна на другую.
+            // Не узнанный в малом виде — пунктир без подписи: безымянный монитор мог стоять поверх него, и подписи легли бы одна на другую.
             if !(compact && unrecognized) {
+                // Первый вариант, который влез по ширине плитки (`ViewThatFits` строит все, показывает первый влезший, иначе последний).
                 ViewThatFits(in: .horizontal) {
-                    label(note: note)
-                    label(note: monitor.presence == .active ? nil : note)
+                    ForEach(Array(labelVariants.enumerated()), id: \.offset) { _, variant in
+                        if variant.title == nil, variant.note == nil {
+                            // Не влезло даже коротко — без подписи: обрезанное «вт…» ничего не говорит (кто это, говорят состояние и озвучка).
+                            Color.clear.frame(width: 0, height: 0)
+                        } else {
+                            label(title: variant.title, note: variant.note)
+                        }
+                    }
                 }
                 .padding(compact ? 4 : 6)
             }
@@ -376,15 +406,39 @@ private struct ScreenOverlay: View {
         .accessibilityLabel(accessibilityText)
     }
 
-    private func label(note: (text: String, tone: AnyShapeStyle)?) -> some View {
+    private typealias Note = (text: String, tone: AnyShapeStyle)
+
+    /// Имя на плитке: на странице — из паспорта, в малом виде — место. У второго входа в малом виде — место оригинала («средняя»): номер
+    /// «средняя 2» владельцу ничего не говорит.
+    private var title: String {
+        compact ? (monitor.duplicateOf ?? monitor.slot).rawValue : monitor.name
+    }
+
+    /// Подписи от полной к короткой. На узкой плитке примечание уходит целиком, а имя экрана остаётся: какой стол показан, видно и по
+    /// точкам, а что монитора нет — по пунктиру (прежде у пунктира уходило имя: «с… 7 с» в панели из строки меню). У второго входа
+    /// наоборот — остаётся примечание («второй вход», затем «второй»): имя у него то же, что у оригинала, и без примечания плитка
+    /// выглядела бы самой средней; не влезло и «второй» — подписи нет (`nil, nil`), плитку объясняет сплошная оранжевая рамка.
+    private var labelVariants: [(title: String?, note: Note?)] {
+        if monitor.presence == .active, monitor.duplicateOf != nil {
+            let short = Self.duplicateNote(compact: true)
+            return [(title, note), (nil, note), (nil, short), (nil, nil)]
+        }
+        return [(title, note), (title, nil)]
+    }
+
+    /// Подпись на капсуле-подложке — у каждой плитки, в том числе у пунктирной и выключенной (прежде у них подложки не было, и подпись
+    /// отсутствующего сливалась с тем, что рядом).
+    private func label(title: String?, note: Note?) -> some View {
         HStack(spacing: 4) {
-            if monitor.isBuiltIn, !compact {
-                Image(systemName: PanoIcon.builtInDisplay)
-                    .font(.system(size: 10, weight: .semibold))
+            if let title {
+                if monitor.isBuiltIn, !compact {
+                    Image(systemName: PanoIcon.builtInDisplay)
+                        .font(.system(size: 10, weight: .semibold))
+                }
+                Text(title)
+                    .font(.system(size: compact ? 10 : 10.5, weight: .semibold))
+                    .lineLimit(1)
             }
-            Text(compact ? monitor.slot.rawValue : monitor.name)
-                .font(.system(size: compact ? 10 : 10.5, weight: .semibold))
-                .lineLimit(1)
             if let note {
                 Text(note.text)
                     .font(.system(size: 10, weight: .medium))
@@ -395,12 +449,19 @@ private struct ScreenOverlay: View {
         .foregroundStyle(monitor.isGhost ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
         .padding(.horizontal, compact ? 5 : 7)
         .padding(.vertical, compact ? 2 : 3)
-        .background(Capsule().fill(monitor.presence == .active ? AnyShapeStyle(DeskTones.label) : AnyShapeStyle(Color.clear)))
+        .background(Capsule().fill(DeskTones.label))
+    }
+
+    /// Примечание второго входа: «второй вход», в малом виде — «второй».
+    private static func duplicateNote(compact: Bool) -> Note {
+        (compact ? "второй" : "второй вход", AnyShapeStyle(Palette.orange))
     }
 
     /// Подпись рядом с именем: состояние экрана, а у подключённого — какой стол показан (когда столов больше одного).
-    private var note: (text: String, tone: AnyShapeStyle)? {
+    private var note: Note? {
         switch monitor.presence {
+        case .active where monitor.duplicateOf != nil:
+            return Self.duplicateNote(compact: compact)
         case .active:
             // Стол называется, только когда плитка показывает НЕоткрытый (номер цветом акцента, как выбранное; оранжевый на столе —
             // только «не на своём месте»). Открытый и так отмечен в полоске столов под плиткой — «· стол 1» на каждой плитке был повтором.
@@ -423,11 +484,13 @@ private struct ScreenOverlay: View {
         let size = RussianText.size(Int(monitor.bounds.width.rounded()), Int(monitor.bounds.height.rounded()))
         let state: String
         switch monitor.presence {
+        case .active where monitor.duplicateOf != nil: state = "второй вход через DisplayLink, его не видно"
         case .active: state = "подключён"
         case .inactive: state = "выключен"
         case .ghost: state = unrecognized ? "не узнан" : "не подключён"
         }
-        var text = "\(monitor.name), \(monitor.slot.rawValue), \(size), \(state)"
+        // У второго входа место — оригинала («средняя»): «средняя 2» владельцу ничего не говорит.
+        var text = "\(monitor.name), \((monitor.duplicateOf ?? monitor.slot).rawValue), \(size), \(state)"
         if let desktops, desktops.desktops.count > 1, let shown = desktops.desktops.first(where: { $0.id == shownDesktop }) {
             text += viewingOther ? ", показан \(DesktopNames.long(shown)) (не открыт)" : ", открыт \(DesktopNames.long(shown))"
         }

@@ -92,8 +92,8 @@ public struct CanvasMonitor: Sendable, Equatable, Identifiable {
         case active
         /// Подключён, но выключен (например, закрытая крышка ноутбука).
         case inactive
-        /// Есть в сохранённом наборе, но сейчас не подключён — рисуется пунктиром. `waitingSince` — ждём его с этого
-        /// момента (панель DisplayLink собирается позже остальных); `nil` — не ждём.
+        /// Есть в сохранённом наборе, но сейчас не подключён — рисуется пунктиром рядом с подключёнными, не поверх них
+        /// (`AbsentMonitorLayout`). `waitingSince` — ждём его с этого момента (панель DisplayLink собирается позже остальных); `nil` — не ждём.
         case ghost(waitingSince: Date?)
     }
 
@@ -446,7 +446,9 @@ public struct MonitorsCanvasModel: Sendable, Equatable {
 
     public static let empty = MonitorsCanvasModel()
 
-    /// Объединение границ всех экранов; у пустого холста — нулевой прямоугольник.
+    /// Объединение границ всех экранов; у пустого холста — нулевой прямоугольник. Отсутствующие и выключенные в этих границах уже
+    /// расставлены мостом рядом с подключёнными (`AbsentMonitorLayout`): по этой рамке строится холст (`CanvasTransform`), и по тем же
+    /// местам перетаскиваются призраки окон.
     public var bounds: CGRect {
         let union = monitors.reduce(CGRect.null) { $0.union($1.bounds) }
         return union.isNull ? .zero : union

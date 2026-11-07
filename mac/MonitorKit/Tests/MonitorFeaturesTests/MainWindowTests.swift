@@ -513,8 +513,8 @@ struct MainWindowTests {
         #expect(window.frames.frame("ghost.w1") == nil, "окно на своём месте пунктиром не рисуется")
         #expect(await window.click("preview.close"))
         #expect(await eventually { rig.model.preview == nil })
-        await window.settle(300)
-        #expect(window.frames.frame("ghost.w6") == nil, "закрыли — места окон ушли со стола")
+        // Места окон уходят анимацией (до полсекунды): ждём, пока рамка правда исчезнет, а не фиксированную паузу.
+        #expect(await window.gone("ghost.w6"), "закрыли — места окон ушли со стола")
 
         #expect(await window.click("action.previewChanges"))
         #expect(await eventually { rig.model.preview != nil })

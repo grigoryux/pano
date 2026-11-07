@@ -390,3 +390,64 @@ extension DisplayMappingTests {
         #expect(!plain.monitors.contains { $0.hiddenDuplicate })
     }
 }
+
+// MARK: - Отсутствующие рядом с подключёнными (07.11.2026)
+
+extension DisplayMappingTests {
+    /// Плитки на рабочем столе (подключённые).
+    private func activeTiles(_ canvas: MonitorsCanvasModel) -> [CanvasMonitor] {
+        canvas.monitors.filter { $0.presence == .active }
+    }
+
+    @Test("macOS поставила левую на место средней, а средней нет: пунктир средней не лежит ни на одной подключённой плитке, размер прежний")
+    func ghostPushedFromUnderLiveTile() async throws {
+        let snapshot = Screens.snapshot([Screens.builtin(), Screens.left(origin: CGPoint(x: 0, y: -1280)), Screens.right()])
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: Date(timeIntervalSince1970: 7))
+        let ghost = try #require(canvas.monitor(for: "средняя"))
+        #expect(ghost.isGhost)
+        #expect(ghost.bounds.size == CGSize(width: 2048, height: 1280))
+        for tile in activeTiles(canvas) {
+            #expect(!AbsentMonitorLayout.overlaps(ghost.bounds, tile.bounds), "пунктир \(ghost.bounds) лежит на «\(tile.slot)» \(tile.bounds)")
+        }
+        #expect(ghost.bounds != CGRect(x: 0, y: -1280, width: 2048, height: 1280), "сохранённое место занято левой — пунктир рядом")
+        #expect(canvas.bounds.contains(ghost.bounds), "рамка холста — по расставленным местам")
+    }
+
+    @Test("Сменился главный монитор (строка меню на левой): все координаты сдвинулись — пунктир правой сдвинут так же и стоит где стоял относительно остальных")
+    func ghostsFollowTheMainDisplay() async throws {
+        let shift = CGVector(dx: 2048, dy: 1280)
+        let snapshot = Screens.snapshot(
+            [
+                Screens.builtin().movedTo(CGPoint(x: shift.dx, y: shift.dy)), Screens.left(origin: .zero),
+                Screens.middle(origin: CGPoint(x: shift.dx, y: 0)),
+            ],
+            main: 2)
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: nil)
+        let ghost = try #require(canvas.monitor(for: "правая"))
+        #expect(ghost.isGhost)
+        #expect(ghost.bounds == CGRect(x: 2056, y: -1421, width: 2560, height: 1600).offsetBy(dx: shift.dx, dy: shift.dy), "\(ghost.bounds)")
+        let laptop = try #require(canvas.monitor(for: "ноутбук"))
+        #expect(ghost.bounds.minX - laptop.bounds.minX == 2056 && ghost.bounds.minY - laptop.bounds.minY == -1421, "как в сохранённой раскладке")
+        for tile in activeTiles(canvas) {
+            #expect(!AbsentMonitorLayout.overlaps(ghost.bounds, tile.bounds), "пунктир лежит на «\(tile.slot)»")
+        }
+    }
+
+    @Test("Крышка закрыта, главной стала правая: выключенный ноутбук — там, где он стоит относительно панелей, а не поверх правой")
+    func closedLidFollowsTheMainDisplay() async throws {
+        let shift = CGVector(dx: -2056, dy: 1421)
+        let snapshot = Screens.snapshot(
+            [
+                Screens.builtin(active: false), Screens.left(origin: CGPoint(x: -2048 + shift.dx, y: -1280 + shift.dy)),
+                Screens.middle(origin: CGPoint(x: shift.dx, y: -1280 + shift.dy)), Screens.right(origin: .zero),
+            ],
+            main: 10)
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: try await document(), waitingSince: nil)
+        let laptop = try #require(canvas.monitor(for: "ноутбук"))
+        #expect(laptop.presence == .inactive)
+        #expect(laptop.bounds == CGRect(x: 0, y: 0, width: 2056, height: 1329).offsetBy(dx: shift.dx, dy: shift.dy), "\(laptop.bounds)")
+        for tile in activeTiles(canvas) {
+            #expect(!AbsentMonitorLayout.overlaps(laptop.bounds, tile.bounds), "выключенный ноутбук лежит на «\(tile.slot)»")
+        }
+    }
+}

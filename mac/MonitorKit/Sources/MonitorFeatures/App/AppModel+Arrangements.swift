@@ -67,10 +67,12 @@ extension AppModel {
     // MARK: Капсулы в шапке окна
 
     /// Капсулы расстановок для шапки окна (их же — копия шапки в тестах и панель из строки меню): расстановки этого набора — нажатие
-    /// ставит всё, как в ней; у новых мониторов своих нет, а у прежних есть — их серые капсулы (нажатие переносит и включает). Ни тех ни
-    /// других — `nil`: первую расстановку создаёт «Запомнить».
+    /// ставит всё, как в ней; у новых мониторов своих нет, а у прежних есть — их серые капсулы (нажатие переносит и включает). Пока не
+    /// решено про второй вход монитора, серые капсулы видны погашенными с подсказкой «Сначала решите…»: владелец видит, что «Первая» и
+    /// «Вторая» никуда не делись, а не «+ Новая расстановка», которую тоже нельзя нажать. Ни тех ни других — `nil`: первую расстановку
+    /// создаёт «Запомнить».
     public var arrangementStrip: ArrangementStrip? {
-        if let source = carryOverSource {
+        if let source = carryOverCandidate {
             let chips = source.arrangements.map { item in
                 ArrangementStrip.Chip(
                     id: item.id, name: item.name, isActive: item.isActive, windows: item.windows, desktops: item.desktops,
@@ -133,7 +135,14 @@ extension AppModel {
     /// добавился лишний (телевизор: окна такого набора лежат под своим ключом, и прежние капсулы — серыми, переносом). Пока мониторы в
     /// движении и пока не решено про второй вход монитора — `nil`.
     public var carryOverSource: CarryOverSource? {
-        guard !displayState.status.isBusy, undecidedDuplicate == nil, arrangements.isEmpty else { return nil }
+        guard undecidedDuplicate == nil else { return nil }
+        return carryOverCandidate
+    }
+
+    /// То же, но без оглядки на второй вход монитора: только для серых капсул в шапке, которые до решения о нём видны погашенными.
+    /// Предложение в строке состояния, «Запомнить» с переносом и панель «Расстановки» берут `carryOverSource`.
+    var carryOverCandidate: CarryOverSource? {
+        guard !displayState.status.isBusy, arrangements.isEmpty else { return nil }
         guard displayState.status == .noProfile || windowState.confirmedSetID != nil else { return nil }
         return CarryOver.source(
             connected: canvas.monitors, candidates: windowProfiles, excluding: windowState.confirmedSetID ?? currentWindows?.setID)
@@ -337,8 +346,9 @@ extension AppModel {
     // MARK: Разрешение экрана
 
     /// Менять разрешение можно на подтверждённом полном наборе, который стоит как запомнено: новое положение мониторов набора строится
-    /// из запомненного, и слой экранов иначе откажет. Иначе список погашен, а почему — подсказкой (`modeUnavailableReason`) и короткой
-    /// строкой под списком (`modeUnavailableShortReason`).
+    /// из запомненного, и слой экранов иначе откажет. Иначе список погашен, а почему — подсказкой при наведении (`modeUnavailableReason`).
+    /// Видимой строки под списком нет: «Сначала «Запомнить»» повторялось на каждой карточке, а что нажать, и так говорят состояние и
+    /// заметная кнопка страницы (владелец 07.11.2026).
     public var canSetMode: Bool { modeLock == nil }
 
     /// Почему список разрешений погашен; `nil` — можно выбирать.
@@ -353,19 +363,7 @@ extension AppModel {
         }
     }
 
-    /// То же коротко — видимой строкой под погашенным списком, только когда есть что сделать: «Сначала «Запомнить»», «Сначала
-    /// «Вернуть»». Ждём монитор, мониторы меняются, программа не следит — это уже говорит заголовок страницы, а строка под каждым
-    /// списком повторяла бы его на трёх карточках сразу (полная причина — подсказкой при наведении на список).
-    public var modeUnavailableShortReason: String? {
-        guard let lock = modeLock else { return nil }
-        switch lock {
-        case .displaysBusy, .assembling, .waitingForMonitors, .layerDown: return nil
-        case .nothingSaved: return "Сначала «Запомнить»"
-        case .differs, .notConfirmed: return "Сначала «Вернуть»"
-        }
-    }
-
-    /// Почему разрешение сейчас не поставить — одно решение для подсказки и для короткой строки.
+    /// Почему разрешение сейчас не поставить.
     enum ModeLock: Equatable {
         /// Мониторы меняются или их положение пишется.
         case displaysBusy
