@@ -66,12 +66,16 @@ extension SelfChecks {
     /// Сухой прогон окон для набора экранов, который стоит сейчас: читает живые окна и строит план. ТОЛЬКО ЧТЕНИЕ: перемещателя
     /// здесь нет вовсе (`LiveWindowDryRun`).
     private static func printWindowsDryRun(snapshot: DisplaySnapshot, document: LayoutDocument) async {
+        // Как у слоя: второй вход с решением «прятать», который снова виден, в набор не входит, пока его оригинал на рабочем столе.
+        let excluded = DuplicateHides.excludedKeys(in: snapshot, decisions: document.duplicates)
         var slots: [SlotID: DisplayGeometry] = [:]
-        for resolution in IdentityResolver.resolve(snapshot: snapshot, assignments: document.assignments, overrides: document.overrides) {
+        for resolution in IdentityResolver.resolve(snapshot: snapshot, assignments: document.assignments, overrides: document.overrides)
+        where !excluded.contains(resolution.key) {
             guard let slot = resolution.slot, let display = snapshot.active.first(where: { $0.runtimeID == resolution.runtimeID }) else { continue }
             slots[slot] = DisplayGeometry(runtimeID: display.runtimeID, bounds: display.bounds)
         }
-        let epoch = DisplayEpoch(number: 0, fingerprint: DisplaySetFingerprint.make(for: snapshot.displays), isComplete: true, slots: slots)
+        let epoch = DisplayEpoch(
+            number: 0, fingerprint: DisplaySetFingerprint.make(for: snapshot.displays, excluding: excluded), isComplete: true, slots: slots)
         switch await LiveWindowDryRun.run(store: WindowsStore(url: MonitorPaths.live().windowsFile), epoch: epoch) {
         case .plan(let plan):
             print("окна: сдвинула бы \(plan.wouldMove) (отложено \(plan.pending.count), пропущено \(plan.skipped.count); чужих и незнакомых окон не трогаю: \(plan.untouchedWindows)); записи в окна нет")
@@ -137,8 +141,8 @@ extension SelfChecks {
         return (kinds.contains("display.set") && log.failures == 0) ? 0 : 1
     }
 
-    /// `--smoke-displays`: ТОЛЬКО ЧТЕНИЕ — какие экраны видит программа, их ключи, предложенные места и отпечаток набора.
-    /// Код 0 — хотя бы один экран прочитан; 75 — экранов не видно (нет сессии пользователя).
+    /// `--smoke-displays`: ТОЛЬКО ЧТЕНИЕ — какие экраны видит программа, их ключи, видеоповторы, подключение (напрямую или через
+    /// драйвер), предложенные места и отпечаток набора. Код 0 — хотя бы один экран прочитан; 75 — экранов не видно (нет сессии пользователя).
     public static func displays() -> Int32 {
         DisplaysRunLoopBridge.runBlocking { await displaysReport() }
     }
@@ -150,9 +154,12 @@ extension SelfChecks {
             return skipped
         }
         let active = snapshot.active
-        let proposals = SlotNamer.proposals(for: active)
+        // Подключение — по видеовыходам Mac (только чтение реестра устройств); у видеоповтора тоже: оно физическое.
+        let outputs = await LiveConnectionProbe().nativeOutputs()
+        let kinds = DisplayConnections.classify(snapshot.displays, outputs: outputs)
+        let proposals = SlotNamer.proposals(for: active, connections: kinds)
         let ordinals = Dictionary(uniqueKeysWithValues: zip(active.map(\.runtimeID), IdentityResolver.resolve(displays: active, assignments: []).map(\.ordinal)))
-        print("экранов: \(snapshot.displays.count) (активных: \(active.count)), главный: #\(snapshot.mainID.map(String.init) ?? "?")")
+        print("экранов: \(snapshot.displays.count) (на рабочем столе: \(active.count), видеоповторов: \(snapshot.mirrored.count)), главный: #\(snapshot.mainID.map(String.init) ?? "?"); видеовыходов Mac с экраном: \(outputs.map { String($0.count) } ?? "не прочитаны")")
         for display in snapshot.displays.sorted(by: { $0.runtimeID < $1.runtimeID }) {
             let b = display.bounds
             let m = display.mode
@@ -164,14 +171,37 @@ extension SelfChecks {
                 Int(b.origin.x), Int(b.origin.y), Int(b.width), Int(b.height),
                 m.width, m.height, m.pixelWidth, m.pixelHeight, (m.hz == 0 ? "?" : String(m.hz)) as NSString,
                 display.evidence.unit, slot as NSString))
-            print("        ключ: \(display.key)#\(ordinals[display.runtimeID] ?? 0)")
+            let link = switch kinds[display.runtimeID] {
+            case .direct?: "напрямую"
+            case .driver?: "через драйвер"
+            case .unknown?: "неизвестно"
+            case nil: "не оценивается (выключен)"
+            }
+            let mirror = display.mirrorOf.map { " · видеоповтор #\($0): на рабочем столе его нет" } ?? ""
+            print("        ключ: \(display.key)#\(ordinals[display.runtimeID] ?? 0) · подключение: \(link)\(mirror)")
         }
         let fingerprint = DisplaySetFingerprint.make(for: snapshot.displays)
         print("набор активных экранов: токенов \(DisplaySetFingerprint.tokens(for: snapshot.displays).count), отпечаток \(DisplaySetFingerprint.short(fingerprint))")
 
-        // Сохранённые профили — только чтение файла (битый файл здесь НЕ откладывается: это не проверка записи).
+        // Сохранённые профили и решения о вторых входах — только чтение файла (битый файл здесь НЕ откладывается: это не проверка записи).
         let paths = MonitorPaths.live()
-        if let document = LayoutStore.peek(url: paths.layoutsFile) {
+        let stored = LayoutStore.peek(url: paths.layoutsFile)
+        // Второй вход монитора: строгое подозрение (одно имя, производитель и модель, ровно двое, напрямую и через драйвер) и решение
+        // владельца, если оно есть.
+        let suspects = DuplicateSuspicion.suspects(in: snapshot, connections: kinds, decisions: stored?.duplicates ?? [])
+        if suspects.isEmpty { print("вторых входов нет") }
+        for suspect in suspects {
+            let decision = switch suspect.decision?.hide {
+            case true?: "владелец решил прятать — PANO спрячет его сама"
+            case false?: "владелец решил: это другой монитор"
+            case nil: "решения владельца нет («Спрятать» или «Это другой монитор»)"
+            }
+            print("второй вход: #\(suspect.duplicate.runtimeID) «\(suspect.duplicate.evidence.name)» через драйвер — тот же монитор, что #\(suspect.original.runtimeID) напрямую; \(decision)")
+        }
+        for decision in stored?.duplicates ?? [] where decision.hide && DuplicateHides.isHidden(decision, in: snapshot) {
+            print("второй вход «\(decision.original.name)» спрятан: видеоповтор оригинала")
+        }
+        if let document = stored {
             print("профилей на диске: \(document.profiles.count), автоприменение: \(document.autoApply ? "включено" : "выключено")")
             switch ProfileMatcher.match(snapshot: snapshot, document: document) {
             case .complete(let profile):

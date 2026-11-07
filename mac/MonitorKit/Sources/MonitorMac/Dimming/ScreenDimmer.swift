@@ -78,7 +78,9 @@ public final class ScreenDimmer {
     private func rebuild() {
         var wanted: [UInt32: (screen: NSScreen, percent: Int)] = [:]
         for screen in NSScreen.screens {
-            guard let number = Self.number(of: screen), let percent = levels[Self.label(for: screen)] else { continue }
+            // Видеоповтор показывает картинку оригинала, и подпись у него та же: слой лёг бы на его невидимый вход второй раз.
+            guard let number = Self.number(of: screen), CGDisplayMirrorsDisplay(number) == kCGNullDirectDisplay,
+                  let percent = levels[Self.label(for: screen)] else { continue }
             wanted[number] = (screen, percent)
         }
         for (number, window) in overlays where wanted[number] == nil {

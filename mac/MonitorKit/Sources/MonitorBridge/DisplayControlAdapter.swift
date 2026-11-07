@@ -164,19 +164,25 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         case .assembling(_, _, let since): waitingSince = since
         default: waitingSince = nil
         }
-        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: document, waitingSince: waitingSince)
-        return await withConnections(canvas, snapshot: snapshot, document: document)
-    }
-
-    /// Как подключён каждый монитор холста и что с драйвером DisplayLink. Подключённым — по видеовыходам Mac; неподключённым — как
-    /// их видели в этом запуске (окно знает, что ждёт панель DisplayLink, даже когда её нет).
-    private func withConnections(_ canvas: MonitorsCanvasModel, snapshot: DisplaySnapshot, document: LayoutDocument) async -> MonitorsCanvasModel {
-        guard let connections else { return canvas }
+        // Подключения читаются один раз: по ним и места одноимённых мониторов на холсте, и подпись «через DisplayLink».
+        guard let connections else {
+            return DisplayMapping.canvas(snapshot: snapshot, document: document, waitingSince: waitingSince)
+        }
         async let outputs = connections.nativeOutputs()
         async let driver = connections.driverStatus()
         let (nativeOutputs, status) = await (outputs, driver)
         let kinds = DisplayConnections.classify(snapshot.displays, outputs: nativeOutputs)
-        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document)
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: document, waitingSince: waitingSince, connections: kinds)
+        return withConnections(canvas, snapshot: snapshot, document: document, kinds: kinds, driver: status)
+    }
+
+    /// Как подключён каждый монитор холста и что с драйвером DisplayLink. Подключённым — по видеовыходам Mac; неподключённым — как
+    /// их видели в этом запуске (окно знает, что ждёт панель DisplayLink, даже когда её нет).
+    private func withConnections(
+        _ canvas: MonitorsCanvasModel, snapshot: DisplaySnapshot, document: LayoutDocument, kinds: [UInt32: DisplayConnection],
+        driver status: DriverStatus
+    ) -> MonitorsCanvasModel {
+        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document, connections: kinds)
         var seen: [SlotID: MonitorLink] = [:]
         for display in snapshot.active {
             guard let slot = slots[display.runtimeID] else { continue }
@@ -221,6 +227,8 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         if await coordinator.isChecking { return .refused("идёт проверка мониторов — подождите, пока она закончится") }
         // Смена разрешения сама переписывает раскладку и ждёт итога: снимок посреди неё записал бы экраны наполовину сменившими размер.
         if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
+        // Второй вход вот-вот станет повтором (или перестанет): снимок посреди этого записал бы его своим экраном набора.
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
         // Посреди сборки набора, записи или проверки сохранить нельзя: в раскладку попал бы наполовину собранный набор. Окно такие
         // моменты не пропускает, но состояние «файл повреждён» подменяет статус слоя, и окно перестаёт видеть, что слой занят.
         switch await coordinator.currentState.phase {
@@ -236,8 +244,16 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
         if snapshot.active.contains(where: { !$0.evidence.isBuiltin && $0.evidence.name.isEmpty }) {
             return .refused("не запомнила — монитор не узнан, выньте и снова вставьте его кабель")
         }
+        // Как подключены мониторы — тем же чтением, что у холста: одноимённый монитор напрямую получает запомненное место, а не номер.
+        let kinds = await connectionKinds(snapshot)
+        // Второй вход, о котором владелец ещё не решил, попал бы в набор своим экраном («средняя 2»): набор запоминается только после
+        // решения — «Спрятать» или «Это другой монитор».
+        let document = await store.current()
+        if let suspect = DuplicateSuspicion.suspects(in: snapshot, connections: kinds, decisions: document.duplicates).first(where: \.isUndecided) {
+            return .refused(DisplayTexts.duplicateUndecided(DisplayMapping.label(for: suspect.original)))
+        }
         do {
-            let profile = try await store.saveCurrent(snapshot: snapshot)
+            let profile = try await store.saveCurrent(snapshot: snapshot, connections: kinds)
             book.withLock { $0.corruptAcknowledged = true }
             await coordinator.reloadDocument()
             await refresh()
@@ -250,6 +266,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     public func applyNow() async -> ActionResult {
         // Смена разрешения сама пишет раскладку и ждёт итога: «Вернуть» посреди неё подождёт.
         if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
         let end = await coordinator.applyNowAndWait()
         await refresh()
         return DisplayTexts.applyResult(end)
@@ -280,6 +297,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     public func deleteProfile(_ id: String) async -> ActionResult {
         // Посреди смены разрешения раскладка набора переписана и, если система не примет, вернётся прежней: удалять её сейчас нельзя.
         if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
         let document = await store.current()
         guard let profile = document.profiles.first(where: { $0.fingerprint == id }) else { return .nothingToDo }
         do {
@@ -298,6 +316,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     /// сдвиг крайней правой). Экраны на несколько секунд меняются — вызывать только по нажатию владельца, после подтверждения.
     public func checkWrite(_ check: WriteCheck) async -> ActionResult {
         if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
         let snapshot = await probe.snapshot()
         let document = await store.current()
         switch WriteCheckChoice.kind(for: check, snapshot: snapshot, document: document) {
@@ -336,17 +355,81 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
     public func modeOptions(for slot: SlotID) async -> [DisplayModeOption] {
         let snapshot = await probe.snapshot()
         let document = await store.current()
-        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document)
+        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document, connections: await connectionKinds(snapshot))
         guard let display = snapshot.active.first(where: { slots[$0.runtimeID] == slot }) else { return [] }
         return await coordinator.modeChoices(for: display).map(DisplayMapping.option)
+    }
+
+    /// Подключение каждого экрана снимка — одно чтение видеовыходов Mac (как у холста). Без чтения подключений — пусто: тогда одноимённые
+    /// мониторы-соперники получают номера мест.
+    private func connectionKinds(_ snapshot: DisplaySnapshot) async -> [UInt32: DisplayConnection] {
+        guard let connections else { return [:] }
+        return DisplayConnections.classify(snapshot.displays, outputs: await connections.nativeOutputs())
     }
 
     /// Поставить разрешение по нажатию владельца: слой экранов записывает его в раскладку набора, применяет и проверяет по факту
     /// (`DisplayCoordinator.changeMode`); здесь — только перевод итога в слова.
     public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult {
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
         let report = await coordinator.changeMode(of: slot, to: optionID)
         await refresh()
         return DisplayTexts.modeResult(report)
+    }
+
+    // MARK: Второй вход
+
+    /// «Спрятать» по нажатию владельца: плитка холста `slot` должна быть вторым входом (строгое подозрение, `DuplicateSuspicion`) —
+    /// тем же чтением подключений и мест, что у холста; дальше пишет и проверяет слой (`DisplayCoordinator.hideDuplicate`), решение
+    /// запоминает он же. Здесь — только перевод места в ключи и итога в слова.
+    public func hideDuplicate(_ slot: SlotID) async -> ActionResult {
+        if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
+        guard let suspect = await suspect(at: slot) else { return .refused(DisplayTexts.notADuplicate) }
+        let report = await coordinator.hideDuplicate(suspect.duplicate.key, of: suspect.original.key)
+        await refresh()
+        return DisplayTexts.hideResult(report)
+    }
+
+    /// «Это другой монитор»: запомнить «не прятать» для пары плитки `slot`; экраны не меняются, слой перечитывает решения.
+    public func notDuplicate(_ slot: SlotID) async -> ActionResult {
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
+        guard let suspect = await suspect(at: slot) else { return .refused(DisplayTexts.notADuplicate) }
+        do {
+            try await store.setDuplicateDecision(DuplicateDecision(
+                duplicate: suspect.duplicate.key, original: suspect.original.key, hide: false, decidedAt: wall()))
+        } catch {
+            return .failed(Self.storeProblem(error))
+        }
+        await coordinator.reloadDocument()
+        await refresh()
+        return .done()
+    }
+
+    /// «Показать»: снять повтор со спрятанного второго входа монитора `originalSlot` (решение «прятать», повтор оригинала есть) и
+    /// запомнить «не прятать» — пишет и проверяет слой (`DisplayCoordinator.showDuplicate`).
+    public func showDuplicate(_ originalSlot: SlotID) async -> ActionResult {
+        if await coordinator.isChangingMode { return .refused(DisplayTexts.modeChangeBusy) }
+        if await coordinator.isHidingDuplicate { return .refused(DisplayTexts.duplicateBusy) }
+        let snapshot = await probe.snapshot()
+        let document = await store.current()
+        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document, connections: await connectionKinds(snapshot))
+        guard let original = snapshot.active.first(where: { slots[$0.runtimeID] == originalSlot }),
+              let decision = document.duplicates.first(where: {
+                  $0.hide && $0.original == original.key && DuplicateHides.isHidden($0, in: snapshot)
+              }) else { return .refused(DisplayTexts.nothingHidden) }
+        let report = await coordinator.showDuplicate(decision.duplicate, of: decision.original)
+        await refresh()
+        return DisplayTexts.hideResult(report)
+    }
+
+    /// Пара «второй вход — оригинал», у которой второй вход стоит на холсте местом `slot` (места и подключения — как у холста).
+    private func suspect(at slot: SlotID) async -> DuplicateSuspect? {
+        let snapshot = await probe.snapshot()
+        let document = await store.current()
+        let kinds = await connectionKinds(snapshot)
+        let slots = DisplayMapping.slotsByDisplay(snapshot: snapshot, document: document, connections: kinds)
+        return DuplicateSuspicion.suspects(in: snapshot, connections: kinds, decisions: document.duplicates)
+            .first { slots[$0.duplicate.runtimeID] == slot }
     }
 
     // MARK: DisplayLink

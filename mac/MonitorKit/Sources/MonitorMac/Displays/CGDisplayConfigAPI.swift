@@ -37,6 +37,12 @@ private final class CGTransaction: DisplayConfigTransaction {
         return CGConfigureDisplayWithDisplayMode(config, runtimeID, target, nil).rawValue
     }
 
+    /// Видеоповтор (открытый вызов CoreGraphics): второй вход монитора повторяет оригинал; `nil` — снять повтор (`kCGNullDirectDisplay`).
+    func setMirror(runtimeID: UInt32, of masterID: UInt32?) -> Int32 {
+        guard let config else { return DisplayConfigCodes.noTransaction }
+        return CGConfigureDisplayMirrorOfDisplay(config, runtimeID, masterID ?? kCGNullDirectDisplay).rawValue
+    }
+
     func complete(option: ApplyOption) -> Int32 {
         guard let config else { return DisplayConfigCodes.noTransaction }
         let result = CGCompleteDisplayConfiguration(config, option == .permanently ? .permanently : .forSession)

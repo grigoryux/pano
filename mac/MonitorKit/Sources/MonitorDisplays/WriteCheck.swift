@@ -138,6 +138,10 @@ extension DisplayCoordinator {
         guard !modeChanging else {
             return WriteCheckReport(kind: kind, outcome: .failed(.precondition("идёт смена разрешения")), runtimeIDsChanged: false, elapsedMs: 0)
         }
+        // «Спрятать» второй вход пишет сам и ждёт итога: сдвиги проверки посреди него перемешали бы экраны и повтор.
+        guard !hidingDuplicate else {
+            return WriteCheckReport(kind: kind, outcome: .failed(.precondition(HideRefusal.busyReason)), runtimeIDsChanged: false, elapsedMs: 0)
+        }
         let started = clock.now
         func elapsedMs() -> Int {
             let d = started.duration(to: clock.now)

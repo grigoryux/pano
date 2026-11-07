@@ -75,11 +75,14 @@ public enum DisplayConnections {
     /// выходов с их паспортом нет вовсе, каждый выход нашёл свой экран, близнецов, деливших выходы, нет, и экранов без выхода ровно
     /// столько, на сколько внешних экранов больше, чем выходов. Иначе — «неизвестно»: у экрана напрямую паспорт на выходе бывает
     /// записан иначе, а кто из близнецов через драйвер, не понять. Видеовыходы не прочитаны — «неизвестно» у всех внешних.
+    ///
+    /// Видеоповтор оценивается вместе с остальными: подключение — дело провода, а не рабочего стола. Без него выход Mac, к которому
+    /// подключён повторяющий монитор, остался бы «лишним», и у всех мониторов через драйвер подключение стало бы «неизвестно».
     public static func classify(_ displays: [ObservedDisplay], outputs: [NativeOutput]?) -> [UInt32: DisplayConnection] {
         var result: [UInt32: DisplayConnection] = [:]
-        let active = displays.filter(\.isActive)
-        let external = active.filter { !$0.evidence.isBuiltin }
-        for display in active where display.evidence.isBuiltin { result[display.runtimeID] = .direct }
+        let connected = displays.filter { $0.isActive || $0.mirrorOf != nil }
+        let external = connected.filter { !$0.evidence.isBuiltin }
+        for display in connected where display.evidence.isBuiltin { result[display.runtimeID] = .direct }
         guard let outputs else {
             for display in external { result[display.runtimeID] = .unknown }
             return result

@@ -36,6 +36,9 @@ public struct NotConnectedDisplays: DisplayControlling {
     public func setMode(_ optionID: String, for slot: SlotID) async -> ActionResult { .failed(NotConnected.displaysReason) }
     public func startDisplayLink() async -> ActionResult { .failed(NotConnected.displaysReason) }
     public func installDisplayLink(progress: @escaping @Sendable (Double) -> Void) async -> ActionResult { .failed(NotConnected.displaysReason) }
+    public func hideDuplicate(_ slot: SlotID) async -> ActionResult { .failed(NotConnected.displaysReason) }
+    public func notDuplicate(_ slot: SlotID) async -> ActionResult { .failed(NotConnected.displaysReason) }
+    public func showDuplicate(_ originalSlot: SlotID) async -> ActionResult { .failed(NotConnected.displaysReason) }
 }
 
 public struct NotConnectedWindows: WindowControlling {

@@ -69,6 +69,24 @@ struct RecorderTests {
         #expect(!text.contains("    "))
     }
 
+    @Test("Видеоповтор считается отдельно: в «экранах» он есть, на рабочем столе и в записи набора — нет")
+    func mirrorCountedSeparately() {
+        let hidden = Fixture.newTripleSnapshot(phantomMirrorOf: Fixture.newMiddle().runtimeID, phantomNamed: false)
+        let event = DisplayEventFormat.setEvent(snapshot: hidden, reason: "poll", sinceHintMs: nil, at: Date(timeIntervalSince1970: 1_760_000_000))
+        #expect(event.fields["count"] == .int(5))
+        #expect(event.fields["active"] == .int(4))
+        #expect(event.fields["mirrored"] == .int(1))
+        guard case .string(let keys)? = event.fields["keys"] else {
+            Issue.record("в записи набора нет поля keys")
+            return
+        }
+        #expect(!keys.contains("|5|"), "повтора в записи набора нет: \(keys)")
+        #expect(keys.split(separator: ";").count == 4)
+        let visible = DisplayEventFormat.setEvent(snapshot: Fixture.newTripleSnapshot(), reason: "poll", sinceHintMs: nil, at: Date())
+        #expect(visible.fields["mirrored"] == .int(0) && visible.fields["active"] == .int(5))
+        #expect(visible.fields["fp"] != event.fields["fp"], "второй вход на столе — другой набор")
+    }
+
     @Test("Колбэк пишется сразу, набор перечитывается сам, пока он меняется; ждать колбэков не нужно")
     func pollsWhileSetChangesAndStopsWhenQuiet() async {
         let clock = ManualClock()

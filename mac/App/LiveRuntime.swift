@@ -60,12 +60,14 @@ final class LiveRuntime {
             store: store, sink: log, clock: ContinuousClock())
 
         // Окна: режим тени, пока владелец не включит автовосстановление. Места экранов для показа рабочих столов, пока набор не
-        // подтверждён (первый запуск, неполный набор), — те же, что на холсте окна.
-        let windowLayer = LiveWindowLayer.make(paths: paths, events: log, screenSlots: ScreenSlotsAdapter(probe: probe, store: store))
+        // подтверждён (первый запуск, неполный набор), — те же, что на холсте окна (с тем же чтением подключений).
+        let connections = LiveConnectionProbe()
+        let windowLayer = LiveWindowLayer.make(
+            paths: paths, events: log, screenSlots: ScreenSlotsAdapter(probe: probe, store: store, connections: connections))
         let windowAdapter = WindowControlAdapter(backend: windowLayer.coordinator, windowsFile: paths.windowsFile)
         // Установка DisplayLink Manager — только по нажатию владельца: скачать с сайта производителя, проверить подпись, открыть установщик.
         let displayAdapter = DisplayControlAdapter(
-            coordinator: displayCoordinator, store: store, probe: probe, sink: log, connections: LiveConnectionProbe(),
+            coordinator: displayCoordinator, store: store, probe: probe, sink: log, connections: connections,
             installer: LiveDisplayLinkInstaller(folder: LiveDisplayLinkInstaller.cacheFolder(for: paths), sink: log),
             autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
 

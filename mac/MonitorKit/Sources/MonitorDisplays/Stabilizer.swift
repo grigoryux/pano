@@ -42,6 +42,11 @@ public struct StabilizerConfig: Sendable, Equatable {
     public var modeRecheck: Duration = .seconds(3)
     /// Вся смена разрешения целиком — не дольше (выход из программы ждёт её до 50 с, помощник перезапуска — 60 с).
     public var modeChangeBudget: Duration = .seconds(35)
+    /// «Спрятать» («Показать») второй вход записан, а повтора ещё нет (панель DisplayLink может пересоздать себя): сколько смотрим по
+    /// факту, прежде чем сказать «macOS не спрятала».
+    public var hideSettle: Duration = .seconds(15)
+    /// Всё «Спрятать» («Показать») целиком — не дольше.
+    public var hideBudget: Duration = .seconds(20)
 
     public init() {}
 }
@@ -155,6 +160,9 @@ public struct StabilizerState: Sendable, Equatable {
     public var attempt = 0
     public var lastApplyChanged = 0
     public var status: DisplayLayerStatus = .idle
+    /// Спрятать второй вход в этом цикле не вышло (macOS отказала на шаге повтора или приняла запись, но не спрятала): до следующего
+    /// сбора набора не прячем — положения мониторов ставятся и без этого, а неудача повтора не считается «macOS вернула своё».
+    public var hidesSuppressed = false
 
     public init() {}
 }
@@ -230,7 +238,7 @@ public enum Stabilizer {
             context.state.ownerCycle = true
             let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: context.state.document)
             if changed > 0, let profile = candidates.complete, candidates.partial == nil,
-               DisplayDiff.compare(snapshot: snapshot, profile: profile).isEmpty {
+               DisplayDiff.compare(snapshot: snapshot, profile: profile, hides: Self.pendingHides(context.state, snapshot)).isEmpty {
                 context.state.activeProfile = profile
                 context.state.lastApplyChanged = changed
                 context.finishVerified(snapshot: snapshot, status: .applied(changed: changed), changed: changed, kind: "applied")
@@ -249,6 +257,15 @@ public enum Stabilizer {
         var fingerprint: String
         var layouts: [SlotLayout]
         var missing: [DisplayKey]
+    }
+
+    /// Вторые входы, которые надо спрятать в этом цикле: решение владельца «прятать», второй вход и оригинал на рабочем столе. Не вышло в
+    /// этом цикле (`hidesSuppressed`) — пусто до следующего сбора.
+    static func pendingHides(_ state: StabilizerState, _ snapshot: DisplaySnapshot) -> [MirrorStep] {
+        guard !state.hidesSuppressed else { return [] }
+        return DuplicateHides.pending(
+            snapshot: snapshot, decisions: state.document.duplicates, assignments: state.document.assignments,
+            overrides: state.document.overrides)
     }
 
     static func matchKey(_ snapshot: DisplaySnapshot, _ document: LayoutDocument) -> MatchKey {
@@ -340,6 +357,8 @@ public enum Stabilizer {
             state.lastChangeAt = now
             state.lastSignature = nil
             state.attempt = 0
+            // Новый сбор — новая попытка спрятать второй вход: в прошлом цикле macOS могла не спрятать его (DisplayLink ещё поднимался).
+            state.hidesSuppressed = false
             if !state.unstablePublished {
                 effects.append(.publish(.unstable(since: wall)))
                 state.unstablePublished = true
@@ -462,17 +481,19 @@ public enum Stabilizer {
 
         mutating func evaluate(_ profile: DisplayProfile, snapshot: DisplaySnapshot) {
             state.activeProfile = profile
-            let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
+            let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile, hides: Stabilizer.pendingHides(state, snapshot))
             if diff.isEmpty {
                 finishVerified(snapshot: snapshot, status: .alreadyCorrect, changed: 0, kind: "already_correct")
                 return
             }
             guard state.autoApply || state.forceApply else {
+                // Тень сообщает и прятанье: «Вернуть» спрятало бы второй вход.
+                let wouldChange = diff.entries.count + diff.hides.count
                 effects.append(log("apply.shadow", [
-                    "entries": .int(diff.entries.count), "missing": .int(diff.missing.count),
+                    "entries": .int(diff.entries.count), "missing": .int(diff.missing.count), "hides": .int(diff.hides.count),
                     "fp": .string(DisplaySetFingerprint.short(profile.fingerprint)),
                 ]))
-                finishVerified(snapshot: snapshot, status: .shadow(wouldChange: diff.entries.count), changed: diff.entries.count, kind: "shadow")
+                finishVerified(snapshot: snapshot, status: .shadow(wouldChange: wouldChange), changed: wouldChange, kind: "shadow")
                 return
             }
             let current = now
@@ -501,7 +522,7 @@ public enum Stabilizer {
             guard let snapshot = state.snapshot else { return }
             switch ApplyPlanner.plan(
                 snapshot: snapshot, profile: profile, assignments: state.document.assignments,
-                overrides: state.document.overrides, availableModes: modes
+                overrides: state.document.overrides, availableModes: modes, hides: Stabilizer.pendingHides(state, snapshot)
             ) {
             case .failure(let failure):
                 degrade("plan_failed", status: .failed(failure), fields: ApplyFailureLog.fields(failure))
@@ -519,7 +540,8 @@ public enum Stabilizer {
                 state.phase = .applying
                 state.attempt += 1
                 state.applyTimes.append(now)
-                state.lastApplyChanged = max(plan.originSteps.filter { $0.from != $0.to }.count, plan.modeSteps.count)
+                // Второй вход, который прячется, — тоже перемена (свой экран, не из сдвинутых и не из переключённых).
+                state.lastApplyChanged = max(plan.originSteps.filter { $0.from != $0.to }.count, plan.modeSteps.count) + plan.mirrorSteps.count
                 setStatus(.applying)
                 // Что именно сдвигаем: места экранов (не приложения) и координаты — по журналу видно, что записано при неудаче.
                 let moved = plan.originSteps.filter { $0.from != $0.to }.map {
@@ -527,7 +549,7 @@ public enum Stabilizer {
                 }
                 effects.append(log("apply.start", [
                     "attempt": .int(state.attempt), "option": .string(plan.option.rawValue),
-                    "moves": .int(moved.count), "modes": .int(plan.modeSteps.count),
+                    "moves": .int(moved.count), "modes": .int(plan.modeSteps.count), "hides": .int(plan.mirrorSteps.count),
                     "parked": .int(plan.parkedExtras.count), "plan": .string(moved.joined(separator: "; ")),
                 ]))
                 effects.append(.apply(plan))
@@ -545,7 +567,22 @@ public enum Stabilizer {
                 var fields = ApplyFailureLog.fields(failure)
                 fields["attempt"] = .int(state.attempt)
                 effects.append(log("apply.failed", fields))
-                if case .cg = failure, state.attempt < 2 {
+                if case .cg(let step, _) = failure, step.hasPrefix("mirror:") {
+                    // macOS отказала на шаге повтора — первом в транзакции, поэтому не записано ничего. Неудача прятанья не должна мешать
+                    // вернуть положения: до следующего сбора не прячем, попытку и запись в предохранителе не считаем, оцениваем заново.
+                    var hideFields = ApplyFailureLog.fields(failure)
+                    hideFields["outcome"] = .string("failed")
+                    hideFields["auto"] = .bool(true)
+                    effects.append(log("display.hide", hideFields))
+                    state.hidesSuppressed = true
+                    state.attempt = max(0, state.attempt - 1)
+                    if !state.applyTimes.isEmpty { state.applyTimes.removeLast() }
+                    if let profile = state.activeProfile, let snapshot = state.snapshot {
+                        evaluate(profile, snapshot: snapshot)
+                    } else {
+                        degrade("apply_failed", status: .failed(failure))
+                    }
+                } else if case .cg = failure, state.attempt < 2 {
                     // Скорее всего, номер экрана успел смениться (DisplayLink пересоздал панель): перечитать и повторить. Повтор — тот же
                     // цикл: начатый владельцем остаётся его циклом.
                     state.phase = .idle
@@ -562,9 +599,22 @@ public enum Stabilizer {
                 degrade("no_profile_to_verify", status: .failed(.mismatch("нет профиля")))
                 return
             }
-            let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
+            let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile, hides: Stabilizer.pendingHides(state, snapshot))
             if diff.isEmpty {
                 finishVerified(snapshot: snapshot, status: .applied(changed: state.lastApplyChanged), changed: state.lastApplyChanged, kind: "applied")
+                return
+            }
+            if diff.entries.isEmpty && diff.missing.isEmpty {
+                // Положения стоят как надо, а второй вход не спрятан: macOS приняла запись повтора, но не исполнила. Повтора записи нет, и
+                // «macOS вернула своё» тоже нет — мониторы на местах; до следующего сбора не прячем.
+                effects.append(log("display.hide", ["outcome": .string("not_applied"), "auto": .bool(true), "hides": .int(diff.hides.count)]))
+                state.hidesSuppressed = true
+                let changed = max(0, state.lastApplyChanged - diff.hides.count)
+                if changed > 0 {
+                    finishVerified(snapshot: snapshot, status: .applied(changed: changed), changed: changed, kind: "applied")
+                } else {
+                    finishVerified(snapshot: snapshot, status: .alreadyCorrect, changed: 0, kind: "already_correct")
+                }
                 return
             }
             if state.attempt < 2 {
@@ -587,18 +637,24 @@ public enum Stabilizer {
             state.unstablePublished = false
             state.wakeDriven = false
             state.attempt = 0
+            // Второй вход с решением «прятать», который macOS снова показала, в набор не входит, пока оригинал на рабочем столе: тот же
+            // отпечаток (ключ окон) и без своего места — окна возвращаются, пока PANO прячет его снова.
+            let decisions = state.document.duplicates
+            let excluded = DuplicateHides.excludedKeys(in: snapshot, decisions: decisions)
             let resolutions = IdentityResolver.resolve(snapshot: snapshot, assignments: state.document.assignments, overrides: state.document.overrides)
             var slots: [SlotID: DisplayGeometry] = [:]
-            for resolution in resolutions {
+            for resolution in resolutions where !excluded.contains(resolution.key) {
                 guard let slot = resolution.slot, let display = snapshot.active.first(where: { $0.runtimeID == resolution.runtimeID }) else { continue }
                 slots[slot] = DisplayGeometry(runtimeID: display.runtimeID, bounds: display.bounds)
             }
             let epoch = DisplayEpoch(
-                number: state.epoch, fingerprint: DisplaySetFingerprint.make(for: snapshot.displays), isComplete: true, slots: slots)
+                number: state.epoch, fingerprint: DisplaySetFingerprint.make(for: snapshot.displays, excluding: excluded), isComplete: true,
+                slots: slots)
             effects += [.publish(.verified(epoch)), .schedule(.watchEnd, after: config.watchWindow), .cancel(.poll)]
             setStatus(status)
             effects.append(log("coordinator.verified", [
                 "kind": .string(kind), "epoch": .int(state.epoch), "changed": .int(changed),
+                "hides": .int(DuplicateHides.hiddenCount(in: snapshot, decisions: decisions)),
                 "fp": .string(DisplaySetFingerprint.short(epoch.fingerprint)),
             ]))
         }

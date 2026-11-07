@@ -141,3 +141,15 @@ struct PreviewTextTests {
         rig.model.stop()
     }
 }
+
+@Suite("«Что изменится»: второй вход монитора")
+struct PreviewHideLineTests {
+    @Test("macOS снова показала спрятанный второй вход: строка «TriFold-M — второй вход: спрячу его» со знаком повтора; «насовсем» — без оговорки")
+    func hideLine() {
+        let change = LayoutDiff.Change(slot: MonitorFixtures.middle, name: "TriFold-M", kind: .hide)
+        #expect(change.id == "средняя/hide" && change.text == "TriFold-M — второй вход: спрячу его")
+        let lines = PreviewPresenter.layoutLines(LayoutDiff(changes: [change], persistence: .permanent))
+        #expect(lines.map(\.text) == ["TriFold-M — второй вход: спрячу его"])
+        #expect(lines.first?.symbol == "rectangle.on.rectangle" && lines.first?.tone == .progress)
+    }
+}

@@ -55,9 +55,12 @@ public struct LiveDisplayProbe: DisplayProbe {
                 isBuiltin: CGDisplayIsBuiltin(id) != 0,
                 physicalSizeMM: (size.width > 0 && size.height > 0) ? size : nil,
                 systemUUID: uuid)
+            // Видеоповтор: экран показывает картинку другого. Программный повтор (DisplayLink) система держит активным, поэтому
+            // «на рабочем столе ли экран» решает не только `CGDisplayIsActive`.
+            let master = CGDisplayMirrorsDisplay(id)
             return ObservedDisplay(
                 runtimeID: id, evidence: evidence, isActive: CGDisplayIsActive(id) != 0,
-                bounds: bounds, mode: mode)
+                bounds: bounds, mode: mode, mirrorOf: master == kCGNullDirectDisplay ? nil : master)
         }
         return DisplaySnapshot(capturedAt: capturedAt, displays: Array(displays), mainID: CGMainDisplayID())
     }

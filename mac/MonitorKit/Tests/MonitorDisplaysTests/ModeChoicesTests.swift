@@ -185,6 +185,7 @@ private final class ModeCodeTransaction: DisplayConfigTransaction {
     init(code: Int32) { self.code = code }
     func setOrigin(runtimeID: UInt32, x: Int32, y: Int32) -> Int32 { 0 }
     func setMode(runtimeID: UInt32, mode: ModeSpec) -> Int32 { code }
+    func setMirror(runtimeID: UInt32, of masterID: UInt32?) -> Int32 { 0 }
     func complete(option: ApplyOption) -> Int32 { 0 }
     func cancel() {}
 }

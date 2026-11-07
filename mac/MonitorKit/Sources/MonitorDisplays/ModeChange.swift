@@ -151,7 +151,11 @@ extension DisplayCoordinator {
             return finish(.refused(.incomplete(have: want - partial.missing.count, want: want)))
         case .unknown: return finish(.refused(.noProfile))
         }
-        guard DisplayDiff.compare(snapshot: snapshot, profile: profile).isEmpty else { return finish(.refused(.differs)) }
+        // Второй вход, который надо спрятать (решение владельца, а macOS снова его показала), — тоже «стоят не так»: сначала «Вернуть».
+        // Слой в этом цикле прятать уже не пытается (macOS не спрятала) — тогда и здесь не считается, как в состоянии слоя.
+        let hides = state.hidesSuppressed ? [] : DuplicateHides.pending(
+            snapshot: snapshot, decisions: document.duplicates, assignments: document.assignments, overrides: document.overrides)
+        guard DisplayDiff.compare(snapshot: snapshot, profile: profile, hides: hides).isEmpty else { return finish(.refused(.differs)) }
         guard let display = ProfileMatcher.bind(snapshot: snapshot, profile: profile).first(where: { $0.layout.slot == slot })?.display else {
             return finish(.refused(.unknownSlot))
         }
@@ -214,6 +218,7 @@ extension DisplayCoordinator {
     func modeChangeRefusal(ownChange: Bool = false) -> ModeChangeRefusal? {
         if isStopped { return .stopped }
         if checking || checkPlanning { return .writeCheck }
+        if hidingDuplicate { return .busy }
         if modeChanging && !ownChange { return .busy }
         if applyRequested { return .busy }
         switch state.phase {
@@ -509,6 +514,7 @@ enum ModeChangeLog {
         case .unknownProfile: "unknown_profile"
         case .conflict: "conflict"
         case .io: "io"
+        case .slotCollision: "slot_collision"
         }
     }
 }

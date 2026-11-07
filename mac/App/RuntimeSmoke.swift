@@ -17,6 +17,9 @@ import Synchronization
 // Шаги: набор собрался и «раскладки нет» → «Сохранить» (во временную папку) → «всё на месте», холст, список, разница пуста,
 // «Применить сейчас» говорит «менять нечего» → право → «Сохранить окна» и сухой прогон «сдвинула бы N» → рабочие столы (точный
 // источник, столы каждого экрана, окна по столам, запасной файл, время вызовов; сквозь окно программы) → проверка записи.
+// Второй вход монитора (строгое подозрение, `DuplicateSuspicion`), о котором владелец ещё не решил: проверяется мир «после «Спрятать»»
+// — решение «прятать» пишется во ВРЕМЕННЫЙ файл раскладок, а проба показывает второй вход видеоповтором его оригинала. В экраны при
+// этом ничего не пишется (`HiddenDuplicateProbe` только переписывает прочитанный снимок).
 // Код 0 — всё сошлось; 1 — нет; 75 — проверять нечего: нет сессии пользователя, либо окна проверить нельзя (экран заблокирован — тогда
 // Accessibility не отдаёт окон, или у процесса нет права «Универсальный доступ») — экраны проверены, окна пропущены. Пропуск не
 // скрывает провал: если экран не заблокирован и право есть, пустой рабочий стол — красный.
@@ -32,6 +35,27 @@ private struct RefusingApplier: LayoutApplier {
 private struct RefusingMover: WindowMover {
     func move(_ request: MoveRequest) async -> MoveResult {
         MoveResult(outcome: .refused)
+    }
+}
+
+/// Проба «как после «Спрятать»»: настоящие экраны, но второй вход каждой пары показан видеоповтором оригинала (там же, где оригинал).
+/// Только чтение: меняется прочитанный снимок, а не экраны.
+private struct HiddenDuplicateProbe: DisplayProbe {
+    let base: any DisplayProbe
+    let decisions: [DuplicateDecision]
+
+    func snapshot() async -> DisplaySnapshot {
+        var snapshot = await base.snapshot()
+        let onDesktop = snapshot.active
+        for decision in decisions {
+            guard let original = onDesktop.first(where: { $0.key == decision.original }) else { continue }
+            for index in snapshot.displays.indices
+            where snapshot.displays[index].key == decision.duplicate && snapshot.displays[index].isOnDesktop {
+                snapshot.displays[index].mirrorOf = original.runtimeID
+                snapshot.displays[index].bounds.origin = original.bounds.origin
+            }
+        }
+        return snapshot
     }
 }
 
@@ -73,19 +97,36 @@ enum RuntimeSmoke {
         let paths = MonitorPaths.temporary(root: root)
         let log = JSONLEventLog(url: paths.eventsFile)
 
-        // Те же детали, что в LiveRuntime, но с отказывающими применителем и перемещателем и временными путями.
-        let probe = LiveDisplayProbe()
+        // Второй вход, о котором владелец не решил: «Запомнить» до решения отказывает, а план с ним, стоящим углом к соседу, недопустим.
+        // Проверяем мир «после «Спрятать»»: решение — во временный файл, второй вход — повтором оригинала в пробе (экраны не меняются).
         let store = LayoutStore(url: paths.layoutsFile, sink: log)
+        let liveKinds = DisplayConnections.classify(first.displays, outputs: await LiveConnectionProbe().nativeOutputs())
+        let hides = DuplicateSuspicion.suspects(in: first, connections: liveKinds).filter(\.isUndecided).map {
+            DuplicateDecision(duplicate: $0.duplicate.key, original: $0.original.key, hide: true, decidedAt: Date())
+        }
+        for decision in hides {
+            do {
+                try await store.setDuplicateDecision(decision)
+                print("второй вход \(decision.original.name): проверка как после «Спрятать»")
+            } catch {
+                check("второй вход \(decision.original.name): решение «прятать» во временной папке", false, "\(error)")
+            }
+        }
+
+        // Те же детали, что в LiveRuntime, но с отказывающими применителем и перемещателем и временными путями.
+        let probe: any DisplayProbe = hides.isEmpty ? LiveDisplayProbe() : HiddenDuplicateProbe(base: LiveDisplayProbe(), decisions: hides)
+        let seen = hides.isEmpty ? first : await probe.snapshot()
         let displayCoordinator = DisplayCoordinator(
             probe: probe, modes: CGModeCatalog(), applier: RefusingApplier(), store: store, sink: log, clock: ContinuousClock())
         let ports = LiveWindowPorts()
+        let connections = LiveConnectionProbe()
         let windowCoordinator = WindowCoordinator(
             source: ports.source, mover: RefusingMover(), permission: ports.permission, drag: ports.drag, areas: ports.areas,
-            desktops: ports.desktops, screenSlots: ScreenSlotsAdapter(probe: probe, store: store), store: WindowsStore(url: paths.windowsFile),
-            events: log, clock: ContinuousClock(), mode: .shadow)
+            desktops: ports.desktops, screenSlots: ScreenSlotsAdapter(probe: probe, store: store, connections: connections),
+            store: WindowsStore(url: paths.windowsFile), events: log, clock: ContinuousClock(), mode: .shadow)
         let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: paths.windowsFile)
         let displayAdapter = DisplayControlAdapter(
-            coordinator: displayCoordinator, store: store, probe: probe, sink: log, connections: LiveConnectionProbe(),
+            coordinator: displayCoordinator, store: store, probe: probe, sink: log, connections: connections,
             autoApplyChanged: { [windowAdapter] on in await windowAdapter.setAutoRestore(on) })
         let permission = PermissionAdapter(
             checker: AXPermissionProbe(), memoryFile: paths.dataRoot.appending(path: "permission.json"), request: {})
@@ -128,7 +169,14 @@ enum RuntimeSmoke {
 
         // 2. Холст: экраны с именами из паспорта и местами.
         let canvas = await displayAdapter.currentMonitors()
-        check("холст: экраны на месте", !canvas.monitors.isEmpty && canvas.connectedCount == first.active.count, "экранов \(canvas.monitors.count)")
+        check("холст: экраны на месте", !canvas.monitors.isEmpty && canvas.connectedCount == seen.active.count, "экранов \(canvas.monitors.count)")
+        // Второй вход после «Спрятать» на холсте не рисуется, у оригинала — пометка «спрятан» (для «Показать»); вопроса о нём нет.
+        if !hides.isEmpty {
+            let hidden = canvas.monitors.filter(\.hiddenDuplicate).map(\.slot.rawValue)
+            check("второй вход как после «Спрятать»: на холсте его нет, у оригинала — «спрятан», вопроса нет",
+                  hidden.count == hides.count && !canvas.monitors.contains { $0.duplicateOf != nil },
+                  "спрятан у: \(hidden.joined(separator: ", "))")
+        }
         for monitor in canvas.monitors {
             print("        \(monitor.slot): «\(monitor.name)» \(Int(monitor.bounds.width))×\(Int(monitor.bounds.height)) в (\(Int(monitor.bounds.minX)), \(Int(monitor.bounds.minY)))\(monitor.isBuiltIn ? " [встроенный]" : "")")
         }

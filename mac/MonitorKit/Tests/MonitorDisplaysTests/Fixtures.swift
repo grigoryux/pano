@@ -84,17 +84,131 @@ enum Fixture {
         SlotAssignment(slot: "правая", key: DisplayKey(right().evidence), ordinal: 0),
     ]
 
-    /// Профиль, снятый с полного набора.
-    static func profile(from snapshot: DisplaySnapshot = good(), name: String = "Дом", savedAt: Date = Date(timeIntervalSince1970: 1_760_000_000)) -> DisplayProfile {
+    /// Профиль, снятый с полного набора (места — по реестру `assignments`).
+    static func profile(
+        from snapshot: DisplaySnapshot = good(), name: String = "Дом", savedAt: Date = Date(timeIntervalSince1970: 1_760_000_000),
+        assignments: [SlotAssignment] = slots
+    ) -> DisplayProfile {
         let active = snapshot.active
         let ordinals = Ordinals.assign(active)
-        let resolutions = IdentityResolver.resolve(displays: active, assignments: slots)
+        let resolutions = IdentityResolver.resolve(displays: active, assignments: assignments)
         let layouts = zip(active, resolutions).map { display, resolution in
             SlotLayout(
                 slot: resolution.slot ?? "?", key: display.key, ordinal: ordinals[display.runtimeID] ?? 0,
                 origin: display.bounds.origin, mode: display.mode, isMain: display.runtimeID == snapshot.mainID)
         }
         return DisplayProfile(name: name, fingerprint: DisplaySetFingerprint.make(for: active), layouts: layouts, savedAt: savedAt)
+    }
+
+    /// Средняя пришла с запасным паспортом без имени (замер 24.10.2026: «RGT», 2013, только 1920×1080).
+    static func unnamed(id: UInt32 = 40) -> ObservedDisplay {
+        ObservedDisplay(
+            runtimeID: id,
+            evidence: DisplayEvidence(name: "", vendor: 0x48F4, model: 0x2013, serial: 0, unit: 9, isBuiltin: false),
+            isActive: true,
+            bounds: CGRect(x: 0, y: -1080, width: 1920, height: 1080),
+            mode: panelMode(1920, 1080))
+    }
+}
+
+// MARK: - Новый тройной монитор (07.11.2026)
+
+/// Новый тройной монитор владельца (замер 07.11.2026, только чтение): имена панелей прежние, производитель другой (25684 против
+/// 2533), модель та же (7476). Левая и средняя — напрямую (серийный 0), правая — через DisplayLink (116). Ещё один «TriFold-M» через
+/// DisplayLink (серийный 76, 1280×720 чёткий, в (-4152, -2160)) — невидимый второй вход средней панели: левую он касается только углом.
+extension Fixture {
+    static let newVendor: UInt32 = 25684
+    static let newModel: UInt32 = 7476
+
+    static func newPanel(id: UInt32, name: String, serial: UInt32, unit: UInt32, origin: CGPoint) -> ObservedDisplay {
+        ObservedDisplay(
+            runtimeID: id,
+            evidence: DisplayEvidence(name: name, vendor: newVendor, model: newModel, serial: serial, unit: unit, isBuiltin: false),
+            isActive: true,
+            bounds: CGRect(origin: origin, size: CGSize(width: 2560, height: 1440)),
+            mode: panelMode(2560, 1440))
+    }
+
+    static func newLeft(id: UInt32 = 3) -> ObservedDisplay {
+        newPanel(id: id, name: "TriFold-L", serial: 0, unit: 1, origin: CGPoint(x: -2872, y: -1440))
+    }
+
+    static func newMiddle(id: UInt32 = 2) -> ObservedDisplay {
+        newPanel(id: id, name: "TriFold-M", serial: 0, unit: 3, origin: CGPoint(x: -312, y: -1440))
+    }
+
+    static func newRight(id: UInt32 = 6) -> ObservedDisplay {
+        newPanel(id: id, name: "TriFold-R    ", serial: 116, unit: 4, origin: CGPoint(x: 2248, y: -1440))
+    }
+
+    /// Второй вход средней через DisplayLink. Номер блока у него МЕНЬШЕ, чем у настоящей средней: порядок по блокам отдал бы ему её место.
+    /// `mirrorOf` — он видеоповтор этого экрана (после «Спрятать»): стоит там же, где оригинал, а имени `NSScreen` может не прислать.
+    static func phantom(id: UInt32 = 5, mirrorOf: UInt32? = nil, named: Bool = true) -> ObservedDisplay {
+        ObservedDisplay(
+            runtimeID: id,
+            evidence: DisplayEvidence(
+                name: named ? "TriFold-M    " : "", vendor: newVendor, model: newModel, serial: 76, unit: 2, isBuiltin: false),
+            isActive: true,
+            bounds: CGRect(origin: mirrorOf == nil ? CGPoint(x: -4152, y: -2160) : CGPoint(x: -312, y: -1440), size: CGSize(width: 1280, height: 720)),
+            mode: ModeSpec(width: 1280, height: 720, pixelWidth: 2560, pixelHeight: 1440, hz: 60),
+            mirrorOf: mirrorOf)
+    }
+
+    /// Пять экранов владельца на 07.11.2026 (второй вход виден); `phantomMirrorOf` — второй вход спрятан повтором этого экрана.
+    static func newTriple(phantomMirrorOf: UInt32? = nil, phantomNamed: Bool = true) -> [ObservedDisplay] {
+        [builtin(), newMiddle(), newLeft(), phantom(mirrorOf: phantomMirrorOf, named: phantomNamed), newRight()]
+    }
+
+    static func newTripleSnapshot(phantomMirrorOf: UInt32? = nil, phantomNamed: Bool = true) -> DisplaySnapshot {
+        DisplaySnapshot(
+            capturedAt: Date(timeIntervalSince1970: 1_760_000_000),
+            displays: newTriple(phantomMirrorOf: phantomMirrorOf, phantomNamed: phantomNamed), mainID: 1)
+    }
+
+    /// Видеовыходы Mac при новом тройном: два выхода с паспортом левой и средней (серийный 0); у DisplayLink своих выходов нет.
+    static let newTripleOutputs = [
+        NativeOutput(vendor: UInt64(newVendor), model: UInt64(newModel), serial: 0),
+        NativeOutput(vendor: UInt64(newVendor), model: UInt64(newModel), serial: 0),
+    ]
+
+    /// Реестр мест после «Запомнить» на новом тройном поверх прежнего: прежние записи как были, новые — те же места по именам.
+    static let sharedSlots: [SlotAssignment] = slots + [
+        SlotAssignment(slot: "средняя", key: newMiddle().key, ordinal: 0),
+        SlotAssignment(slot: "левая", key: newLeft().key, ordinal: 0),
+        SlotAssignment(slot: "средняя 2", key: phantom().key, ordinal: 0),
+        SlotAssignment(slot: "правая", key: newRight().key, ordinal: 0),
+    ]
+
+    /// Реестр мест нового тройного после «Спрятать» и «Запомнить»: ноутбук и три панели, у второго входа места нет.
+    static let newSlots: [SlotAssignment] = [
+        SlotAssignment(slot: "ноутбук", key: DisplayKey(builtinEvidence), ordinal: 0),
+        SlotAssignment(slot: "левая", key: newLeft().key, ordinal: 0),
+        SlotAssignment(slot: "средняя", key: newMiddle().key, ordinal: 0),
+        SlotAssignment(slot: "правая", key: newRight().key, ordinal: 0),
+    ]
+
+    /// Раскладка нового тройного, запомненная после «Спрятать»: четыре экрана рабочего стола, второй вход — повтор средней.
+    static func newProfile() -> DisplayProfile {
+        profile(from: newTripleSnapshot(phantomMirrorOf: newMiddle().runtimeID, phantomNamed: false), name: "Новый", assignments: newSlots)
+    }
+
+    /// Решение владельца «Спрятать»: второй вход (серийный 76) — повтор настоящей средней (серийный 0).
+    static func hidePhantom(_ hide: Bool = true) -> DuplicateDecision {
+        DuplicateDecision(duplicate: phantom().key, original: newMiddle().key, hide: hide, decidedAt: Date(timeIntervalSince1970: 1_760_000_000))
+    }
+
+    /// Шаг повтора, которым PANO прячет второй вход (номер 5) за настоящую среднюю (номер 2).
+    static let hideStep = MirrorStep(runtimeID: 5, masterID: 2, masterSlot: "средняя")
+}
+
+extension ObservedDisplay {
+    /// Тот же экран, ставший видеоповтором `master` (стоит там же, где оригинал); `named: false` — `NSScreen` не прислал ему имени.
+    func mirroring(_ master: ObservedDisplay, named: Bool = true) -> ObservedDisplay {
+        var copy = self
+        copy.mirrorOf = master.runtimeID
+        copy.bounds.origin = master.bounds.origin
+        if !named { copy.evidence.name = "" }
+        return copy
     }
 }
 

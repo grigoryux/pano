@@ -36,8 +36,11 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     var checkPlanning = false
     /// Идёт смена разрешения по выбору владельца (`changeMode`): вторую, проверку записи и «Сохранить» в это время не начинаем.
     var modeChanging = false
-    /// Смена разрешения пишет сама: стабилизатор на это время стоит, как при проверке записи, — «Возвращать после сна» не поставит
-    /// отвергнутый режим ещё раз и не застанет откат посреди своей записи.
+    /// Владелец прячет («Спрятать») или показывает («Показать») второй вход монитора (`hideDuplicate`): смену разрешения, проверку
+    /// записи, «Применить сейчас» и второе такое же в это время не начинаем.
+    var hidingDuplicate = false
+    /// Смена разрешения (и «Спрятать» второй вход) пишет сама: стабилизатор на это время стоит, как при проверке записи, — «Возвращать
+    /// после сна» не поставит отвергнутый режим ещё раз и не застанет откат посреди своей записи.
     var modePause = false
     /// Сон и пробуждение, пришедшие за время паузы (по порядку).
     var pausedPower: [PowerEvent] = []
@@ -184,6 +187,7 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
     public func applyNowAndWait(timeout: Duration = .seconds(90)) async -> DisplayLayerStatus {
         guard !stopped else { return .failed(.precondition("координатор остановлен")) }
         guard !checking else { return .failed(.precondition("идёт проверка записи")) }
+        guard !hidingDuplicate else { return .failed(.precondition(HideRefusal.busyReason)) }
         guard !modePause else { return .failed(.precondition("идёт смена разрешения")) }
         let id = UUID()
         return await withCheckedContinuation { (continuation: CheckedContinuation<DisplayLayerStatus, Never>) in
@@ -204,6 +208,10 @@ public actor DisplayCoordinator<C: Clock>: DisplayHintReceiver where C.Duration 
 
     /// Идёт смена разрешения по выбору владельца: экраны вот-вот сменят размер, снимать их как раскладку нельзя.
     public var isChangingMode: Bool { modeChanging }
+
+    /// Владелец прячет или показывает второй вход: набор вот-вот сменится, снимать его как раскладку и писать что-то ещё нельзя.
+    public var isHidingDuplicate: Bool { hidingDuplicate }
+
 
     /// Срок ожидания вышел: ожидающий получает «не дождалась», а просьба снимается вместе с ним (если больше никто не ждёт). Цикл
     /// дальше идёт как обычно: при выключенном автоприменении он ничего не запишет, а владелец, увидев «не дождалась», нажмёт снова.

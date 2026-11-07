@@ -84,21 +84,29 @@ public struct ObservedDisplay: Sendable, Hashable {
     /// `CGDirectDisplayID` на сейчас. У панели DisplayLink меняется при каждом переподключении: ключом быть не может.
     public var runtimeID: UInt32
     public var evidence: DisplayEvidence
-    /// Экран участвует в рабочем столе. Встроенный при закрытой крышке — нет.
+    /// Экран включён (система его рисует). Встроенный при закрытой крышке — нет.
     public var isActive: Bool
+    /// Экран повторяет картинку другого (видеоповтор): номер экрана-оригинала (`CGDisplayMirrorsDisplay`); `nil` — сам по себе.
+    /// Программный повтор (DisplayLink) система держит включённым, но своего места на рабочем столе у него нет, а имени от `NSScreen`
+    /// может не прийти вовсе.
+    public var mirrorOf: UInt32?
     /// Границы в общем пространстве точек (начало — левый верхний угол главного экрана, Y вниз).
     public var bounds: CGRect
     public var mode: ModeSpec
 
-    public init(runtimeID: UInt32, evidence: DisplayEvidence, isActive: Bool, bounds: CGRect, mode: ModeSpec) {
+    public init(runtimeID: UInt32, evidence: DisplayEvidence, isActive: Bool, bounds: CGRect, mode: ModeSpec, mirrorOf: UInt32? = nil) {
         self.runtimeID = runtimeID
         self.evidence = evidence
         self.isActive = isActive
+        self.mirrorOf = mirrorOf
         self.bounds = bounds
         self.mode = mode
     }
 
     public var key: DisplayKey { DisplayKey(evidence) }
+
+    /// Экран на рабочем столе: включён и не повторяет другой. Только такие экраны составляют «набор» и стоят в раскладке.
+    public var isOnDesktop: Bool { isActive && mirrorOf == nil }
 }
 
 /// Все экраны, которые система видела в момент пробы.
@@ -114,18 +122,22 @@ public struct DisplaySnapshot: Sendable, Hashable {
         self.mainID = mainID
     }
 
-    /// Экраны рабочего стола: именно они составляют «набор».
-    public var active: [ObservedDisplay] { displays.filter(\.isActive) }
+    /// Экраны рабочего стола (включены и не повторяют другой): именно они составляют «набор».
+    public var active: [ObservedDisplay] { displays.filter(\.isOnDesktop) }
 
-    /// Подпись состояния: номера, активность, имена, режимы и положения. Одинаковая подпись два раза подряд = ничего не менялось.
+    /// Видеоповторы: подключены, но картинку берут у другого экрана. Ни в набор, ни в раскладку не входят.
+    public var mirrored: [ObservedDisplay] { displays.filter { $0.mirrorOf != nil } }
+
+    /// Подпись состояния: номера, активность, повтор, имена, режимы и положения. Одинаковая подпись два раза подряд = ничего не менялось.
     public var signature: String {
         displays
             .sorted { $0.runtimeID < $1.runtimeID }
             .map { display in
                 let b = display.bounds
                 let m = display.mode
-                // Имя входит в подпись: имя монитора из NSScreen может прийти позже границ, и его появление — тоже перемена.
-                return "\(display.runtimeID):\(display.isActive ? 1 : 0):\(display.evidence.name):\(Int(b.origin.x)),\(Int(b.origin.y)),\(Int(b.width))x\(Int(b.height)):\(m.pixelWidth)x\(m.pixelHeight)@\(m.hz)"
+                // Имя входит в подпись: имя монитора из NSScreen может прийти позже границ, и его появление — тоже перемена. Повтор — тоже:
+                // экран стал видеоповтором (или перестал) — набор другой, даже если границы те же.
+                return "\(display.runtimeID):\(display.isActive ? 1 : 0):m\(display.mirrorOf ?? 0):\(display.evidence.name):\(Int(b.origin.x)),\(Int(b.origin.y)),\(Int(b.width))x\(Int(b.height)):\(m.pixelWidth)x\(m.pixelHeight)@\(m.hz)"
             }
             .joined(separator: ";") + "|main=\(mainID.map(String.init) ?? "-")"
     }

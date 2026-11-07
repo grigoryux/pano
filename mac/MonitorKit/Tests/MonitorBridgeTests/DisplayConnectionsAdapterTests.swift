@@ -88,6 +88,40 @@ struct DisplayConnectionsAdapterTests {
         #expect(right.isGhost && right.link == .unknown, "\(right)")
     }
 
+    @Test("Новый тройной сквозь мост: холст, места для столов и «Запомнить» — прежние места по одному чтению подключений; второй вход, решённый «другим монитором», — «средняя 2»")
+    func newTripleSharedPlacesThroughBridge() async throws {
+        // Файл владельца до 07.11.2026: раскладка ноутбука и прежних панелей.
+        let first = BridgeHarness()
+        await first.start()
+        await first.drive(12)
+        let saved = await first.call { await first.adapter.saveCurrentLayout() }
+        #expect(saved.kind == .done, "\(saved)")
+        let layouts = try String(contentsOf: first.dir.file("layouts.json"), encoding: .utf8)
+
+        let probe = FakeConnectionProbe(outputs: Screens.newTripleOutputs)
+        let h = BridgeHarness(displays: Screens.newTriple(), layoutsFile: layouts, connections: probe)
+        let canvas = await h.adapter.currentMonitors()
+        let tiles = Dictionary(uniqueKeysWithValues: canvas.monitors.map { ($0.slot, $0.link) })
+        #expect(Set(tiles.keys) == ["ноутбук", "левая", "средняя", "правая", "средняя 2"], "\(tiles)")
+        #expect(tiles["средняя"] == .direct && tiles["средняя 2"] == .displayLink && tiles["правая"] == .displayLink, "\(tiles)")
+        #expect(canvas.monitors.allSatisfy { $0.presence == .active }, "призраков прежних панелей нет")
+        let desks = await ScreenSlotsAdapter(probe: h.world, store: h.store, connections: probe).connectedSlots()
+        #expect(Set(desks.keys) == Set(tiles.keys), "столы — на тех же плитках, что холст")
+
+        await h.start()
+        await h.drive(12)
+        #expect(h.last?.status == .noProfile, "новый набор — «не запомнено», а не ожидание прежних панелей: \(h.last as Any)")
+        // Этап 3: пока владелец не решил про второй вход, «Запомнить» отказывает; «Это другой монитор» — и набор запоминается с ним.
+        #expect(await h.call { await h.adapter.saveCurrentLayout() }.kind == .refused)
+        #expect(await h.call { await h.adapter.notDuplicate("средняя 2") } == .done())
+        let remembered = await h.call { await h.adapter.saveCurrentLayout() }
+        #expect(remembered.kind == .done, "\(remembered)")
+        let document = await h.store.current()
+        #expect(document.assignments.first { $0.key == Screens.newMiddle().key }?.slot == "средняя")
+        #expect(document.assignments.first { $0.key == Screens.phantom().key }?.slot == "средняя 2")
+        #expect(document.profiles.count == 2, "прежняя раскладка осталась")
+    }
+
     @Test("Видеовыходы не прочитаны — у внешних подключение неизвестно, «DisplayLink» не пишем; встроенный — напрямую")
     func unknownWithoutOutputs() async {
         let h = BridgeHarness(connections: FakeConnectionProbe(outputs: nil))

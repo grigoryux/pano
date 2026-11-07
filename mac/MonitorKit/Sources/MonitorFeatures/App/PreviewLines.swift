@@ -37,6 +37,8 @@ enum PreviewPresenter {
             case .move: texts.append((change.text, .progress, "arrow.right"))
             case .resize: texts.append((change.text, .progress, "arrow.up.left.and.arrow.down.right"))
             case .missing: texts.append((change.text, .neutral, "minus.circle"))
+            // Второй вход снова виден: «Вернуть» спрячет его (повтор оригинала).
+            case .hide: texts.append((change.text, .progress, "rectangle.on.rectangle"))
             }
         }
         // «Насовсем» — обычный случай, о нём ни слова (меньше текста); оговорка — только когда положение продержится лишь до выхода.

@@ -89,6 +89,51 @@ enum Screens {
     static func snapshot(_ displays: [ObservedDisplay], main: UInt32? = 1) -> DisplaySnapshot {
         DisplaySnapshot(capturedAt: Date(timeIntervalSince1970: 1_760_000_000), displays: displays, mainID: main)
     }
+
+    // MARK: Новый тройной монитор (07.11.2026)
+
+    /// Новый тройной монитор владельца (замер 07.11.2026): имена панелей прежние, производитель другой (25684), модель та же (7476).
+    /// Левая и средняя — напрямую (серийный 0), правая — через DisplayLink (116); второй «TriFold-M» через DisplayLink (76) — невидимый
+    /// второй вход средней, в (-4152, -2160), касается левой только углом.
+    static func newPanel(id: UInt32, name: String, serial: UInt32, unit: UInt32, origin: CGPoint) -> ObservedDisplay {
+        ObservedDisplay(
+            runtimeID: id,
+            evidence: DisplayEvidence(name: name, vendor: 25684, model: 7476, serial: serial, unit: unit, isBuiltin: false),
+            isActive: true, bounds: CGRect(origin: origin, size: CGSize(width: 2560, height: 1440)), mode: panelMode(2560, 1440))
+    }
+
+    static func newLeft(id: UInt32 = 3) -> ObservedDisplay {
+        newPanel(id: id, name: "TriFold-L", serial: 0, unit: 1, origin: CGPoint(x: -2872, y: -1440))
+    }
+
+    static func newMiddle(id: UInt32 = 2) -> ObservedDisplay {
+        newPanel(id: id, name: "TriFold-M", serial: 0, unit: 3, origin: CGPoint(x: -312, y: -1440))
+    }
+
+    static func newRight(id: UInt32 = 6) -> ObservedDisplay {
+        newPanel(id: id, name: "TriFold-R    ", serial: 116, unit: 4, origin: CGPoint(x: 2248, y: -1440))
+    }
+
+    /// Второй вход средней (номер блока меньше, чем у настоящей средней). `mirrorOf` — спрятан повтором этого экрана: стоит там же,
+    /// где средняя, имени от `NSScreen` нет.
+    static func phantom(id: UInt32 = 5, mirrorOf: UInt32? = nil) -> ObservedDisplay {
+        ObservedDisplay(
+            runtimeID: id,
+            evidence: DisplayEvidence(
+                name: mirrorOf == nil ? "TriFold-M    " : "", vendor: 25684, model: 7476, serial: 76, unit: 2, isBuiltin: false),
+            isActive: true,
+            bounds: CGRect(origin: mirrorOf == nil ? CGPoint(x: -4152, y: -2160) : CGPoint(x: -312, y: -1440), size: CGSize(width: 1280, height: 720)),
+            mode: ModeSpec(width: 1280, height: 720, pixelWidth: 2560, pixelHeight: 1440, hz: 60),
+            mirrorOf: mirrorOf)
+    }
+
+    /// Пять экранов владельца на 07.11.2026; `phantomMirrorOf` — второй вход спрятан повтором этого экрана.
+    static func newTriple(phantomMirrorOf: UInt32? = nil) -> [ObservedDisplay] {
+        [builtin(), newMiddle(), newLeft(), phantom(mirrorOf: phantomMirrorOf), newRight()]
+    }
+
+    /// Видеовыходы Mac при новом тройном: два с паспортом левой и средней (серийный 0); у DisplayLink своих выходов нет.
+    static let newTripleOutputs = [NativeOutput(vendor: 25684, model: 7476, serial: 0), NativeOutput(vendor: 25684, model: 7476, serial: 0)]
 }
 
 extension ObservedDisplay {

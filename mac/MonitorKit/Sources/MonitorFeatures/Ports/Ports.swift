@@ -67,6 +67,19 @@ public protocol DisplayControlling: Sendable {
     /// `.failed` — причина словами: нет интернета, скачивание прервано или уже идёт, не открылась даже страница. `progress` — доля
     /// скачанного 0…1: только вперёд, не чаще 10 раз в секунду, может прийти не на главном потоке.
     func installDisplayLink(progress: @escaping @Sendable (Double) -> Void) async -> ActionResult
+
+    /// «Спрятать» (по нажатию владельца): второй вход монитора — плитка холста с местом `slot` и `CanvasMonitor.duplicateOf` — становится
+    /// видеоповтором оригинала насовсем; решение запоминается, и после сна PANO прячет его сама (при «Возвращать после сна», «Вернуть»).
+    /// `.done` — спрятан; `.nothingToDo` — и так спрятан (решение запомнено); `.refused` — не второй вход или идёт другое действие;
+    /// `.failed` — macOS не спрятала (ничего не запомнено).
+    func hideDuplicate(_ slot: SlotID) async -> ActionResult
+
+    /// «Это другой монитор»: запомнить, что плитка `slot` — не второй вход; экраны не меняются.
+    func notDuplicate(_ slot: SlotID) async -> ActionResult
+
+    /// «Показать» (в «Настройках»): снять повтор со спрятанного второго входа монитора `originalSlot` (`CanvasMonitor.hiddenDuplicate`)
+    /// и запомнить «не прятать».
+    func showDuplicate(_ originalSlot: SlotID) async -> ActionResult
 }
 
 /// Слой окон: состояние и счётчики, призраки окон на экранах, сохранить / вернуть / отменить.

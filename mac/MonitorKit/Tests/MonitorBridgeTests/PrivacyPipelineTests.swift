@@ -168,4 +168,37 @@ struct PrivacyPipelineTests {
         let leaks = try findLeaks(Evidence(events: p.log.events, files: files, texts: texts))
         #expect(leaks.isEmpty, "утекло: \(leaks)")
     }
+
+    @Test("Второй вход: «Это другой монитор», «Спрятать», «Показать» и прятанье по «Вернуть» — в журнале только метки и числа, без имён мониторов")
+    func duplicateEventsCarryLabelsOnly() async throws {
+        let p = Pipeline(
+            displays: Screens.newTriple(), connections: FakeConnectionProbe(outputs: Screens.newTripleOutputs),
+            desks: PipelineDesktop.newTripleScreens)
+        await p.start()
+        await p.drive(14)
+        let other = await p.call { await p.displayAdapter.notDuplicate("средняя 2") }
+        let hidden = await p.call { await p.displayAdapter.hideDuplicate("средняя 2") }
+        let saved = await p.call { await p.displayAdapter.saveCurrentLayout() }
+        let shown = await p.call { await p.displayAdapter.showDuplicate("средняя") }
+        let again = await p.call { await p.displayAdapter.hideDuplicate("средняя 2") }
+        #expect([other, hidden, saved, shown, again].allSatisfy { $0.isSuccess }, "\([other, hidden, saved, shown, again])")
+        // macOS снова показала второй вход, «Вернуть» прячет его сама.
+        p.world.set(Screens.newTriple())
+        await p.displayCoordinator.ingest(.reconfigure(flags: (1 << 4) | (1 << 8), displayID: 5))
+        await p.drive(8)
+        let restored = await p.call { await p.displayAdapter.applyNow() }
+        #expect(restored.kind == .done, "\(restored)")
+
+        let watched: Set<String> = ["display.hide", "display.duplicate", "apply.start", "apply.shadow", "coordinator.verified"]
+        let events = p.log.events.filter { watched.contains($0.kind) }
+        #expect(Set(events.map(\.kind)).isSuperset(of: ["display.hide", "display.duplicate", "apply.start", "coordinator.verified"]))
+        let encoder = JSONLEventLog.encoder()
+        for event in events {
+            let line = String(decoding: try encoder.encode(event), as: UTF8.self)
+            #expect(!line.contains("TriFold") && !line.contains("Built-in"), "имя монитора в журнале: \(line)")
+            #expect(PrivacySecrets.found(in: line).isEmpty, "\(line)")
+        }
+        let decisions = p.log.events.filter { $0.kind == "display.duplicate" }.compactMap { $0.fields["decision"] }
+        #expect(decisions == [.string("other"), .string("hide"), .string("other"), .string("hide")])
+    }
 }

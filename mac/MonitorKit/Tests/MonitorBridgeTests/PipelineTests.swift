@@ -19,8 +19,8 @@ final class Pipeline: @unchecked Sendable {
     static let fixed = Date(timeIntervalSince1970: 1_760_000_000)
 
     let clock = ManualClock()
-    let world = BridgeWorld(displays: Screens.good())
-    let desktop = PipelineDesktop(windows: Pipeline.arranged)
+    let world: BridgeWorld
+    let desktop: PipelineDesktop
     let log = MemoryEventLog()
     let dir = TempDir()
     let displayCoordinator: DisplayCoordinator<ManualClock>
@@ -40,19 +40,30 @@ final class Pipeline: @unchecked Sendable {
         PipelineDesktop.window(3, CGRect(x: 2056 + 300, y: -1421 + 200, width: 1000, height: 800)),
     ]
 
-    init() {
+    /// - Parameters:
+    ///   - displays: экраны «системы» на старте (по умолчанию — прежний набор владельца);
+    ///   - connections: чтение подключений мониторов (видеовыходы Mac); `nil` — без него, как раньше;
+    ///   - desks: экраны со столами, как их отвечает точный источник столов.
+    init(
+        displays: [ObservedDisplay] = Screens.good(), connections: (any DisplayConnectionProbing)? = nil,
+        desks: [PipelineDesktop.Screen] = PipelineDesktop.goodScreens
+    ) {
+        let world = BridgeWorld(displays: displays)
+        self.world = world
+        let desktop = PipelineDesktop(windows: Pipeline.arranged, screens: desks)
+        self.desktop = desktop
         let store = LayoutStore(url: dir.file("layouts.json"), sink: log, now: { Pipeline.fixed })
         displayCoordinator = DisplayCoordinator(
             probe: world, modes: world, applier: world, store: store, sink: log, clock: clock, wallTime: { Pipeline.fixed })
         windowCoordinator = WindowCoordinator(
             source: desktop, mover: desktop, permission: desktop, drag: desktop, desktops: desktop,
-            screenSlots: ScreenSlotsAdapter(probe: world, store: store),
+            screenSlots: ScreenSlotsAdapter(probe: world, store: store, connections: connections),
             store: WindowsStore(url: dir.file("windows.json")), events: log, clock: clock, mode: .shadow, startDate: Pipeline.fixed)
         let windowFile = dir.file("windows.json")
         let windowAdapter = WindowControlAdapter(backend: windowCoordinator, windowsFile: windowFile)
         self.windowAdapter = windowAdapter
         displayAdapter = DisplayControlAdapter(
-            coordinator: displayCoordinator, store: store, probe: world, sink: log, wall: { Pipeline.fixed },
+            coordinator: displayCoordinator, store: store, probe: world, sink: log, wall: { Pipeline.fixed }, connections: connections,
             autoApplyChanged: { on in await windowAdapter.setAutoRestore(on) })
         (triggerStream, triggers) = AsyncStream<WindowTrigger>.makeStream()
     }
@@ -441,5 +452,61 @@ struct PipelineTests {
         #expect(await p.windowAdapter.ghosts().isEmpty)
         let again = await p.call { await p.windowAdapter.deleteWindows(setID: setID) }
         #expect(again.kind == .nothingToDo, "\(again)")
+    }
+}
+
+@Suite("Сквозной сценарий: новый тройной монитор и второй вход средней", .timeLimit(.minutes(1)))
+struct PipelineDuplicateTests {
+    /// Пять экранов владельца на 07.11.2026 с его видеовыходами и столами панелей.
+    private func newTriple() -> Pipeline {
+        Pipeline(
+            displays: Screens.newTriple(), connections: FakeConnectionProbe(outputs: Screens.newTripleOutputs),
+            desks: PipelineDesktop.newTripleScreens)
+    }
+
+    @Test("★ «Запомнить» до решения отказывает → «Спрятать» → «Запомнить» → сон: macOS снова показала второй вход — PANO прячет его сама, мониторы и окна на местах, ключ окон тот же")
+    func newTripleHideRememberSleepWake() async throws {
+        let p = newTriple()
+        await p.start()
+        await p.drive(14)
+        #expect(p.display?.status == .noProfile, "\(p.display as Any)")
+        let early = await p.call { await p.displayAdapter.saveCurrentLayout() }
+        #expect(early == .refused("Сначала решите про второй вход TriFold-M"), "\(early)")
+        let hidden = await p.call { await p.displayAdapter.hideDuplicate("средняя 2") }
+        #expect(hidden == .done(count: 1), "\(hidden)")
+        let saved = await p.call { await p.displayAdapter.saveCurrentLayout() }
+        #expect(saved.kind == .done && saved.count == 4, "\(saved)")
+        await p.drive(8)
+        let pinned = await p.call { await p.windowAdapter.saveWindows(pinned: true) }
+        #expect(pinned == .done(count: 3), "\(pinned)")
+        let setID = try #require(await p.displayAdapter.profiles().first { $0.isCurrent }?.id)
+        await p.displayAdapter.setAutoApply(true)
+
+        // Сон. После пробуждения macOS забыла повтор (второй вход снова свой экран), левая и средняя поменялись местами, окна сгребены.
+        p.send(.willSleep)
+        await p.displayCoordinator.ingest(.power(.sleep))
+        await p.settle()
+        p.world.set([
+            Screens.builtin(), Screens.newMiddle().movedTo(CGPoint(x: -2872, y: -1440)), Screens.newLeft().movedTo(CGPoint(x: -312, y: -1440)),
+            Screens.phantom(), Screens.newRight(),
+        ])
+        p.desktop.setFrame(1, CGRect(x: 40, y: 60, width: 800, height: 600))
+        p.desktop.setFrame(2, CGRect(x: 70, y: 90, width: 900, height: 700))
+        p.desktop.setFrame(3, CGRect(x: 100, y: 120, width: 1000, height: 800))
+        await p.displayCoordinator.ingest(.power(.wake))
+        p.send(.wake)
+        await p.drive(25)
+
+        #expect(p.world.current.first { $0.runtimeID == 5 }?.mirrorOf == 2, "второй вход снова спрятан")
+        #expect(p.world.commits.last?.mirrorSteps.map(\.runtimeID) == [5], "спрятан той же записью, что вернула мониторы")
+        #expect(p.world.current.first { $0.runtimeID == 3 }?.bounds.origin == CGPoint(x: -2872, y: -1440), "левая на месте")
+        #expect(p.world.current.first { $0.runtimeID == 2 }?.bounds.origin == CGPoint(x: -312, y: -1440), "средняя на месте")
+        p.expectWindowsReturned()
+        #expect(await p.windowAdapter.profileInfo().map(\.setID) == [setID], "тот же набор — те же окна, второй записи окон нет")
+        guard case .applied? = p.display?.status else {
+            Issue.record("окно видит «применено»: \(p.display as Any)")
+            return
+        }
+        #expect(p.log.events.last { $0.kind == "apply.start" }?.fields["hides"] == .int(1))
     }
 }

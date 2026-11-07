@@ -222,3 +222,141 @@ struct DiffTests {
         #expect(Fixture.builtin().mode.isHiDPI && !a.isHiDPI)
     }
 }
+
+@Suite("Новый набор и видеоповтор")
+struct NewSetTests {
+    /// Раскладка владельца до 07.11.2026: ноутбук и прежние панели.
+    private let oldProfile: DisplayProfile
+    /// Документ владельца до 07.11.2026: реестр «ноутбук / левая / средняя / правая» и одна раскладка.
+    private let old: LayoutDocument
+
+    init() {
+        oldProfile = Fixture.profile()
+        old = LayoutDocument(assignments: Fixture.slots, profiles: [oldProfile])
+    }
+
+    private func snapshot(_ displays: [ObservedDisplay], main: UInt32? = 1) -> DisplaySnapshot {
+        DisplaySnapshot(capturedAt: Date(timeIntervalSince1970: 1_760_000_000), displays: displays, mainID: main)
+    }
+
+    @Test("Видеоповтор не входит в набор: отпечаток, токены, рабочий стол и «лишние» — без него; подпись состояния его замечает")
+    func mirrorIsNotPartOfTheSet() {
+        let four = [Fixture.builtin(), Fixture.newMiddle(), Fixture.newLeft(), Fixture.newRight()]
+        let hidden = Fixture.newTripleSnapshot(phantomMirrorOf: Fixture.newMiddle().runtimeID)
+        #expect(DisplaySetFingerprint.make(for: hidden.displays) == DisplaySetFingerprint.make(for: four))
+        #expect(DisplaySetFingerprint.tokens(for: hidden.displays).count == 4)
+        #expect(hidden.active.map(\.runtimeID).sorted() == [1, 2, 3, 6], "на рабочем столе — без повтора")
+        #expect(hidden.mirrored.map(\.runtimeID) == [5])
+        #expect(Fixture.phantom(mirrorOf: 2).isActive && !Fixture.phantom(mirrorOf: 2).isOnDesktop, "программный повтор включён, но не на столе")
+
+        // Тот же экран там же, но уже не повтор: подпись другая (это другой набор), отпечаток — тоже.
+        var visibleThere = Fixture.phantom(mirrorOf: 2)
+        visibleThere.mirrorOf = nil
+        let visible = snapshot([Fixture.builtin(), Fixture.newMiddle(), Fixture.newLeft(), visibleThere, Fixture.newRight()])
+        #expect(visible.signature != hidden.signature)
+        #expect(DisplaySetFingerprint.make(for: visible.displays) != DisplaySetFingerprint.make(for: hidden.displays))
+
+        // Раскладка четырёх подходит полностью; повтор не «лишний» (его не трогают и не отодвигают).
+        let profile = Fixture.profile(from: snapshot(four), name: "Новый", assignments: Fixture.sharedSlots)
+        let document = LayoutDocument(assignments: Fixture.sharedSlots, profiles: [profile])
+        #expect(ProfileMatcher.match(snapshot: hidden, document: document) == .complete(profile))
+        #expect(ProfileMatcher.extras(snapshot: hidden, profile: profile).isEmpty)
+    }
+
+    @Test("Новый тройной монитор владельца при старой раскладке — новый набор: ни полного, ни «ждём ещё 3»")
+    func newTripleIsANewSet() {
+        let now = Fixture.newTripleSnapshot()
+        let candidates = ProfileMatcher.candidates(snapshot: now, document: old)
+        #expect(candidates.complete == nil && candidates.partial == nil, "общий только ноутбук — это не опоздавшие панели")
+        #expect(ProfileMatcher.match(snapshot: now, document: old) == .unknown)
+        #expect(ProfileMatcher.rejection(profile: oldProfile, snapshot: now) == .replaced, "у чужих имена недостающих панелей")
+    }
+
+    @Test("Заменили одну панель (та же «TriFold-R», другой производитель) — новый набор, а не ожидание прежней")
+    func replacedSinglePanelIsANewSet() {
+        let replaced = snapshot([Fixture.builtin(), Fixture.left(), Fixture.middle(), Fixture.newRight()])
+        #expect(ProfileMatcher.match(snapshot: replaced, document: old) == .unknown)
+        #expect(ProfileMatcher.rejection(profile: oldProfile, snapshot: replaced) == .replaced)
+    }
+
+    @Test("Ноутбук принесли к другому столу (чужие мониторы с другими именами) — новый набор")
+    func otherDeskIsANewSet() {
+        let office = snapshot([Fixture.builtin(), Fixture.twin(id: 5, unit: 1, origin: CGPoint(x: 0, y: -1440)), Fixture.television()])
+        #expect(ProfileMatcher.match(snapshot: office, document: old) == .unknown)
+        #expect(ProfileMatcher.rejection(profile: oldProfile, snapshot: office) == .otherDesk)
+    }
+
+    @Test("Запомненный «только ноутбук» не проглатывает новый набор как «ноутбук и лишние»; один ноутбук ему подходит")
+    func laptopOnlyProfileDoesNotSwallowNewSet() {
+        let laptopOnly = Fixture.profile(from: snapshot([Fixture.builtin()]), name: "Только ноутбук")
+        let document = LayoutDocument(assignments: Fixture.slots, profiles: [oldProfile, laptopOnly])
+        #expect(ProfileMatcher.match(snapshot: Fixture.newTripleSnapshot(), document: document) == .unknown)
+        #expect(ProfileMatcher.rejection(profile: laptopOnly, snapshot: Fixture.newTripleSnapshot()) == .otherDesk)
+        let alone = ProfileMatcher.candidates(snapshot: snapshot([Fixture.builtin()]), document: document)
+        #expect(alone.complete == laptopOnly)
+        #expect(alone.partial?.profile == oldProfile, "большой набор по-прежнему ждут: чужих нет")
+    }
+
+    @Test("Правая опаздывает, а рядом телевизор — по-прежнему ожидание правой")
+    func lateRightWithTelevisionStaysPartial() {
+        let late = snapshot([Fixture.builtin(), Fixture.left(), Fixture.middle(), Fixture.television()])
+        guard case .partial(let partial) = ProfileMatcher.match(snapshot: late, document: old) else {
+            Issue.record("ожидался .partial")
+            return
+        }
+        #expect(partial.missing.map(\.name) == ["TriFold-R"])
+        #expect(ProfileMatcher.rejection(profile: oldProfile, snapshot: late) == nil)
+        // Полный набор с телевизором — по-прежнему полный.
+        let withTV = snapshot(Fixture.good().displays + [Fixture.television()])
+        #expect(ProfileMatcher.match(snapshot: withTV, document: old) == .complete(oldProfile))
+    }
+
+    @Test("Средняя пришла без имени (запасной паспорт) — безымянный чужим не считается: ожидание, как раньше («не узнан» в окне)")
+    func namelessStrangerStaysPartial() {
+        let nameless = snapshot([Fixture.builtin(), Fixture.left(), Fixture.unnamed(), Fixture.right()])
+        guard case .partial(let partial) = ProfileMatcher.match(snapshot: nameless, document: old) else {
+            Issue.record("ожидался .partial")
+            return
+        }
+        #expect(partial.missing.map(\.name) == ["TriFold-M"])
+        // С безымянным и одним ноутбуком тоже ждём: правило «другой стол» включают только мониторы с именем.
+        let laptopAndNameless = snapshot([Fixture.builtin(), Fixture.unnamed()])
+        guard case .partial = ProfileMatcher.match(snapshot: laptopAndNameless, document: old) else {
+            Issue.record("ожидался .partial")
+            return
+        }
+    }
+
+    @Test("Один ноутбук без чужих — панели просто опаздывают: ожидание")
+    func laptopAloneStaysPartial() {
+        let alone = snapshot([Fixture.builtin()])
+        guard case .partial(let partial) = ProfileMatcher.match(snapshot: alone, document: old) else {
+            Issue.record("ожидался .partial")
+            return
+        }
+        #expect(partial.missing.count == 3)
+        #expect(ProfileMatcher.rejection(profile: oldProfile, snapshot: alone) == nil)
+    }
+
+    @Test("Монитор набора стал видеоповтором — он не опаздывает, ждать нечего (как закрытая крышка); безымянный повтор узнаётся по паспорту")
+    func mirroredMemberIsSwitchedOff() {
+        let laptopAndTwo = Fixture.profile(
+            from: snapshot([Fixture.builtin(), Fixture.left(), Fixture.middle()]), name: "Ноутбук и две панели")
+        for named in [true, false] {
+            let mirrored = snapshot([Fixture.builtin(), Fixture.left(), Fixture.middle(), Fixture.right().mirroring(Fixture.middle(), named: named)])
+            #expect(ProfileMatcher.match(snapshot: mirrored, document: old) == .unknown, "правая — повтор (имя: \(named)): не ждём")
+            let candidates = ProfileMatcher.candidates(
+                snapshot: mirrored, document: LayoutDocument(assignments: Fixture.slots, profiles: [oldProfile, laptopAndTwo]))
+            #expect(candidates.complete == laptopAndTwo)
+            #expect(candidates.partial == nil, "большой набор с повтором вместо правой не ждут (имя: \(named))")
+        }
+        // Безымянный повтор закрывает одну панель профиля, а не всех с тем же паспортом: левая и средняя — один паспорт, и пропавшую левую
+        // по-прежнему ждут, когда средняя — безымянный повтор.
+        let middleMirrored = snapshot([Fixture.builtin(), Fixture.middle().mirroring(Fixture.builtin(), named: false), Fixture.right()])
+        guard case .partial(let partial) = ProfileMatcher.match(snapshot: middleMirrored, document: old) else {
+            Issue.record("ожидался .partial: левой нет, она может прийти")
+            return
+        }
+        #expect(partial.missing.count == 2)
+    }
+}

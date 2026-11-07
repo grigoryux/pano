@@ -8,14 +8,20 @@ public enum ApplyPlanner {
     /// - Parameters:
     ///   - availableModes: режимы экранов по номерам; нужны только там, где режим из профиля отличается от нынешнего.
     ///   - allowPartial: разрешить применение, когда части экранов профиля нет (только на сеанс).
+    ///   - hides: вторые входы, которые надо спрятать (`DuplicateHides.pending`). Второй вход в расстановке не участвует: ни положения,
+    ///     ни «парковки» у него нет — он станет повтором оригинала. Прятанье без оригинала на рабочем столе (или чужое: второй вход сам
+    ///     экран профиля) отбрасывается (`DuplicateHides.applicable`).
     public static func plan(
         snapshot: DisplaySnapshot,
         profile: DisplayProfile,
         assignments: [SlotAssignment],
         overrides: [DisplayOverride] = [],
         availableModes: [UInt32: [ModeSpec]] = [:],
-        allowPartial: Bool = false
+        allowPartial: Bool = false,
+        hides: [MirrorStep] = []
     ) -> Result<ApplyPlan, ApplyFailure> {
+        let mirrorSteps = DuplicateHides.applicable(hides, snapshot: snapshot, profile: profile)
+        let hidden = Set(mirrorSteps.map(\.runtimeID))
         let bindings = ProfileMatcher.bind(snapshot: snapshot, profile: profile)
         let present = bindings.compactMap { binding -> (SlotLayout, ObservedDisplay)? in
             guard let display = binding.display else { return nil }
@@ -42,8 +48,8 @@ public enum ApplyPlanner {
             finalSize[display.runtimeID] = CGSize(width: target.width, height: target.height)
         }
 
-        // Положения: у всех активных экранов названы явно.
-        let active = snapshot.active
+        // Положения: у всех активных экранов названы явно (кроме второго входа, который прячется).
+        let active = snapshot.active.filter { !hidden.contains($0.runtimeID) }
         let boundIDs = Set(present.map { $0.1.runtimeID })
         var origins: [UInt32: CGPoint] = [:]
         for (layout, display) in present { origins[display.runtimeID] = layout.origin }
@@ -100,7 +106,7 @@ public enum ApplyPlanner {
         return .success(ApplyPlan(
             profileID: profile.id, fingerprint: profile.fingerprint,
             modeSteps: modeSteps.sorted { $0.runtimeID < $1.runtimeID },
-            originSteps: originSteps, parkedExtras: parked, option: option, isComplete: missing.isEmpty))
+            originSteps: originSteps, parkedExtras: parked, option: option, isComplete: missing.isEmpty, mirrorSteps: mirrorSteps))
     }
 
     /// Перестраивает расстановку от главного экрана по соседству из профиля. nil — профиль не связный или нет главного.
@@ -176,6 +182,14 @@ public struct DisplayLayoutApplier: LayoutApplier {
 
     public func commit(_ plan: ApplyPlan) async -> Result<Void, ApplyFailure> {
         guard let transaction = api.begin() else { return .failure(.cg(step: "begin", code: -1)) }
+        // Порядок: видеоповторы → режимы → положения → фиксация. Повтор первым: экран, ставший повтором, в расстановке уже не участник.
+        for step in plan.mirrorSteps {
+            let code = transaction.setMirror(runtimeID: step.runtimeID, of: step.masterID)
+            if code != 0 {
+                transaction.cancel()
+                return .failure(.cg(step: step.label, code: code))
+            }
+        }
         for step in plan.modeSteps {
             let code = transaction.setMode(runtimeID: step.runtimeID, mode: step.to)
             if code != 0 {
@@ -214,6 +228,8 @@ public protocol DisplayConfigTransaction: AnyObject {
     /// Возвращают код CoreGraphics (0 — успех).
     func setOrigin(runtimeID: UInt32, x: Int32, y: Int32) -> Int32
     func setMode(runtimeID: UInt32, mode: ModeSpec) -> Int32
+    /// Сделать экран `runtimeID` видеоповтором экрана `masterID`; nil — снять повтор.
+    func setMirror(runtimeID: UInt32, of masterID: UInt32?) -> Int32
     func complete(option: ApplyOption) -> Int32
     func cancel()
 }

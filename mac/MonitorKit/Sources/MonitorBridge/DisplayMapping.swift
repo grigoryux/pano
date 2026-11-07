@@ -72,16 +72,24 @@ enum DisplayMapping {
 
     // MARK: Холст
 
-    /// Экраны на холсте: подключённые, выключенные (закрытая крышка) и «призраки» — экраны профиля, которых сейчас нет.
-    /// Окна на холст добавляет слой окон.
-    static func canvas(snapshot: DisplaySnapshot, document: LayoutDocument, waitingSince: Date?) -> MonitorsCanvasModel {
+    /// Экраны на холсте: подключённые, выключенные (закрытая крышка) и «призраки» — экраны профиля, которых сейчас нет. Видеоповтор не
+    /// рисуется: своего места на рабочем столе у него нет (и призраком тоже — он подключён). Окна на холст добавляет слой окон.
+    ///
+    /// Второй вход монитора (`DuplicateSuspicion`): у его плитки — место оригинала (`duplicateOf`), а если владелец уже решил «прятать»,
+    /// а macOS снова его показала, — `duplicateHideRemembered`. Решение «это другой монитор» снимает пометку. Спрятанный второй вход не
+    /// рисуется, у оригинала — `hiddenDuplicate` («Показать» в «Настройках»).
+    /// - Parameter connections: как подключён каждый экран (`DisplayConnections.classify`): по ним одноимённые мониторы делят места и по
+    ///   ним же узнаётся второй вход (без сведений — пометок нет).
+    static func canvas(
+        snapshot: DisplaySnapshot, document: LayoutDocument, waitingSince: Date?, connections: [UInt32: DisplayConnection] = [:]
+    ) -> MonitorsCanvasModel {
         let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
         // Для призраков берём профиль, которого ждём (он больше подходящего), иначе подходящий.
         let profile = candidates.partial?.profile ?? candidates.complete
-        let slots = slotsByDisplay(snapshot: snapshot, document: document)
+        let slots = slotsByDisplay(snapshot: snapshot, document: document, connections: connections)
 
         var monitors: [CanvasMonitor] = []
-        for display in snapshot.displays {
+        for display in snapshot.displays where display.mirrorOf == nil {
             guard let slot = slots[display.runtimeID] else { continue }
             if display.isActive {
                 monitors.append(CanvasMonitor(
@@ -94,40 +102,73 @@ enum DisplayMapping {
             }
         }
         if let profile {
-            let present = Set(DisplaySetFingerprint.tokens(for: snapshot.displays))
+            let excluded = DuplicateHides.excludedKeys(in: snapshot, decisions: document.duplicates)
+            let present = Set(DisplaySetFingerprint.tokens(for: snapshot.displays, excluding: excluded))
             let shown = Set(monitors.map(\.slot))
+            // Подключён, но не на рабочем столе (видеоповтор, закрытая крышка): не «нет на месте» — призраком не рисуется.
+            let switchedOff = ProfileMatcher.switchedOffMembers(of: profile, in: snapshot)
             // Выключенный экран (закрытая крышка) уже нарисован как выключенный: второго, пунктирного, не нужно.
-            for layout in profile.layouts where !present.contains(layout.token) && !shown.contains(layout.slot) {
+            for layout in profile.layouts
+            where !present.contains(layout.token) && !shown.contains(layout.slot) && !switchedOff.contains(layout.token) {
                 // Экран из профиля, которого сейчас нет: пунктиром на сохранённом месте; «ждём» — только пока набор собирается.
                 monitors.append(CanvasMonitor(
                     slot: layout.slot, name: label(for: layout), bounds: frame(of: layout), presence: .ghost(waitingSince: waitingSince),
                     isBuiltIn: layout.slot == "ноутбук"))
             }
         }
+        markDuplicates(&monitors, snapshot: snapshot, document: document, slots: slots, connections: connections)
         monitors.sort { ($0.bounds.minX, $0.bounds.minY, $0.slot) < ($1.bounds.minX, $1.bounds.minY, $1.slot) }
         return MonitorsCanvasModel(monitors: monitors, ghosts: [])
     }
 
+    /// Пометки второго входа на плитках (см. `canvas`).
+    private static func markDuplicates(
+        _ monitors: inout [CanvasMonitor], snapshot: DisplaySnapshot, document: LayoutDocument, slots: [UInt32: SlotID],
+        connections: [UInt32: DisplayConnection]
+    ) {
+        func tile(_ display: ObservedDisplay) -> Int? {
+            guard let slot = slots[display.runtimeID] else { return nil }
+            return monitors.firstIndex { $0.slot == slot && $0.presence == .active }
+        }
+        for suspect in DuplicateSuspicion.suspects(in: snapshot, connections: connections, decisions: document.duplicates)
+        where suspect.decision?.hide != false {
+            guard let index = tile(suspect.duplicate), let original = slots[suspect.original.runtimeID] else { continue }
+            monitors[index].duplicateOf = original
+            monitors[index].duplicateHideRemembered = suspect.decision?.hide == true
+        }
+        for decision in document.duplicates where decision.hide && DuplicateHides.isHidden(decision, in: snapshot) {
+            guard let original = snapshot.active.first(where: { $0.key == decision.original }), let index = tile(original) else { continue }
+            monitors[index].hiddenDuplicate = true
+        }
+    }
+
     /// Места экранов, как их видит окно на холсте: назначенные владельцем, а экранам без места (незнакомый монитор, телевизор, набор
-    /// без сохранённой раскладки) — предложенные по имени, не занимая чужих. Ключ — номер экрана системы.
-    static func slotsByDisplay(snapshot: DisplaySnapshot, document: LayoutDocument) -> [UInt32: SlotID] {
+    /// без сохранённой раскладки) — предложенные по имени, не занимая мест подключённых экранов; монитор с тем же именем, что у
+    /// запомненного, получает его место (`SlotNamer`), так же, как при «Запомнить». Видеоповтор места не получает. Ключ — номер экрана
+    /// системы.
+    static func slotsByDisplay(
+        snapshot: DisplaySnapshot, document: LayoutDocument, connections: [UInt32: DisplayConnection] = [:]
+    ) -> [UInt32: SlotID] {
         var resolved: [UInt32: SlotID] = [:]
         for resolution in IdentityResolver.resolve(displays: snapshot.active, assignments: document.assignments, overrides: document.overrides) {
             if let slot = resolution.slot { resolved[resolution.runtimeID] = slot }
         }
-        for display in snapshot.displays where !display.isActive {
+        for display in snapshot.displays where !display.isActive && display.mirrorOf == nil {
             let single = IdentityResolver.resolve(displays: [display], assignments: document.assignments, overrides: document.overrides)
             if let slot = single.first?.slot { resolved[display.runtimeID] = slot }
         }
-        let unresolved = snapshot.displays.filter { resolved[$0.runtimeID] == nil }
-        let proposals = SlotNamer.proposals(for: unresolved, taken: Set(document.assignments.map(\.slot)).union(resolved.values))
+        let unresolved = snapshot.displays.filter { resolved[$0.runtimeID] == nil && $0.mirrorOf == nil }
+        let proposals = SlotNamer.proposals(
+            for: unresolved, taken: Set(resolved.values), registry: document.assignments, connections: connections)
         return resolved.merging(proposals) { assigned, _ in assigned }
     }
 
     /// Места ПОДКЛЮЧЁННЫХ (активных) экранов с границами — те же, что на холсте: по ним слой окон показывает рабочие столы, пока набор
     /// экранов не подтверждён.
-    static func activeSlots(snapshot: DisplaySnapshot, document: LayoutDocument) -> [SlotID: DisplayGeometry] {
-        let slots = slotsByDisplay(snapshot: snapshot, document: document)
+    static func activeSlots(
+        snapshot: DisplaySnapshot, document: LayoutDocument, connections: [UInt32: DisplayConnection] = [:]
+    ) -> [SlotID: DisplayGeometry] {
+        let slots = slotsByDisplay(snapshot: snapshot, document: document, connections: connections)
         var result: [SlotID: DisplayGeometry] = [:]
         for display in snapshot.active {
             guard let slot = slots[display.runtimeID], result[slot] == nil else { continue }
@@ -138,11 +179,12 @@ enum DisplayMapping {
 
     // MARK: Разница
 
-    /// «Что изменится»: что сдвинет и переключит «Вернуть». `nil` — сравнивать не с чем.
+    /// «Что изменится»: что сдвинет, переключит и спрячет «Вернуть». `nil` — сравнивать не с чем.
     static func diff(snapshot: DisplaySnapshot, document: LayoutDocument) -> LayoutDiff? {
         let candidates = ProfileMatcher.candidates(snapshot: snapshot, document: document)
         guard let profile = candidates.complete ?? candidates.partial?.profile else { return nil }
-        let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile)
+        let hides = pendingHides(snapshot: snapshot, document: document)
+        let diff = DisplayDiff.compare(snapshot: snapshot, profile: profile, hides: hides)
         let bindings = ProfileMatcher.bind(snapshot: snapshot, profile: profile)
         var changes: [LayoutDiff.Change] = []
         for entry in diff.entries {
@@ -166,8 +208,20 @@ enum DisplayMapping {
             guard let layout = profile.layouts.first(where: { $0.slot == slot }) else { continue }
             changes.append(.init(slot: slot, name: label(for: layout), kind: .missing))
         }
+        // Второй вход снова виден, а владелец решил его прятать: строка — по месту и имени оригинала.
+        for hide in diff.hides {
+            guard let master = snapshot.active.first(where: { $0.runtimeID == hide.masterID }) else { continue }
+            let slot = bindings.first { $0.display?.runtimeID == master.runtimeID }?.layout.slot ?? hide.masterSlot ?? SlotID(label(for: master))
+            changes.append(.init(slot: slot, name: label(for: master), kind: .hide))
+        }
         let way = persistence(snapshot: snapshot, profile: profile, document: document)
         return LayoutDiff(changes: changes, persistence: way.persistence, sessionReasons: way.reasons)
+    }
+
+    /// Что спрятать по решениям владельца (второй вход снова виден) — то же, что возьмёт слой при «Вернуть».
+    static func pendingHides(snapshot: DisplaySnapshot, document: LayoutDocument) -> [MirrorStep] {
+        DuplicateHides.pending(
+            snapshot: snapshot, decisions: document.duplicates, assignments: document.assignments, overrides: document.overrides)
     }
 
     /// Как запишется положение мониторов — по плану применения (тот же планировщик, что исполнит запись): насовсем только для полного
@@ -179,8 +233,10 @@ enum DisplayMapping {
     static func persistence(
         snapshot: DisplaySnapshot, profile: DisplayProfile, document: LayoutDocument
     ) -> (persistence: LayoutDiff.Persistence?, reasons: [LayoutDiff.SessionReason]) {
+        // Второй вход, который «Вернуть» спрячет, не «лишний монитор на пути»: план его не отодвигает.
         switch ApplyPlanner.plan(
-            snapshot: snapshot, profile: profile, assignments: document.assignments, overrides: document.overrides, allowPartial: true
+            snapshot: snapshot, profile: profile, assignments: document.assignments, overrides: document.overrides, allowPartial: true,
+            hides: pendingHides(snapshot: snapshot, document: document)
         ) {
         case .success(let plan):
             if plan.option == .permanently && plan.isComplete { return (.permanent, []) }
@@ -227,7 +283,9 @@ enum DisplayMapping {
     // MARK: Профили
 
     static func summaries(snapshot: DisplaySnapshot?, document: LayoutDocument) -> [DisplayProfileSummary] {
-        let present = Set(snapshot.map { DisplaySetFingerprint.tokens(for: $0.displays) } ?? [])
+        let present = Set(snapshot.map {
+            DisplaySetFingerprint.tokens(for: $0.displays, excluding: DuplicateHides.excludedKeys(in: $0, decisions: document.duplicates))
+        } ?? [])
         let rows = document.profiles.map { profile in
             DisplayProfileSummary(
                 id: profile.fingerprint,

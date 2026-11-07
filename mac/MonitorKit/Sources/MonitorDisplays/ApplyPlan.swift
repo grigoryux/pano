@@ -33,21 +33,42 @@ public struct OriginStep: Sendable, Equatable {
     public var to: CGPoint
 }
 
+/// Видеоповтор: экран начинает повторять картинку другого (второй вход монитора прячется, `Duplicates.swift`) или перестаёт («Показать»).
+public struct MirrorStep: Sendable, Equatable, Hashable {
+    /// Экран, который начинает или перестаёт повторять другой: второй вход.
+    public var runtimeID: UInt32
+    /// Чью картинку повторять — оригинал. nil — снять повтор: экран снова сам по себе.
+    public var masterID: UInt32?
+    /// Место оригинала: метка шага в журнале и словах отказа (`mirror:средняя`); nil — места нет.
+    public var masterSlot: SlotID?
+
+    public init(runtimeID: UInt32, masterID: UInt32?, masterSlot: SlotID?) {
+        self.runtimeID = runtimeID
+        self.masterID = masterID
+        self.masterSlot = masterSlot
+    }
+
+    /// Метка шага: `mirror:<место оригинала>`, без места — `mirror:#<номер второго входа>`.
+    public var label: String { "mirror:\(masterSlot?.rawValue ?? "#\(runtimeID)")" }
+}
+
 public struct ApplyPlan: Sendable, Equatable {
     public var profileID: UUID
     public var fingerprint: String
     public var modeSteps: [ModeStep]
     /// Положения у ВСЕХ активных экранов, а не только у сдвигаемых: система молча двигает любой экран, чьё положение
-    /// не названо, и закрывает зазоры.
+    /// не названо, и закрывает зазоры. Второй вход, который прячется (`mirrorSteps`), не назван: у повтора своего положения нет.
     public var originSteps: [OriginStep]
     /// Экраны не из профиля, которые пришлось переставить, чтобы не мешали.
     public var parkedExtras: [UInt32]
     public var option: ApplyOption
     /// Все экраны профиля на месте.
     public var isComplete: Bool
+    /// Видеоповторы — первыми в транзакции: спрятать второй вход (решение владельца) или снять повтор.
+    public var mirrorSteps: [MirrorStep] = []
 
     public var changesAnything: Bool {
-        !modeSteps.isEmpty || originSteps.contains { $0.from != $0.to }
+        !modeSteps.isEmpty || originSteps.contains { $0.from != $0.to } || !mirrorSteps.isEmpty
     }
 }
 

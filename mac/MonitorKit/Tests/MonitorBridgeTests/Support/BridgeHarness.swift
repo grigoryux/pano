@@ -16,6 +16,11 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
         var failNext = 0
         /// Каталоги режимов с пометками системы (по номерам экранов); нет — режимов нет.
         var catalogs: [UInt32: [CatalogMode]] = [:]
+        /// Видеоповторы: отказать на шаге повтора (ничего не записано) или принять запись и не спрятать (macOS промолчала).
+        var failMirrors = false
+        var ignoreMirrors = false
+        /// Имена, которые повтор потерял: `NSScreen` повтору имени не присылает (снятый повтор получает его обратно).
+        var droppedNames: [UInt32: String] = [:]
     }
 
     private let state: Mutex<Inner>
@@ -44,6 +49,19 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
                 inner.failNext -= 1
                 return .failure(.cg(step: "origin:левая", code: 1001))
             }
+            // Повторы — первые шаги транзакции: отказ на них — ничего не записано.
+            if let first = plan.mirrorSteps.first, inner.failMirrors { return .failure(.cg(step: first.label, code: 1001)) }
+            // Видеоповтор своего положения не имеет (и тот, кто становится повтором в этой же транзакции): запись положения ему — отказ.
+            var mirrors = Set(inner.displays.filter { $0.mirrorOf != nil }.map(\.runtimeID))
+            for step in plan.mirrorSteps {
+                if step.masterID == nil { mirrors.remove(step.runtimeID) } else { mirrors.insert(step.runtimeID) }
+            }
+            for step in plan.originSteps where mirrors.contains(step.runtimeID) {
+                return .failure(.cg(step: "origin:#\(step.runtimeID)", code: 1001))
+            }
+            if !inner.ignoreMirrors {
+                for step in plan.mirrorSteps { Self.applyMirror(step, to: &inner) }
+            }
             for step in plan.modeSteps {
                 if let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) {
                     inner.displays[index].mode = step.to
@@ -56,8 +74,24 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
                 }
             }
             inner.commits.append(plan)
-            inner.main = inner.displays.first { $0.bounds.origin == .zero }?.runtimeID
+            inner.main = inner.displays.first { $0.bounds.origin == .zero && $0.mirrorOf == nil }?.runtimeID
             return .success(())
+        }
+    }
+
+    /// Повтор, как его ставит система: второй вход встаёт туда же, где оригинал, и теряет имя; снятый — снова свой экран справа от всех.
+    private static func applyMirror(_ step: MirrorStep, to inner: inout Inner) {
+        guard let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) else { return }
+        if let master = step.masterID, let original = inner.displays.first(where: { $0.runtimeID == master }) {
+            inner.displays[index].mirrorOf = master
+            inner.displays[index].bounds.origin = original.bounds.origin
+            inner.droppedNames[step.runtimeID] = inner.displays[index].evidence.name
+            inner.displays[index].evidence.name = ""
+        } else {
+            let edge = inner.displays.filter(\.isOnDesktop).max { $0.bounds.maxX < $1.bounds.maxX }
+            inner.displays[index].mirrorOf = nil
+            inner.displays[index].bounds.origin = CGPoint(x: edge?.bounds.maxX ?? 0, y: edge?.bounds.minY ?? 0)
+            if let name = inner.droppedNames.removeValue(forKey: step.runtimeID) { inner.displays[index].evidence.name = name }
         }
     }
 
@@ -70,6 +104,10 @@ final class BridgeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Se
 
     /// Система откажет на следующих `count` записях.
     func failNextCommits(_ count: Int) { state.withLock { $0.failNext = count } }
+    /// Система отказывает на шаге повтора (код 1001): транзакция отменена.
+    func failMirrorSteps(_ on: Bool = true) { state.withLock { $0.failMirrors = on } }
+    /// Система принимает запись повтора, но второй вход так и остаётся своим экраном.
+    func ignoreMirrorSteps(_ on: Bool = true) { state.withLock { $0.ignoreMirrors = on } }
 
     var current: [ObservedDisplay] { state.withLock { $0.displays } }
     var commits: [ApplyPlan] { state.withLock { $0.commits } }

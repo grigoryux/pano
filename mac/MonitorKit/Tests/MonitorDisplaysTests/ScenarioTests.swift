@@ -45,6 +45,15 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
         /// Что сделать в момент записи (до неё): например, прочитать файл раскладок.
         var onCommit: (@Sendable (ApplyPlan) -> Void)?
         var snapshotCalls = 0
+        /// Видеоповторы: отказать на шаге повтора (ничего не записано) или принять запись и не спрятать (macOS промолчала).
+        var failMirrors = false
+        var ignoreMirrors = false
+        /// Повтор встаёт не сразу, а через столько после записи (панель DisplayLink пересоздаёт себя).
+        var mirrorDelay: Duration = .zero
+        var scheduledMirrors: [(step: MirrorStep, at: Duration)] = []
+        /// Повтор теряет имя: `NSScreen` его не присылает (снятый повтор имя получает обратно).
+        var mirrorDropsName = false
+        var droppedNames: [UInt32: String] = [:]
     }
 
     private let state: Mutex<Inner>
@@ -69,7 +78,27 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
             }
             let present = Set(inner.displays.map(\.runtimeID))
             inner.scheduledModes.removeAll { now >= $0.at && present.contains($0.id) }
+            for entry in inner.scheduledMirrors where now >= entry.at { Self.applyMirror(entry.step, to: &inner) }
+            inner.scheduledMirrors.removeAll { now >= $0.at }
             return DisplaySnapshot(capturedAt: Date(timeIntervalSince1970: 1_760_000_000), displays: inner.displays, mainID: inner.mainID)
+        }
+    }
+
+    /// Повтор, как его ставит система: второй вход встаёт туда же, где оригинал, и повторяет его; снятый — снова свой экран справа от всех.
+    private static func applyMirror(_ step: MirrorStep, to inner: inout Inner) {
+        guard let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) else { return }
+        if let master = step.masterID, let original = inner.displays.first(where: { $0.runtimeID == master }) {
+            inner.displays[index].mirrorOf = master
+            inner.displays[index].bounds.origin = original.bounds.origin
+            if inner.mirrorDropsName {
+                inner.droppedNames[step.runtimeID] = inner.displays[index].evidence.name
+                inner.displays[index].evidence.name = ""
+            }
+        } else {
+            let edge = inner.displays.filter(\.isOnDesktop).max { $0.bounds.maxX < $1.bounds.maxX }
+            inner.displays[index].mirrorOf = nil
+            inner.displays[index].bounds.origin = CGPoint(x: edge?.bounds.maxX ?? 0, y: edge?.bounds.minY ?? 0)
+            if let name = inner.droppedNames.removeValue(forKey: step.runtimeID) { inner.displays[index].evidence.name = name }
         }
     }
 
@@ -91,8 +120,27 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
                 return .failure(.cg(step: "origin", code: 1001))
             }
             let known = Set(inner.displays.map(\.runtimeID))
+            // Повторы — первые шаги транзакции: отказ на них — ничего не записано.
+            if let first = plan.mirrorSteps.first, inner.failMirrors { return .failure(.cg(step: first.label, code: 1001)) }
+            for step in plan.mirrorSteps where !known.contains(step.runtimeID) { return .failure(.cg(step: step.label, code: 1001)) }
             for step in plan.originSteps where !known.contains(step.runtimeID) {
                 return .failure(.cg(step: "origin:#\(step.runtimeID)", code: 1001))
+            }
+            // Видеоповтор стоит там же, где оригинал, и своего положения не имеет: запись положения ему (и тому, кто становится повтором в
+            // этой же транзакции) — отказ (план его не называет).
+            var mirrors = Set(inner.displays.filter { $0.mirrorOf != nil }.map(\.runtimeID))
+            for step in plan.mirrorSteps {
+                if step.masterID == nil { mirrors.remove(step.runtimeID) } else { mirrors.insert(step.runtimeID) }
+            }
+            for step in plan.originSteps where mirrors.contains(step.runtimeID) {
+                return .failure(.cg(step: "origin:#\(step.runtimeID)", code: 1001))
+            }
+            for step in plan.mirrorSteps where !inner.ignoreMirrors {
+                if inner.mirrorDelay > .zero {
+                    inner.scheduledMirrors.append((step, now + inner.mirrorDelay))
+                } else {
+                    Self.applyMirror(step, to: &inner)
+                }
             }
             for step in plan.modeSteps where !inner.rejectModesOf.contains(step.runtimeID) {
                 if let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) {
@@ -107,7 +155,7 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
             }
             inner.commits.append(plan)
             inner.commitTimes.append(now)
-            inner.mainID = inner.displays.first { $0.bounds.origin == .zero }?.runtimeID
+            inner.mainID = inner.displays.first { $0.bounds.origin == .zero && $0.mirrorOf == nil }?.runtimeID
             for step in plan.modeSteps {
                 guard let (newID, hiddenFor) = inner.recreate[step.runtimeID],
                       let index = inner.displays.firstIndex(where: { $0.runtimeID == step.runtimeID }) else { continue }
@@ -156,6 +204,14 @@ final class FakeWorld: DisplayProbe, ModeCatalog, LayoutApplier, @unchecked Send
     /// Панель сама поставит себе режим `mode` в момент `at` (по ручным часам).
     func scheduleMode(_ mode: ModeSpec, for id: UInt32, at: Duration) { state.withLock { $0.scheduledModes.append((id, mode, at)) } }
     func onCommit(_ hook: @escaping @Sendable (ApplyPlan) -> Void) { state.withLock { $0.onCommit = hook } }
+    /// Система отказывает на шаге повтора (код 1001): транзакция отменена, ничего не записано.
+    func failMirrorSteps(_ on: Bool = true) { state.withLock { $0.failMirrors = on } }
+    /// Система принимает запись повтора, но второй вход так и остаётся своим экраном.
+    func ignoreMirrorSteps(_ on: Bool = true) { state.withLock { $0.ignoreMirrors = on } }
+    /// Повтор встаёт через `delay` после записи.
+    func delayMirrors(by delay: Duration) { state.withLock { $0.mirrorDelay = delay } }
+    /// Повтор теряет имя (`NSScreen` не присылает имени повтору).
+    func mirrorsDropName() { state.withLock { $0.mirrorDropsName = true } }
 
     var commits: [ApplyPlan] { state.withLock { $0.commits } }
     var commitAttempts: Int { state.withLock { $0.commitAttempts } }
@@ -177,21 +233,22 @@ final class Harness: @unchecked Sendable {
     convenience init(
         displays: [ObservedDisplay], profile: DisplayProfile? = Fixture.profile(), autoApply: Bool = true, mainID: UInt32? = 1,
         config: StabilizerConfig = StabilizerConfig(), assignments: [SlotAssignment] = Fixture.slots,
-        schemaVersion: Int = LayoutDocument.currentSchema
+        schemaVersion: Int = LayoutDocument.currentSchema, duplicates: [DuplicateDecision] = []
     ) throws {
         try self.init(
             displays: displays, profiles: profile.map { [$0] } ?? [], autoApply: autoApply, mainID: mainID, config: config,
-            assignments: assignments, schemaVersion: schemaVersion)
+            assignments: assignments, schemaVersion: schemaVersion, duplicates: duplicates)
     }
 
     init(
         displays: [ObservedDisplay], profiles: [DisplayProfile], autoApply: Bool = true, mainID: UInt32? = 1,
         config: StabilizerConfig = StabilizerConfig(), assignments: [SlotAssignment] = Fixture.slots,
-        schemaVersion: Int = LayoutDocument.currentSchema
+        schemaVersion: Int = LayoutDocument.currentSchema, duplicates: [DuplicateDecision] = []
     ) throws {
         world = FakeWorld(clock: clock, displays: displays, mainID: mainID)
         let url = dir.file("layouts.json")
-        let document = LayoutDocument(schemaVersion: schemaVersion, assignments: assignments, profiles: profiles, autoApply: autoApply)
+        let document = LayoutDocument(
+            schemaVersion: schemaVersion, assignments: assignments, profiles: profiles, autoApply: autoApply, duplicates: duplicates)
         try JSONStore<LayoutDocument>(url: url).save(document)
         let store = LayoutStore(url: url, sink: log, now: { Date(timeIntervalSince1970: 1_760_000_000) })
         coordinator = DisplayCoordinator(
@@ -396,6 +453,24 @@ struct ScenarioTests {
         #expect(h.world.commits.count == 1)
         #expect(DisplayDiff.compare(snapshot: h.world.current, profile: Fixture.profile()).isEmpty)
         #expect(h.statuses.last == DisplayLayerStatus.applied(changed: 2))
+    }
+
+    @Test("Новый тройной монитор владельца при старой раскладке: через 10 с «не запомнено», без «ждём ещё 3» и без записей")
+    func ownersNewTripleNoProfileIn10s() async throws {
+        let h = try Harness(displays: Fixture.newTriple())
+        await h.start()
+        await h.hint(.power(.wake))
+        await h.drive(9)
+        #expect(!h.statuses.contains(.noProfile), "раньше срока незнакомого набора (10 с) «не запомнено» не говорим")
+        await h.drive(3)
+        #expect(h.statuses.last == DisplayLayerStatus.noProfile, "\(h.statuses.last as Any)")
+        #expect(h.phases.last == DisplayPhase.degraded(reason: "unknown_set"))
+        let waitedForOldPanels = h.statuses.contains {
+            if case .assembling(1, 4, _) = $0 { true } else if case .partial = $0 { true } else { false }
+        }
+        #expect(!waitedForOldPanels, "прежние панели не ждём: \(h.statuses)")
+        #expect(h.world.commitAttempts == 0)
+        #expect(!h.phases.contains { if case .verified = $0 { true } else { false } })
     }
 
     @Test("Набор неизвестен: через 10 с «нет профиля», ничего не применяется")
@@ -615,5 +690,152 @@ struct StabilizerReducerTests {
         #expect(effects.contains(.status(.failed(.rateLimited))))
         #expect(state.phase == .degraded)
         #expect(!effects.contains { if case .apply = $0 { true } else { false } })
+    }
+}
+
+@Suite("Второй вход: PANO прячет его сама в цикле применения", .timeLimit(.minutes(1)))
+struct DuplicateScenarioTests {
+    /// Новый тройной после «Спрятать» и «Запомнить»: второй вход — повтор средней, решение «прятать» в файле, набор подтверждён.
+    private func remembered(autoApply: Bool) async throws -> Harness {
+        let h = try Harness(
+            displays: Fixture.newTriple(phantomMirrorOf: 2, phantomNamed: false), profile: Fixture.newProfile(), autoApply: autoApply,
+            assignments: Fixture.newSlots, duplicates: [Fixture.hidePhantom()])
+        await h.start()
+        await h.drive(8)
+        return h
+    }
+
+    /// Сон и пробуждение: после него на месте `displays` (по умолчанию macOS забыла повтор — второй вход снова свой экран в (-4152, -2160)).
+    private func sleepAndWake(_ h: Harness, to displays: [ObservedDisplay] = Fixture.newTriple()) async {
+        await h.hint(.power(.sleep))
+        h.world.set(displays)
+        await h.hint(.power(.wake))
+        await h.drive(15)
+    }
+
+    private func phantom(_ h: Harness) -> ObservedDisplay? {
+        h.world.current.displays.first { $0.runtimeID == 5 }
+    }
+
+    private func lastEvent(_ h: Harness, _ kind: String) -> LogEvent? {
+        h.log.events.last { $0.kind == kind }
+    }
+
+    @Test("★ После сна macOS снова показала второй вход: «Возвращать после сна» прячет его сама — одна запись, повтор первым, ключ окон тот же")
+    func autoRehideAfterWake() async throws {
+        let h = try await remembered(autoApply: true)
+        #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect && h.world.commitAttempts == 0)
+        await sleepAndWake(h)
+        #expect(h.world.commits.count == 1)
+        let commit = try #require(h.world.commits.first)
+        #expect(commit.mirrorSteps == [Fixture.hideStep])
+        #expect(!commit.originSteps.contains { $0.runtimeID == 5 } && commit.option == .permanently)
+        #expect(phantom(h)?.mirrorOf == 2, "второй вход снова повтор средней")
+        #expect(h.statuses.last == DisplayLayerStatus.applied(changed: 1), "\(h.statuses.last as Any)")
+        #expect(h.lastVerified?.fingerprint == Fixture.newProfile().fingerprint, "тот же набор — тот же ключ окон")
+        #expect(lastEvent(h, "apply.start")?.fields["hides"] == .int(1))
+        #expect(lastEvent(h, "coordinator.verified")?.fields["hides"] == .int(1))
+    }
+
+    @Test("Режим тени: «прятать» сообщается как «стоят не так» (1), в журнале — hides 1; «Применить сейчас» прячет")
+    func shadowReportsPendingHide() async throws {
+        let h = try await remembered(autoApply: false)
+        await sleepAndWake(h)
+        #expect(h.world.commitAttempts == 0, "режим тени ничего не пишет")
+        #expect(h.statuses.last == DisplayLayerStatus.shadow(wouldChange: 1), "\(h.statuses.last as Any)")
+        let shadow = try #require(lastEvent(h, "apply.shadow"))
+        #expect(shadow.fields["hides"] == .int(1) && shadow.fields["entries"] == .int(0))
+        #expect(h.lastVerified?.fingerprint == Fixture.newProfile().fingerprint)
+
+        await h.coordinator.applyNow()
+        await h.settle()
+        await h.drive(12)
+        #expect(h.world.commits.map(\.mirrorSteps) == [[Fixture.hideStep]])
+        #expect(phantom(h)?.mirrorOf == 2)
+        #expect(h.statuses.last == DisplayLayerStatus.applied(changed: 1))
+    }
+
+    @Test("macOS отказала на шаге повтора: положения всё равно возвращаются второй записью; следующий сбор снова пробует спрятать")
+    func mirrorErrorStillRestoresPositions() async throws {
+        let h = try await remembered(autoApply: true)
+        h.world.failMirrorSteps()
+        // После сна второй вход виден, а левая и средняя поменялись местами.
+        let swapped = [
+            Fixture.builtin(), Fixture.newMiddle().movedTo(CGPoint(x: -2872, y: -1440)), Fixture.newLeft().movedTo(CGPoint(x: -312, y: -1440)),
+            Fixture.phantom(), Fixture.newRight(),
+        ]
+        await sleepAndWake(h, to: swapped)
+        #expect(h.world.commitAttempts == 2, "повтор отказан, положения — второй транзакцией")
+        #expect(h.world.commits.count == 1 && h.world.commits.first?.mirrorSteps.isEmpty == true)
+        #expect(h.world.current.displays.first { $0.runtimeID == 3 }?.bounds.origin == CGPoint(x: -2872, y: -1440), "левая на месте")
+        #expect(h.world.current.displays.first { $0.runtimeID == 2 }?.bounds.origin == CGPoint(x: -312, y: -1440), "средняя на месте")
+        #expect(phantom(h)?.mirrorOf == nil)
+        guard case .applied? = h.statuses.last else {
+            Issue.record("положения поставлены — «применено»: \(h.statuses.last as Any)")
+            return
+        }
+        #expect(lastEvent(h, "apply.failed")?.fields["step"] == .string("mirror:средняя"))
+        let hide = try #require(lastEvent(h, "display.hide"))
+        #expect(hide.fields["outcome"] == .string("failed") && hide.fields["auto"] == .bool(true))
+        #expect(h.lastVerified?.fingerprint == Fixture.newProfile().fingerprint, "набор и ключ окон те же: окна вернутся")
+
+        // Следующий сон: macOS снова принимает повтор — PANO прячет.
+        h.world.failMirrorSteps(false)
+        await sleepAndWake(h, to: Fixture.newTriple())
+        #expect(phantom(h)?.mirrorOf == 2, "новый сбор — новая попытка")
+    }
+
+    @Test("macOS приняла запись повтора и не спрятала: повтора записи нет, это не «macOS вернула своё»; набор подтверждён тем же ключом")
+    func ignoredHideIsNotOverride() async throws {
+        let h = try await remembered(autoApply: true)
+        h.world.ignoreMirrorSteps()
+        await sleepAndWake(h)
+        #expect(h.world.commits.count == 1, "одна запись, без повтора")
+        #expect(!h.statuses.contains(.failed(.overriddenByMacOS)))
+        #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect, "мониторы на местах: \(h.statuses.last as Any)")
+        let hide = try #require(lastEvent(h, "display.hide"))
+        #expect(hide.fields["outcome"] == .string("not_applied") && hide.fields["auto"] == .bool(true) && hide.fields["hides"] == .int(1))
+        #expect(h.lastVerified?.fingerprint == Fixture.newProfile().fingerprint, "окна вернутся, хотя второй вход виден")
+        await h.drive(30)
+        #expect(h.world.commits.count == 1, "до следующего сбора не прячем")
+    }
+
+    @Test("macOS сохранила повтор после сна: прятать нечего — ни одной записи, в журнале «спрятан 1»")
+    func macOSKeptMirrorNothingToDo() async throws {
+        let h = try await remembered(autoApply: true)
+        await sleepAndWake(h, to: Fixture.newTriple(phantomMirrorOf: 2, phantomNamed: false))
+        #expect(h.world.commitAttempts == 0)
+        #expect(h.statuses.last == DisplayLayerStatus.alreadyCorrect)
+        #expect(lastEvent(h, "coordinator.verified")?.fields["hides"] == .int(1))
+        #expect(h.verifiedEpochs.count == 2)
+    }
+
+    @Test("Второй вход снова виден: набор и ключ окон те же, у второго входа своего места нет; без оригинала — уже другой набор")
+    func visiblePhantomKeepsWindowKey() async throws {
+        let h = try await remembered(autoApply: false)
+        let hidden = try #require(h.lastVerified)
+        await sleepAndWake(h)
+        let visible = try #require(h.lastVerified)
+        #expect(visible.number > hidden.number)
+        #expect(visible.fingerprint == hidden.fingerprint)
+        #expect(Set(visible.slots.keys) == ["ноутбук", "левая", "средняя", "правая"], "\(visible.slots.keys.sorted())")
+        let excluded: Set<DisplayKey> = [Fixture.phantom().key]
+        #expect(DisplaySetFingerprint.make(for: Fixture.newTriple(), excluding: excluded)
+            == DisplaySetFingerprint.make(for: Fixture.newTriple(phantomMirrorOf: 2, phantomNamed: false)))
+        #expect(DisplaySetFingerprint.make(for: Fixture.newTriple()) != hidden.fingerprint, "без решения второй вход — часть набора")
+    }
+
+    @Test("После сна DisplayLink поднялся раньше средней: запомненный второй вход — не «замена» недостающей, набор ждут, а не «не запомнено»")
+    func rememberedPhantomIsNoReplacement() {
+        let early = DisplaySnapshot(capturedAt: Date(), displays: Fixture.newTriple().filter { $0.runtimeID != 2 }, mainID: 1)
+        let document = LayoutDocument(assignments: Fixture.newSlots, profiles: [Fixture.newProfile()], duplicates: [Fixture.hidePhantom()])
+        guard case .partial(let partial) = ProfileMatcher.match(snapshot: early, document: document) else {
+            Issue.record("ждём среднюю: \(ProfileMatcher.match(snapshot: early, document: document))")
+            return
+        }
+        #expect(partial.missing == [Fixture.newMiddle().key])
+        var undecided = document
+        undecided.duplicates = []
+        #expect(ProfileMatcher.match(snapshot: early, document: undecided) == .unknown, "без решения «TriFold-M» через DisplayLink — замена средней")
     }
 }

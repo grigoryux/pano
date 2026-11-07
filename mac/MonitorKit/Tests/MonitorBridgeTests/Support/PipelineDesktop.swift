@@ -22,13 +22,27 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
         static let all = [builtin1, left1, left2, middle1, middle2, right1, right2]
     }
 
-    /// Экраны «хорошего дня» с их столами (рамки — по ним видимые окна относятся к открытому столу).
-    private static let screens: [(runtimeID: UInt32, bounds: CGRect, desks: [String])] = [
+    /// Экран со своими столами (рамки — по ним видимые окна относятся к открытому столу).
+    typealias Screen = (runtimeID: UInt32, bounds: CGRect, desks: [String])
+
+    /// Экраны «хорошего дня» с их столами.
+    static let goodScreens: [Screen] = [
         (1, CGRect(x: 0, y: 0, width: 2056, height: 1329), [Desk.builtin1]),
         (2, CGRect(x: -2048, y: -1280, width: 2048, height: 1280), [Desk.left1, Desk.left2]),
         (4, CGRect(x: 0, y: -1280, width: 2048, height: 1280), [Desk.middle1, Desk.middle2]),
         (10, CGRect(x: 2056, y: -1421, width: 2560, height: 1600), [Desk.right1, Desk.right2]),
     ]
+
+    /// Экраны нового тройного (номера как у `Screens.newTriple`): ноутбук, левая 3, средняя 2, правая 6. У спрятанного второго входа
+    /// (видеоповтора) своих столов нет.
+    static let newTripleScreens: [Screen] = [
+        (1, CGRect(x: 0, y: 0, width: 2056, height: 1329), [Desk.builtin1]),
+        (3, CGRect(x: -2872, y: -1440, width: 2560, height: 1440), [Desk.left1, Desk.left2]),
+        (2, CGRect(x: -312, y: -1440, width: 2560, height: 1440), [Desk.middle1, Desk.middle2]),
+        (6, CGRect(x: 2248, y: -1440, width: 2560, height: 1440), [Desk.right1, Desk.right2]),
+    ]
+
+    private let screens: [Screen]
 
     private struct State {
         var windows: [UInt64: LiveWindow]
@@ -43,7 +57,8 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
 
     private let state: Mutex<State>
 
-    init(windows: [LiveWindow]) {
+    init(windows: [LiveWindow], screens: [Screen] = PipelineDesktop.goodScreens) {
+        self.screens = screens
         state = Mutex(State(windows: Dictionary(uniqueKeysWithValues: windows.map { ($0.handle.token, $0) })))
     }
 
@@ -105,7 +120,7 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
 
     func reading() async -> DesktopReading {
         state.withLock { state in
-            DesktopReading(source: .exact, monitors: Self.screens.map { screen in
+            DesktopReading(source: .exact, monitors: screens.map { screen in
                 MonitorDesktops(
                     display: DisplayRef(runtimeID: screen.runtimeID, bounds: screen.bounds),
                     spaces: screen.desks.map { SpaceEntry(uuid: $0) },
@@ -120,10 +135,10 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
             for number in windows {
                 if let explicit = state.desksOf[number] {
                     answers[number] = explicit
-                } else if let window = state.windows[UInt64(number)], let screen = Self.screen(containing: window.frame) {
+                } else if let window = state.windows[UInt64(number)], let screen = screen(containing: window.frame) {
                     answers[number] = [state.current[screen.runtimeID] ?? screen.desks[0]]
                 } else if let window = state.cgOnly.first(where: { $0.number == number }), window.classification == .otherSpace,
-                          let screen = Self.screen(containing: window.bounds) {
+                          let screen = screen(containing: window.bounds) {
                     let open = state.current[screen.runtimeID] ?? screen.desks[0]
                     if let other = screen.desks.first(where: { $0 != open }) { answers[number] = [other] }
                 }
@@ -132,7 +147,7 @@ final class PipelineDesktop: WindowSource, WindowMover, PermissionProbe, DragPro
         }
     }
 
-    private static func screen(containing frame: CGRect) -> (runtimeID: UInt32, bounds: CGRect, desks: [String])? {
+    private func screen(containing frame: CGRect) -> Screen? {
         screens.first { $0.bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) }
     }
 

@@ -27,6 +27,9 @@ public actor LayoutStore {
         /// Раскладку успели изменить другим действием между чтением и записью: чужую правку не затираем.
         case conflict
         case io(String)
+        /// Два подключённых монитора записаны на одно место (одноимённые мониторы делят места), и место досталось другому: вторую
+        /// запись того же монитора не заводим и ничего не пишем — владелец отключает лишний.
+        case slotCollision(SlotID)
     }
 
     public let url: URL
@@ -111,13 +114,22 @@ public actor LayoutStore {
 
     // MARK: - Явное сохранение
 
-    /// «Сохранить текущую раскладку»: профиль для нынешнего набора активных экранов. Если профиль с таким
-    /// отпечатком уже есть — обновляется (имя и номер остаются), иначе создаётся новый. Новым экранам предлагаются
-    /// места (`SlotNamer`), существующие места не меняются.
+    /// «Сохранить текущую раскладку»: профиль для нынешнего набора экранов рабочего стола (видеоповтор в него не входит). Если профиль
+    /// с таким отпечатком уже есть — обновляется (имя и номер остаются), иначе создаётся новый. Новым экранам предлагаются места
+    /// (`SlotNamer`): монитор с тем же именем, что у запомненного и сейчас не подключённого, получает его место (новый тройной монитор —
+    /// снова «левая / средняя / правая»). Существующие записи реестра не меняются и не переименовываются: реестр общий для всех наборов,
+    /// и прежний набор потерял бы свои окна.
+    /// Второй вход с решением владельца «прятать», который macOS снова показала, в набор не входит, пока его оригинал на рабочем столе
+    /// (`DuplicateHides.excludedKeys`): ни места, ни положения у него нет, и отпечаток — тот же, что при спрятанном.
+    /// - Parameter connections: как подключён каждый экран (`DisplayConnections.classify`): из одноимённых соперников место получает
+    ///   единственный подключённый напрямую; без них соперники получают номера.
     @discardableResult
-    public func saveCurrent(name: String? = nil, snapshot: DisplaySnapshot) throws -> DisplayProfile {
+    public func saveCurrent(
+        name: String? = nil, snapshot: DisplaySnapshot, connections: [UInt32: DisplayConnection] = [:]
+    ) throws -> DisplayProfile {
         try ensureWritable()
-        let active = snapshot.active
+        let excluded = DuplicateHides.excludedKeys(in: snapshot, decisions: document.duplicates)
+        let active = snapshot.active.filter { !excluded.contains($0.key) }
         guard !active.isEmpty else { throw StoreError.noDisplays }
         var updated = document
 
@@ -128,8 +140,17 @@ public actor LayoutStore {
         for (display, resolution) in zip(active, resolutions) {
             if let slot = resolution.slot { slotFor[display.runtimeID] = slot } else { needSlot.append(display) }
         }
-        let proposals = SlotNamer.proposals(for: needSlot, taken: Set(updated.assignments.map(\.slot)))
         let ordinals = Ordinals.assign(active)
+        // Экран уже записан в реестре, а места не получил — его место досталось другому подключённому монитору (одно место на двоих).
+        // Вторая запись того же экрана сделала бы опознание неоднозначным навсегда: отказ, файл не трогаем.
+        for display in needSlot {
+            let ordinal = ordinals[display.runtimeID] ?? 0
+            if let registered = updated.assignments.last(where: { $0.key == display.key && $0.ordinal == ordinal }) {
+                throw StoreError.slotCollision(registered.slot)
+            }
+        }
+        let proposals = SlotNamer.proposals(
+            for: needSlot, taken: Set(slotFor.values), registry: updated.assignments, connections: connections)
         var newSlots = 0
         for display in needSlot {
             guard let proposed = proposals[display.runtimeID] else { continue }
@@ -226,6 +247,17 @@ public actor LayoutStore {
         try persist(updated)
     }
 
+    /// Решение владельца о втором входе: одно на второй вход — новое заменяет прежнее (в том числе с другим оригиналом). В журнал —
+    /// только метка решения, без имён мониторов.
+    public func setDuplicateDecision(_ decision: DuplicateDecision) throws {
+        try ensureWritable()
+        var updated = document
+        updated.duplicates.removeAll { $0.duplicate == decision.duplicate }
+        updated.duplicates.append(decision)
+        try persist(updated)
+        sink.record(LogEvent("display.duplicate", ["decision": .string(decision.hide ? "hide" : "other")], at: now()))
+    }
+
     // MARK: - Внутреннее
 
     private func ensureWritable() throws {
@@ -234,6 +266,10 @@ public actor LayoutStore {
     }
 
     private func persist(_ updated: LayoutDocument) throws {
+        // Файл прежней схемы прочитан по её правилам — записывается уже нынешняя: прежние сборки увидят «более новую версию» и не
+        // перепишут файл без того, чего не знают (решения о вторых входах).
+        var updated = updated
+        updated.schemaVersion = LayoutDocument.currentSchema
         do {
             try store.save(updated)
         } catch {

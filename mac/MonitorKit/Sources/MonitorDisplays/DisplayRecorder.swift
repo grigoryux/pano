@@ -38,7 +38,7 @@ public enum ReconfigFlags {
 
 /// Как набор экранов записывается в журнал.
 public enum DisplayEventFormat {
-    /// Компактная запись активных экранов: `имя|номер|id|x,y,WxH@hz`, через `;`. Встроенный — `builtin`.
+    /// Компактная запись экранов рабочего стола: `имя|номер|id|x,y,WxH@hz`, через `;`. Встроенный — `builtin`.
     public static func keys(of snapshot: DisplaySnapshot) -> String {
         let active = snapshot.active
         let ordinals = Ordinals.assign(active)
@@ -57,6 +57,8 @@ public enum DisplayEventFormat {
             "reason": .string(reason),
             "count": .int(snapshot.displays.count),
             "active": .int(snapshot.active.count),
+            // Видеоповторы — отдельным числом: подключены, но на рабочем столе их нет, и в `keys` они не попадают.
+            "mirrored": .int(snapshot.mirrored.count),
             "fp": .string(DisplaySetFingerprint.short(DisplaySetFingerprint.make(for: snapshot.displays))),
             "keys": .string(keys(of: snapshot)),
         ]

@@ -109,12 +109,22 @@ public struct CanvasMonitor: Sendable, Equatable, Identifiable {
     /// чужой, запасной паспорт — замер 24.10.2026: после перезагрузки TriFold-M по HDMI пришёл безымянным «RGT 2013» с режимами
     /// 1920×1080. Вместе с пропавшим монитором набора это значит «не узнан», а не «не подключён».
     public var nameless: Bool
+    /// Это второй вход другого монитора — место его оригинала (подозрение строгое: те же имя, производитель и модель, ровно двое, один
+    /// напрямую, другой через DisplayLink). Только у подключённого. Владелец ещё не решил (`duplicateHideRemembered == false`) — «Запомнить»
+    /// откажет, пока он не нажмёт «Спрятать» (`hideDuplicate`) или «Это другой монитор» (`notDuplicate`).
+    public var duplicateOf: SlotID?
+    /// Второй вход с решением владельца «прятать», который macOS снова показала (после сна, переподключения): PANO спрячет его сама
+    /// («Возвращать после сна», «Вернуть»); вопроса к владельцу нет, «Запомнить» работает.
+    public var duplicateHideRemembered: Bool
+    /// У ЭТОГО монитора (оригинала) есть второй вход, спрятанный по решению владельца (видеоповтор): в «Настройках» — «Показать»
+    /// (`showDuplicate(slot)`). Сам спрятанный второй вход на холсте не рисуется.
+    public var hiddenDuplicate: Bool
 
     public var id: SlotID { slot }
 
     public init(
         slot: SlotID, name: String, bounds: CGRect, presence: Presence, isBuiltIn: Bool = false, link: MonitorLink = .unknown,
-        nameless: Bool = false
+        nameless: Bool = false, duplicateOf: SlotID? = nil, duplicateHideRemembered: Bool = false, hiddenDuplicate: Bool = false
     ) {
         self.slot = slot
         self.name = name
@@ -123,7 +133,13 @@ public struct CanvasMonitor: Sendable, Equatable, Identifiable {
         self.isBuiltIn = isBuiltIn
         self.link = link
         self.nameless = nameless
+        self.duplicateOf = duplicateOf
+        self.duplicateHideRemembered = duplicateHideRemembered
+        self.hiddenDuplicate = hiddenDuplicate
     }
+
+    /// Второй вход, о котором владелец ещё не решил: «Спрятать» или «Это другой монитор».
+    public var isUndecidedDuplicate: Bool { duplicateOf != nil && !duplicateHideRemembered }
 
     public var isGhost: Bool {
         if case .ghost = presence { return true }
@@ -463,6 +479,8 @@ public struct LayoutDiff: Sendable, Equatable {
             case resize(from: CGSize, to: CGSize)
             /// Монитора из профиля сейчас нет — его пропустим.
             case missing
+            /// Второй вход монитора (`slot`, `name` — оригинала) снова виден, а владелец решил его прятать — спрячу.
+            case hide
         }
 
         public var slot: SlotID
@@ -480,6 +498,7 @@ public struct LayoutDiff: Sendable, Equatable {
             case .move: "\(slot.rawValue)/move"
             case .resize: "\(slot.rawValue)/resize"
             case .missing: "\(slot.rawValue)/missing"
+            case .hide: "\(slot.rawValue)/hide"
             }
         }
 
@@ -494,6 +513,8 @@ public struct LayoutDiff: Sendable, Equatable {
                 "\(name): разрешение \(Self.size(from)) сменится на \(Self.size(to))"
             case .missing:
                 "\(name) не подключён — пропущу его"
+            case .hide:
+                "\(name) — второй вход: спрячу его"
             }
         }
 

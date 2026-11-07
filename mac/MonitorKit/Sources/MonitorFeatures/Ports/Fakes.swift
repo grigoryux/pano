@@ -42,6 +42,9 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         case setMode(String, SlotID)
         case startDisplayLink
         case installDisplayLink
+        case hideDuplicate(SlotID)
+        case notDuplicate(SlotID)
+        case showDuplicate(SlotID)
     }
 
     private struct Config {
@@ -53,6 +56,12 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         var startDisplayLinkResult: ActionResult = .done()
         var installDisplayLinkResult: ActionResult = .done()
         var installGate: Gate?
+        var hideDuplicateResult: ActionResult = .done(count: 1)
+        var notDuplicateResult: ActionResult = .done()
+        var showDuplicateResult: ActionResult = .done(count: 1)
+        var duplicateGate: Gate?
+        /// Спрятанные вторые входы: место оригинала → плитка второго входа (её вернёт «Показать»).
+        var hiddenTiles: [SlotID: CanvasMonitor] = [:]
         var saveResult: ActionResult = .done(count: 4)
         var applyResult: ActionResult = .done()
         var deleteResult: ActionResult = .done()
@@ -228,6 +237,88 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         if let gate = installDisplayLinkGate { await gate.wait() }
         progress(1)
         return installDisplayLinkResult
+    }
+
+    // MARK: Второй вход
+
+    /// Итоги «Спрятать», «Это другой монитор», «Показать» — управление из тестов.
+    public var hideDuplicateResult: ActionResult {
+        get { config.withLock { $0.hideDuplicateResult } }
+        set { config.withLock { $0.hideDuplicateResult = newValue } }
+    }
+
+    public var notDuplicateResult: ActionResult {
+        get { config.withLock { $0.notDuplicateResult } }
+        set { config.withLock { $0.notDuplicateResult = newValue } }
+    }
+
+    public var showDuplicateResult: ActionResult {
+        get { config.withLock { $0.showDuplicateResult } }
+        set { config.withLock { $0.showDuplicateResult = newValue } }
+    }
+
+    /// «Спрятать» и «Показать» ждут, пока ворота не откроют: тест видит, что действие идёт.
+    public var duplicateGate: Gate? {
+        get { config.withLock { $0.duplicateGate } }
+        set { config.withLock { $0.duplicateGate = newValue } }
+    }
+
+    /// «Спрятать» «как настоящий слой»: удача — плитки второго входа на холсте больше нет, у оригинала — `hiddenDuplicate`. Плитка не
+    /// второй вход — отказ, как у слоя.
+    public func hideDuplicate(_ slot: SlotID) async -> ActionResult {
+        record(.hideDuplicate(slot))
+        guard config.withLock({ $0.monitors.monitors.contains { $0.slot == slot && $0.duplicateOf != nil } }) else {
+            return .refused("это не второй вход монитора")
+        }
+        if let gate = duplicateGate { await gate.wait() }
+        let result = hideDuplicateResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            guard let index = config.monitors.monitors.firstIndex(where: { $0.slot == slot }),
+                  let original = config.monitors.monitors[index].duplicateOf else { return }
+            config.hiddenTiles[original] = config.monitors.monitors.remove(at: index)
+            if let master = config.monitors.monitors.firstIndex(where: { $0.slot == original }) {
+                config.monitors.monitors[master].hiddenDuplicate = true
+            }
+        }
+        return result
+    }
+
+    /// «Это другой монитор» «как настоящий слой»: удача — у плитки больше нет пометки второго входа.
+    public func notDuplicate(_ slot: SlotID) async -> ActionResult {
+        record(.notDuplicate(slot))
+        guard config.withLock({ $0.monitors.monitors.contains { $0.slot == slot && $0.duplicateOf != nil } }) else {
+            return .refused("это не второй вход монитора")
+        }
+        let result = notDuplicateResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            guard let index = config.monitors.monitors.firstIndex(where: { $0.slot == slot }) else { return }
+            config.monitors.monitors[index].duplicateOf = nil
+            config.monitors.monitors[index].duplicateHideRemembered = false
+        }
+        return result
+    }
+
+    /// «Показать» «как настоящий слой»: удача — второй вход снова на холсте обычным монитором, у оригинала пометки нет.
+    public func showDuplicate(_ originalSlot: SlotID) async -> ActionResult {
+        record(.showDuplicate(originalSlot))
+        guard config.withLock({ $0.monitors.monitors.contains { $0.slot == originalSlot && $0.hiddenDuplicate } }) else {
+            return .refused("у этого монитора нет спрятанного второго входа")
+        }
+        if let gate = duplicateGate { await gate.wait() }
+        let result = showDuplicateResult
+        guard result.isSuccess else { return result }
+        config.withLock { config in
+            if let master = config.monitors.monitors.firstIndex(where: { $0.slot == originalSlot }) {
+                config.monitors.monitors[master].hiddenDuplicate = false
+            }
+            guard var tile = config.hiddenTiles.removeValue(forKey: originalSlot) else { return }
+            tile.duplicateOf = nil
+            tile.duplicateHideRemembered = false
+            config.monitors.monitors.append(tile)
+        }
+        return result
     }
 
     /// Ставит разрешение «как настоящий слой»: выбранное становится нынешним, а размер экрана на холсте — его размером.

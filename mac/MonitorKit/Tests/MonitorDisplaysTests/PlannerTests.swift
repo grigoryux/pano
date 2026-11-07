@@ -177,6 +177,26 @@ struct ApplyPlannerTests {
         #expect(!result.changesAnything)
     }
 
+    @Test("Видеоповтор не участник расстановки: план его не двигает и не отодвигает; запись положения повтора мир отверг бы")
+    func mirrorNeverMovedOrParked() async throws {
+        // Повтор средней стоит там же, где она: в расстановке он «перекрыл» бы её, и план отодвинул бы его как лишний, сломав повтор.
+        let mirror = Fixture.phantom(id: 7, mirrorOf: 4).mirroring(Fixture.middle(origin: CGPoint(x: -2040, y: -1280)))
+        let snapshot = DisplaySnapshot(capturedAt: Date(), displays: wrongSet().displays + [mirror], mainID: 1)
+        let result = try plan(snapshot).get()
+        #expect(!result.originSteps.contains { $0.runtimeID == mirror.runtimeID }, "у повтора своего положения нет")
+        #expect(result.parkedExtras.isEmpty)
+        #expect(result.option == .permanently, "повтор не мешает постоянной записи")
+        #expect(result.originSteps.count == 4)
+
+        // Подставной мир отвергает любую запись положения повтора: план его не называет — запись проходит, повтор на месте.
+        let world = FakeWorld(clock: ManualClock(), displays: snapshot.displays, mainID: 1)
+        #expect(await world.commit(result) == .success(()))
+        #expect(world.current.displays.first { $0.runtimeID == mirror.runtimeID }?.bounds == mirror.bounds)
+        var leaking = result
+        leaking.originSteps.append(OriginStep(runtimeID: mirror.runtimeID, slot: nil, from: mirror.bounds.origin, to: CGPoint(x: 4616, y: -1421)))
+        #expect(await world.commit(leaking) == .failure(.cg(step: "origin:#7", code: 1001)))
+    }
+
     @Test("Близнецы по номеру блока опознаются с низкой уверенностью: запись только на сеанс")
     func twinsLowerConfidence() throws {
         let key = DisplayKey(Fixture.twin(id: 5, unit: 1, origin: .zero).evidence)
@@ -232,6 +252,11 @@ private final class FakeConfigAPI: DisplayConfigAPI, @unchecked Sendable {
         func setMode(runtimeID: UInt32, mode: ModeSpec) -> Int32 {
             api.calls.withLock { $0.append("mode:\(runtimeID):\(mode.width)x\(mode.height)") }
             return api.failStep == "mode:\(runtimeID)" ? 1002 : 0
+        }
+
+        func setMirror(runtimeID: UInt32, of masterID: UInt32?) -> Int32 {
+            api.calls.withLock { $0.append("mirror:\(runtimeID):\(masterID.map(String.init) ?? "-")") }
+            return api.failStep == "mirror:\(runtimeID)" ? 1004 : 0
         }
 
         func complete(option: ApplyOption) -> Int32 {
@@ -292,5 +317,80 @@ struct LayoutApplierTests {
         let api = FakeConfigAPI()
         _ = await DisplayLayoutApplier(api: api).commit(samplePlan(option: .forSession))
         #expect(api.calls.withLock { $0 }.last == "complete:forSession")
+    }
+}
+
+@Suite("План и запись: второй вход прячется видеоповтором")
+struct HidePlanTests {
+    private let profile = Fixture.newProfile()
+    private let visible = Fixture.newTripleSnapshot()
+
+    private func plan(_ snapshot: DisplaySnapshot, hides: [MirrorStep], partial: Bool = false) throws -> ApplyPlan {
+        try ApplyPlanner.plan(snapshot: snapshot, profile: profile, assignments: Fixture.newSlots, allowPartial: partial, hides: hides).get()
+    }
+
+    @Test("Второй вход снова виден: план — повтор первым, у второго входа ни положения, ни «парковки»; запись постоянная")
+    func hidePlanMirrorFirstNoOrigin() throws {
+        let result = try plan(visible, hides: [Fixture.hideStep])
+        #expect(result.mirrorSteps == [Fixture.hideStep])
+        #expect(!result.originSteps.contains { $0.runtimeID == 5 }, "у второго входа своего положения нет")
+        #expect(result.originSteps.count == 4 && result.originSteps.allSatisfy { $0.from == $0.to }, "панели и так на местах")
+        #expect(result.parkedExtras.isEmpty && result.option == .permanently && result.changesAnything)
+        // Без прятанья второй вход — лишний на пути (касается левой одним углом): его пришлось бы отодвинуть, и запись — только на сеанс.
+        let plain = try plan(visible, hides: [])
+        #expect(plain.parkedExtras == [5] && plain.option == .forSession && plain.mirrorSteps.isEmpty)
+        // Разница: «спрятать» — единственное, что не так.
+        let diff = DisplayDiff.compare(snapshot: visible, profile: profile, hides: [Fixture.hideStep])
+        #expect(diff.entries.isEmpty && diff.missing.isEmpty && diff.hides == [Fixture.hideStep] && !diff.isEmpty)
+        #expect(!diff.extras.contains(5), "второй вход, который прячется, — не «лишний»")
+    }
+
+    @Test("Прятать не за кого (оригинала нет на рабочем столе) или второй вход сам экран профиля — шаг отбрасывается, второй вход — обычный лишний")
+    func hideDroppedWithoutOriginal() throws {
+        let stale = MirrorStep(runtimeID: 5, masterID: 99, masterSlot: "средняя")
+        let result = try plan(visible, hides: [stale])
+        #expect(result.mirrorSteps.isEmpty)
+        #expect(result.parkedExtras == [5], "второй вход назван и отодвинут, как любой чужой монитор на пути")
+        #expect(DisplayDiff.compare(snapshot: visible, profile: profile, hides: [stale]).hides.isEmpty, "разница берёт те же шаги")
+        let member = MirrorStep(runtimeID: 3, masterID: 2, masterSlot: "средняя")
+        #expect(try plan(visible, hides: [member]).mirrorSteps.isEmpty, "экран профиля (левая) не прячется")
+        let gone = MirrorStep(runtimeID: 42, masterID: 2, masterSlot: "средняя")
+        #expect(try plan(visible, hides: [gone]).mirrorSteps.isEmpty, "второго входа нет на рабочем столе")
+    }
+}
+
+@Suite("Запись видеоповтора через API настройки экранов (без экрана)")
+struct MirrorApplierTests {
+    private func samplePlan(mirror: MirrorStep) -> ApplyPlan {
+        ApplyPlan(
+            profileID: UUID(), fingerprint: "f",
+            modeSteps: [ModeStep(runtimeID: 2, slot: "левая", from: Fixture.panelMode(1920, 1200), to: Fixture.panelMode(2048, 1280), substituted: false)],
+            originSteps: [
+                OriginStep(runtimeID: 1, slot: "ноутбук", from: .zero, to: .zero),
+                OriginStep(runtimeID: 2, slot: "левая", from: CGPoint(x: 8, y: -1280), to: CGPoint(x: -2048, y: -1280)),
+            ],
+            parkedExtras: [], option: .permanently, isComplete: true, mirrorSteps: [mirror])
+    }
+
+    @Test("Порядок: начать, повтор, режимы, положения, зафиксировать; снять повтор — тот же шаг без оригинала")
+    func orderMirrorModesOriginsComplete() async {
+        let api = FakeConfigAPI()
+        let result = await DisplayLayoutApplier(api: api).commit(samplePlan(mirror: MirrorStep(runtimeID: 5, masterID: 2, masterSlot: "средняя")))
+        #expect(result == .success(()))
+        #expect(api.calls.withLock { $0 } == ["begin", "mirror:5:2", "mode:2:2048x1280", "origin:1:0,0", "origin:2:-2048,-1280", "complete:permanently"])
+        let unmirror = FakeConfigAPI()
+        _ = await DisplayLayoutApplier(api: unmirror).commit(samplePlan(mirror: MirrorStep(runtimeID: 5, masterID: nil, masterSlot: "средняя")))
+        #expect(unmirror.calls.withLock { $0 }.dropFirst().first == "mirror:5:-")
+    }
+
+    @Test("Отказ на шаге повтора отменяет транзакцию и называет шаг местом оригинала; без места — номером второго входа")
+    func mirrorFailureCancelsNamesStep() async {
+        let api = FakeConfigAPI(failStep: "mirror:5")
+        let result = await DisplayLayoutApplier(api: api).commit(samplePlan(mirror: MirrorStep(runtimeID: 5, masterID: 2, masterSlot: "средняя")))
+        #expect(result == .failure(.cg(step: "mirror:средняя", code: 1004)))
+        #expect(api.calls.withLock { $0 } == ["begin", "mirror:5:2", "cancel"], "ни режимов, ни положений, ни фиксации")
+        let unnamed = await DisplayLayoutApplier(api: FakeConfigAPI(failStep: "mirror:5")).commit(
+            samplePlan(mirror: MirrorStep(runtimeID: 5, masterID: 2, masterSlot: nil)))
+        #expect(unnamed == .failure(.cg(step: "mirror:#5", code: 1004)))
     }
 }

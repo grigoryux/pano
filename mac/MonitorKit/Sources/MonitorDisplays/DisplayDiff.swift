@@ -23,16 +23,21 @@ public struct DisplayDiff: Sendable, Equatable {
     public var entries: [Entry]
     /// Экраны профиля, которых сейчас нет на месте.
     public var missing: [SlotID]
-    /// Номера активных экранов, которых нет в профиле (телевизор): их не трогаем, в «разницу» они не входят.
+    /// Номера активных экранов, которых нет в профиле (телевизор): их не трогаем, в «разницу» они не входят. Второй вход, который
+    /// прячется (`hides`), сюда не входит.
     public var extras: [UInt32]
+    /// Вторые входы, которые надо спрятать (решение владельца «прятать», а macOS снова их показала).
+    public var hides: [MirrorStep] = []
 
-    /// Разницы нет: все экраны профиля на месте и стоят как в профиле.
-    public var isEmpty: Bool { entries.isEmpty && missing.isEmpty }
+    /// Разницы нет: все экраны профиля на месте и стоят как в профиле, и прятать нечего.
+    public var isEmpty: Bool { entries.isEmpty && missing.isEmpty && hides.isEmpty }
 
     /// Допуск совпадения положения, точек. Положения в системе целые, допуск нужен лишь от шума округления.
     public static let originTolerance: CGFloat = 0.5
 
-    public static func compare(snapshot: DisplaySnapshot, profile: DisplayProfile) -> DisplayDiff {
+    /// - Parameter hides: что спрятать (`DuplicateHides.pending`); исполнимые по этому снимку и профилю (`DuplicateHides.applicable`) —
+    ///   те же, что возьмёт планировщик.
+    public static func compare(snapshot: DisplaySnapshot, profile: DisplayProfile, hides: [MirrorStep] = []) -> DisplayDiff {
         var entries: [Entry] = []
         var missing: [SlotID] = []
         for binding in ProfileMatcher.bind(snapshot: snapshot, profile: profile) {
@@ -55,7 +60,9 @@ public struct DisplayDiff: Sendable, Equatable {
                 mainChange: mainDiffers
             ))
         }
-        let extras = ProfileMatcher.extras(snapshot: snapshot, profile: profile).map(\.runtimeID)
-        return DisplayDiff(entries: entries.sorted { $0.slot < $1.slot }, missing: missing.sorted(), extras: extras.sorted())
+        let applicable = DuplicateHides.applicable(hides, snapshot: snapshot, profile: profile)
+        let hidden = Set(applicable.map(\.runtimeID))
+        let extras = ProfileMatcher.extras(snapshot: snapshot, profile: profile).map(\.runtimeID).filter { !hidden.contains($0) }
+        return DisplayDiff(entries: entries.sorted { $0.slot < $1.slot }, missing: missing.sorted(), extras: extras.sorted(), hides: applicable)
     }
 }

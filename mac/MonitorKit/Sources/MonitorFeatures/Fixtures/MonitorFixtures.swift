@@ -82,6 +82,24 @@ public enum MonitorFixtures {
         return MonitorsCanvasModel(monitors: screens, displayLink: displayLinkOn)
     }
 
+    /// Место второго входа средней на холсте (предложено по имени: «средняя» занята настоящей).
+    public static let middleDuplicate = SlotID("средняя 2")
+
+    /// Новый тройной монитор владельца (замер 07.11.2026): левая, средняя и правая 2560×1440 над ноутбуком (правая — через DisplayLink);
+    /// второй вход средней через DisplayLink («TriFold-M», 1280×720) — невидимый, слева сверху, касается левой только углом. Владелец о нём
+    /// ещё не решил: плитка помечена `duplicateOf: средняя`.
+    public static var duplicateSet: MonitorsCanvasModel {
+        MonitorsCanvasModel(monitors: [
+            CanvasMonitor(
+                slot: middleDuplicate, name: "TriFold-M", bounds: CGRect(x: -4152, y: -2160, width: 1280, height: 720), presence: .active,
+                link: .displayLink, duplicateOf: middle),
+            CanvasMonitor(slot: left, name: "TriFold-L", bounds: CGRect(x: -2872, y: -1440, width: 2560, height: 1440), presence: .active, link: .direct),
+            CanvasMonitor(slot: middle, name: "TriFold-M", bounds: CGRect(x: -312, y: -1440, width: 2560, height: 1440), presence: .active, link: .direct),
+            CanvasMonitor(slot: laptop, name: "Экран ноутбука", bounds: laptopBounds, presence: .active, isBuiltIn: true, link: .direct),
+            CanvasMonitor(slot: right, name: "TriFold-R", bounds: CGRect(x: 2248, y: -1440, width: 2560, height: 1440), presence: .active, link: .displayLink),
+        ], displayLink: displayLinkOn)
+    }
+
     // MARK: Окна
 
     /// Девять окон, которые Accessibility видел 19.10: четыре на правой сеткой 2×2 (1280×785), два на средней,

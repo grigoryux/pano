@@ -203,6 +203,62 @@ struct DisplayMappingTests {
         #expect(canvas.monitors.allSatisfy { $0.presence == .active })
     }
 
+    // MARK: Новый тройной монитор
+
+    /// Как подключены мониторы нового тройного: левая и средняя — напрямую, второй вход средней и правая — через драйвер.
+    private let newLinks = DisplayConnections.classify(Screens.newTriple(), outputs: Screens.newTripleOutputs)
+
+    private func slots(_ canvas: MonitorsCanvasModel) -> [UInt32: SlotID] {
+        let byFrame = Dictionary(uniqueKeysWithValues: Screens.newTriple().map { ($0.bounds, $0.runtimeID) })
+        return Dictionary(uniqueKeysWithValues: canvas.monitors.compactMap { monitor in byFrame[monitor.bounds].map { ($0, monitor.slot) } })
+    }
+
+    @Test("Новый тройной при старой раскладке: призраков прежних панелей нет, все пять мониторов подключены; раскладки у набора нет")
+    func noGhostsForReplacedSet() async throws {
+        let old = try await document()
+        let snapshot = Screens.snapshot(Screens.newTriple())
+        let canvas = DisplayMapping.canvas(snapshot: snapshot, document: old, waitingSince: Date(timeIntervalSince1970: 7), connections: newLinks)
+        #expect(canvas.monitors.count == 5)
+        #expect(canvas.monitors.allSatisfy { $0.presence == .active }, "\(canvas.monitors.map { "\($0.slot): \($0.presence)" })")
+        #expect(canvas.connectedCount == 5)
+        #expect(Set(canvas.monitors.map(\.slot)).count == 5, "места не повторяются")
+        #expect(!DisplayMapping.layerState(status: .noProfile, snapshot: snapshot, document: old).hasProfile)
+        // Второй вход спрятан повтором средней: его на холсте нет вовсе, призраков тоже.
+        let hidden = DisplayMapping.canvas(
+            snapshot: Screens.snapshot(Screens.newTriple(phantomMirrorOf: 2)), document: old, waitingSince: nil, connections: newLinks)
+        #expect(hidden.monitors.count == 4 && hidden.monitors.allSatisfy { $0.presence == .active })
+    }
+
+    @Test("Холст нового тройного с подключениями: прежние места — ноутбук, левая, средняя, правая; второй вход — «средняя 2»")
+    func canvasNewTripleSharedNames() async throws {
+        let canvas = DisplayMapping.canvas(
+            snapshot: Screens.snapshot(Screens.newTriple()), document: try await document(), waitingSince: nil, connections: newLinks)
+        #expect(slots(canvas) == [1: "ноутбук", 3: "левая", 2: "средняя", 6: "правая", 5: "средняя 2"], "\(slots(canvas))")
+        #expect(canvas.monitor(for: "средняя")?.name == "TriFold-M" && canvas.monitor(for: "правая")?.name == "TriFold-R")
+    }
+
+    @Test("Без сведений о подключении не понять, какая из двух «TriFold-M» настоящая: обе с номерами, места «средняя» нет ни у кого")
+    func withoutConnectionsRivalsNumbered() async throws {
+        let canvas = DisplayMapping.canvas(snapshot: Screens.snapshot(Screens.newTriple()), document: try await document(), waitingSince: nil)
+        let bySlot = slots(canvas)
+        #expect(bySlot[1] == "ноутбук" && bySlot[3] == "левая" && bySlot[6] == "правая", "\(bySlot)")
+        #expect(Set([bySlot[2], bySlot[5]]) == ["средняя 2", "средняя 3"], "\(bySlot)")
+        #expect(canvas.monitor(for: "средняя") == nil)
+    }
+
+    @Test("Места для столов (пока набор не подтверждён) — те же, что у плиток холста, и с теми же границами")
+    func activeSlotsEqualCanvasSlots() async throws {
+        let old = try await document()
+        for hidden in [false, true] {
+            let snapshot = Screens.snapshot(Screens.newTriple(phantomMirrorOf: hidden ? 2 : nil))
+            let canvas = DisplayMapping.canvas(snapshot: snapshot, document: old, waitingSince: nil, connections: newLinks)
+            let active = DisplayMapping.activeSlots(snapshot: snapshot, document: old, connections: newLinks)
+            let tiles = Dictionary(uniqueKeysWithValues: canvas.monitors.filter { $0.presence == .active }.map { ($0.slot, $0.bounds) })
+            #expect(active.mapValues(\.bounds) == tiles, "повтор спрятан: \(hidden)")
+            #expect(active.count == (hidden ? 4 : 5))
+        }
+    }
+
     // MARK: Разница
 
     @Test("Левая и средняя поменялись: две правки «сдвинуть» с точными координатами")
@@ -286,5 +342,51 @@ struct DisplayMappingTests {
         #expect(rows[0].isCurrent && rows[0].screens.map(\.name).sorted() == ["TriFold-L", "Экран ноутбука"])
         #expect(!rows[1].isCurrent && rows[1].screens.count == 4)
         #expect(rows[0].id == DisplaySetFingerprint.make(for: [Screens.builtin(), Screens.left()]), "ключ — отпечаток набора")
+    }
+}
+
+extension DisplayMappingTests {
+    @Test("Монитор набора стал видеоповтором, а другой ещё не пришёл: повтор не рисуется ни плиткой, ни призраком; недостающий — призраком")
+    func mirroredMemberIsNoGhost() async throws {
+        let doc = try await document()
+        var mirroredRight = Screens.right()
+        mirroredRight.mirrorOf = 4
+        mirroredRight.bounds.origin = Screens.middle().bounds.origin
+        mirroredRight.evidence.name = ""
+        let canvas = DisplayMapping.canvas(
+            snapshot: Screens.snapshot([Screens.builtin(), Screens.middle(), mirroredRight]), document: doc, waitingSince: nil)
+        #expect(canvas.monitors.first { $0.slot == "левая" }?.isGhost == true, "левой нет — призрак")
+        #expect(!canvas.monitors.contains { $0.slot == "правая" }, "правая подключена повтором: ни плитки, ни призрака")
+    }
+
+    @Test("Холст и второй вход: не решено — пометка местом средней; «прятать» и снова виден — «запомнено»; «другой монитор» — без пометки; спрятан — у средней «спрятан»")
+    func canvasMarksDuplicate() {
+        let kinds = DisplayConnections.classify(Screens.newTriple(), outputs: Screens.newTripleOutputs)
+        func duplicateTile(_ document: LayoutDocument) -> CanvasMonitor? {
+            DisplayMapping.canvas(snapshot: Screens.snapshot(Screens.newTriple()), document: document, waitingSince: nil, connections: kinds)
+                .monitors.first { $0.slot == "средняя 2" }
+        }
+        let hide = DuplicateDecision(duplicate: Screens.phantom().key, original: Screens.newMiddle().key, hide: true, decidedAt: Date())
+        var other = hide
+        other.hide = false
+        let undecided = duplicateTile(LayoutDocument())
+        #expect(undecided?.duplicateOf == "средняя" && undecided?.duplicateHideRemembered == false && undecided?.isUndecidedDuplicate == true)
+        let remembered = duplicateTile(LayoutDocument(duplicates: [hide]))
+        #expect(remembered?.duplicateOf == "средняя" && remembered?.duplicateHideRemembered == true)
+        let separate = duplicateTile(LayoutDocument(duplicates: [other]))
+        #expect(separate != nil && separate?.duplicateOf == nil, "«это другой монитор» — обычная плитка")
+        #expect(DisplayMapping.canvas(snapshot: Screens.snapshot(Screens.newTriple()), document: LayoutDocument(), waitingSince: nil)
+            .monitors.allSatisfy { $0.duplicateOf == nil }, "без сведений о подключении второй вход не узнать — пометок нет")
+
+        // Спрятан (повтор средней, имени нет): плитки нет, у средней — «спрятан»; без решения — просто повтор, пометки нет.
+        let hiddenDisplays = Screens.newTriple(phantomMirrorOf: 2)
+        let hiddenKinds = DisplayConnections.classify(hiddenDisplays, outputs: Screens.newTripleOutputs)
+        let hidden = DisplayMapping.canvas(
+            snapshot: Screens.snapshot(hiddenDisplays), document: LayoutDocument(duplicates: [hide]), waitingSince: nil, connections: hiddenKinds)
+        #expect(!hidden.monitors.contains { $0.slot == "средняя 2" } && hidden.monitors.count == 4, "\(hidden.monitors.map(\.slot))")
+        #expect(hidden.monitors.first { $0.slot == "средняя" }?.hiddenDuplicate == true)
+        let plain = DisplayMapping.canvas(
+            snapshot: Screens.snapshot(hiddenDisplays), document: LayoutDocument(), waitingSince: nil, connections: hiddenKinds)
+        #expect(!plain.monitors.contains { $0.hiddenDuplicate })
     }
 }

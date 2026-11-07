@@ -61,6 +61,25 @@ struct DisplayControlAdapterTests {
         #expect(await h.store.current().profiles.isEmpty)
     }
 
+    @Test("Прежняя и новая средняя подключены разом (место «средняя» у обеих): «Запомнить» отказывает словами, файл не тронут")
+    func saveRefusedOnSharedSlotCollision() async throws {
+        // Файл после «Запомнить» на прежнем наборе и на новом тройном: место «средняя» записано за обеими средними.
+        let dir = TempDir()
+        let store = LayoutStore(url: dir.file("layouts.json"), now: { Date(timeIntervalSince1970: 1_760_000_000) })
+        try await store.saveCurrent(snapshot: Screens.snapshot(Screens.good()))
+        try await store.saveCurrent(
+            snapshot: Screens.snapshot(Screens.newTriple()),
+            connections: DisplayConnections.classify(Screens.newTriple(), outputs: Screens.newTripleOutputs))
+        let layouts = try String(contentsOf: dir.file("layouts.json"), encoding: .utf8)
+
+        let h = BridgeHarness(displays: Screens.good() + [Screens.newMiddle(id: 12)], layoutsFile: layouts)
+        await h.start()
+        await h.drive(12)
+        let result = await h.call { await h.adapter.saveCurrentLayout() }
+        #expect(result == .failed("два монитора претендуют на место «средняя» — отключите лишний и нажмите «Запомнить»"), "\(result)")
+        #expect(try String(contentsOf: h.dir.file("layouts.json"), encoding: .utf8) == layouts, "файл не тронут")
+    }
+
     @Test("Пока набор собирается, сохранить нельзя: в раскладку попал бы наполовину собранный набор")
     func saveRefusedWhileAssembling() async throws {
         let h = BridgeHarness()

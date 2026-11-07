@@ -170,3 +170,113 @@ struct SlotNamerTests {
         #expect(SlotNamer.proposals(for: [spaced])[4] == "правая")
     }
 }
+
+@Suite("Общие места одноимённых мониторов")
+struct SharedSlotTests {
+    /// Подключение мониторов нового тройного: левая и средняя — напрямую, второй вход средней и правая — через драйвер.
+    private let links: [UInt32: DisplayConnection] = DisplayConnections.classify(Fixture.newTriple(), outputs: Fixture.newTripleOutputs)
+
+    @Test("Монитор с тем же именем, что у запомненного и не подключённого, получает его место: «левая / средняя / правая», без «2»")
+    func registrySlotSharedBySameName() {
+        let proposals = SlotNamer.proposals(
+            for: [Fixture.newLeft(), Fixture.newMiddle(), Fixture.newRight()], registry: Fixture.slots, connections: links)
+        #expect(proposals[3] == "левая" && proposals[2] == "средняя" && proposals[6] == "правая", "\(proposals)")
+        // И без сведений о подключении: соперников с тем же именем нет — место его.
+        #expect(SlotNamer.proposals(for: [Fixture.newLeft()], registry: Fixture.slots)[3] == "левая")
+    }
+
+    @Test("Место запомненного монитора с другим именем не делится: номер")
+    func notSharedByOtherName() {
+        let other = ObservedDisplay(
+            runtimeID: 8,
+            evidence: DisplayEvidence(name: "Панель r", vendor: 1, model: 1, serial: 2, unit: 2, isBuiltin: false),
+            isActive: true, bounds: .zero, mode: Fixture.panelMode(1920, 1080))
+        #expect(SlotNamer.proposals(for: [other], registry: Fixture.slots)[8] == "правая 2")
+    }
+
+    @Test("Место занято подключённым монитором — номер, даже при том же имени")
+    func occupiedSlotNumbered() {
+        // Прежняя средняя подключена и опознана: её место не отдаётся новой.
+        let proposals = SlotNamer.proposals(for: [Fixture.newMiddle()], taken: ["средняя"], registry: Fixture.slots, connections: links)
+        #expect(proposals[2] == "средняя 2")
+    }
+
+    @Test("Два одноимённых: место достаётся подключённому напрямую, второй вход через DisplayLink — с номером; порядок экранов не важен")
+    func directWinsSharedSlot() {
+        let rivals = [Fixture.phantom(), Fixture.newMiddle()]
+        for displays in [rivals, rivals.reversed()] {
+            let proposals = SlotNamer.proposals(for: displays, registry: Fixture.slots, connections: links)
+            #expect(proposals[2] == "средняя", "напрямую — средняя: \(proposals)")
+            #expect(proposals[5] == "средняя 2", "второй вход (номер блока меньше) — с номером: \(proposals)")
+        }
+    }
+
+    @Test("Кто из одноимённых настоящий, не понять — оба с номерами, общего места не получает никто")
+    func undecidableRivalsNumbered() {
+        let rivals = [Fixture.phantom(), Fixture.newMiddle()]
+        let cases: [[UInt32: DisplayConnection]] = [
+            [:],
+            [2: .unknown, 5: .unknown],
+            [2: .direct, 5: .direct],
+            [2: .driver, 5: .driver],
+            [2: .direct, 5: .unknown],
+        ]
+        for connections in cases {
+            let proposals = SlotNamer.proposals(for: rivals, registry: Fixture.slots, connections: connections)
+            #expect(Set([proposals[2], proposals[5]]) == ["средняя 2", "средняя 3"], "\(connections): \(proposals)")
+        }
+    }
+
+    @Test("Безымянный внешний чужого места не берёт никогда")
+    func namelessNeverShares() {
+        let oldNameless = ObservedDisplay(
+            runtimeID: 9, evidence: DisplayEvidence(name: "", vendor: 5, model: 6, serial: 7, unit: 8, isBuiltin: false),
+            isActive: true, bounds: .zero, mode: Fixture.panelMode(1920, 1080))
+        let registry = Fixture.slots + [SlotAssignment(slot: "экран", key: oldNameless.key, ordinal: 0)]
+        #expect(SlotNamer.proposals(for: [Fixture.unnamed()], registry: registry)[40] == "экран 2")
+        // Встроенный (у него имени нет всегда) — исключение: новый ноутбук встаёт на место «ноутбук».
+        var newLaptop = Fixture.builtin(id: 11)
+        newLaptop.evidence.serial = 1
+        #expect(SlotNamer.proposals(for: [newLaptop], registry: Fixture.slots)[11] == "ноутбук")
+    }
+
+    @Test("Номер не повторяет место реестра: «средняя 2» уже записана за другим монитором — следующий номер")
+    func numberedNeverReusesRegistry() {
+        let registry = Fixture.slots + [SlotAssignment(slot: "средняя 2", key: Fixture.phantom().key, ordinal: 0)]
+        let proposals = SlotNamer.proposals(for: [Fixture.newMiddle()], taken: ["средняя"], registry: registry, connections: links)
+        #expect(proposals[2] == "средняя 3")
+        let rivals = SlotNamer.proposals(for: [Fixture.phantom(id: 7), Fixture.newMiddle()], registry: registry)
+        #expect(Set([rivals[2], rivals[7]]) == ["средняя 3", "средняя 4"], "\(rivals)")
+    }
+
+    @Test("Общее место опознаётся по ключу: и новая, и прежняя средняя — «средняя», уверенно")
+    func sharedSlotResolvesByKey() {
+        let fresh = IdentityResolver.resolve(
+            displays: [Fixture.builtin(), Fixture.newMiddle(), Fixture.newLeft(), Fixture.newRight()], assignments: Fixture.sharedSlots)
+        #expect(fresh.map(\.slot) == ["ноутбук", "средняя", "левая", "правая"])
+        #expect(fresh.allSatisfy { $0.tier == .uniqueKey && $0.confidence == .high })
+        let former = IdentityResolver.resolve(displays: [Fixture.middle()], assignments: Fixture.sharedSlots)
+        #expect(former.first?.slot == "средняя" && former.first?.confidence == .high)
+        #expect(IdentityResolver.resolve(displays: [Fixture.phantom()], assignments: Fixture.sharedSlots).first?.slot == "средняя 2")
+    }
+
+    @Test("Оба монитора одного общего места подключены — место у более новой записи, при любом порядке экранов")
+    func sharedSlotCollisionNewestWins() {
+        let pair = [Fixture.middle(), Fixture.newMiddle()]
+        for displays in [pair, pair.reversed()] {
+            let results = IdentityResolver.resolve(displays: displays, assignments: Fixture.sharedSlots)
+            let byID = Dictionary(uniqueKeysWithValues: results.map { ($0.runtimeID, $0) })
+            #expect(byID[2]?.slot == "средняя", "новая запись реестра побеждает: \(results.map(\.slot))")
+            #expect(byID[4]?.slot == nil && byID[4]?.tier == .unknown)
+        }
+        // Правки владельца: при равных — тоже более новая.
+        let first = DisplayOverride(slot: "слева", key: Fixture.twin(id: 5, unit: 1, origin: .zero).key, unit: 1)
+        let second = DisplayOverride(slot: "слева", key: Fixture.twin(id: 6, unit: 2, origin: .zero).key, unit: 2)
+        let twins = [Fixture.twin(id: 5, unit: 1, origin: .zero), Fixture.twin(id: 6, unit: 2, origin: CGPoint(x: 2560, y: 0))]
+        for displays in [twins, twins.reversed()] {
+            let results = IdentityResolver.resolve(displays: displays, assignments: [], overrides: [first, second])
+            #expect(results.first { $0.runtimeID == 6 }?.slot == "слева")
+            #expect(results.first { $0.runtimeID == 5 }?.slot == nil)
+        }
+    }
+}

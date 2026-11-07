@@ -35,6 +35,7 @@ enum DisplayTexts {
         case "идёт проверка записи": return "идёт проверка мониторов — подождите, пока она закончится"
         case "проверка уже идёт": return "проверка мониторов уже идёт"
         case "идёт смена разрешения": return modeChangeBusy
+        case HideRefusal.busyReason: return duplicateBusy
         case "нет профиля": return "положение мониторов не запомнено"
         case "ни одного экрана профиля нет на месте": return "ни одного монитора этого набора нет на месте"
         case "не все экраны набора на месте": return "не все мониторы набора на месте"
@@ -157,7 +158,8 @@ enum DisplayTexts {
         return "запомненное положение прежнее, а мониторы остались как есть\(why); «Вернуть» поставит их на места"
     }
 
-    /// Отказ системы на шаге записи — словами, без кодов (`begin`, `mode:правая`, `origin:левая`, `origin:#22`, `complete`).
+    /// Отказ системы на шаге записи — словами, без кодов (`begin`, `mirror:средняя`, `mode:правая`, `origin:левая`, `origin:#22`,
+    /// `complete`).
     static func cgText(_ step: String) -> String {
         switch step {
         case "begin": return "macOS не дала переставить мониторы"
@@ -168,10 +170,59 @@ enum DisplayTexts {
             // `#22` — номер монитора в системе: человеку он ничего не скажет.
             let target = parts[1].hasPrefix("#") ? nil : SlotID(parts[1])
             switch parts[0] {
+            case "mirror": return "macOS не спрятала второй вход"
             case "mode": return target.map { "macOS не приняла разрешение \(RussianText.ofMonitor($0))" } ?? "macOS не приняла разрешение монитора"
             case "origin": return target.map { "macOS не приняла положение \(RussianText.ofMonitor($0))" } ?? "macOS не приняла положение монитора"
             default: return "macOS не приняла новое положение мониторов"
             }
+        }
+    }
+
+    // MARK: Второй вход
+
+    /// Пока PANO прячет или показывает второй вход монитора, другие действия с мониторами ждут.
+    static let duplicateBusy = "PANO занята вторым входом монитора — повторите через несколько секунд"
+
+    /// «Запомнить», пока владелец не решил про второй вход монитора `name`.
+    static func duplicateUndecided(_ name: String) -> String { "Сначала решите про второй вход \(name)" }
+
+    /// «Спрятать» или «Это другой монитор» у плитки, которая не второй вход (окно не успело обновиться).
+    static let notADuplicate = "это не второй вход монитора"
+
+    /// «Показать» у монитора без спрятанного второго входа.
+    static let nothingHidden = "у этого монитора нет спрятанного второго входа"
+
+    /// Итог «Спрятать» («Показать»). Удача — без своего текста: его скажет окно («Спрятала второй вход»); «и так спрятан» — «менять
+    /// нечего». У неудачи — что случилось; решение тогда не запомнено, и вопрос останется.
+    static func hideResult(_ report: HideReport) -> ActionResult {
+        switch report.outcome {
+        case .hidden, .shown:
+            return .done(count: 1)
+        case .alreadyHidden, .alreadyShown:
+            return .nothingToDo
+        case .refused(let refusal):
+            return .refused(hideRefusalText(refusal))
+        case .failed(let failure):
+            return .failed(report.show ? "macOS не показала второй вход" : reason(failure))
+        case .notApplied:
+            return .failed(report.show ? "macOS не показала второй вход — повторите" : "macOS не спрятала второй вход — повторите")
+        case .notRemembered(let error):
+            return .failed("\(report.show ? "показала" : "спрятала"), но не запомнила: \(storeProblem(error))")
+        case .asleep:
+            return .failed("мониторы уснули — повторите")
+        }
+    }
+
+    /// Почему «Спрятать» («Показать») не начали — словами.
+    static func hideRefusalText(_ refusal: HideRefusal) -> String {
+        switch refusal {
+        case .stopped: "PANO не следит за мониторами — перезапустите её"
+        case .writeCheck: "идёт проверка мониторов — подождите, пока она закончится"
+        case .busy: "мониторы уже переставляются — подождите и повторите"
+        case .settling: "мониторы ещё меняются — повторите через несколько секунд"
+        case .asleep: "мониторы спят"
+        case .readOnly: storeProblem(.readOnly)
+        case .displaysGone: "второго входа или самого монитора сейчас нет — повторите, когда оба подключатся"
         }
     }
 
@@ -202,6 +253,7 @@ enum DisplayTexts {
         case .unknownProfile: "такого набора мониторов нет"
         case .conflict: "положение мониторов только что изменило другое действие — повторите"
         case .io: "не удалось записать файл с положением мониторов"
+        case .slotCollision(let slot): "два монитора претендуют на место «\(slot.rawValue)» — отключите лишний и нажмите «Запомнить»"
         }
     }
 }

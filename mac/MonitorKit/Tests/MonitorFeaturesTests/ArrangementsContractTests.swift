@@ -71,3 +71,46 @@ struct DisplayModeContractTests {
         #expect(displays.calls.last == .setMode("L-2560", MonitorFixtures.left))
     }
 }
+
+@Suite("Договор: второй вход монитора")
+struct DuplicateContractTests {
+    @Test("Заготовка владельца: второй вход средней помечен местом средней, решения нет; не второй вход — отказ, «Спрятать» убирает его с холста, «Показать» возвращает")
+    func fakeHidesLikeTheLayer() async {
+        let displays = FakeDisplayControl(monitors: MonitorFixtures.duplicateSet)
+        let duplicate = await displays.currentMonitors().monitors.first { $0.duplicateOf != nil }
+        #expect(duplicate?.slot == MonitorFixtures.middleDuplicate && duplicate?.duplicateOf == MonitorFixtures.middle)
+        #expect(duplicate?.isUndecidedDuplicate == true && duplicate?.link == .displayLink)
+        #expect(await displays.hideDuplicate(MonitorFixtures.left).kind == .refused, "левая — не второй вход")
+        #expect(await displays.hideDuplicate(MonitorFixtures.middleDuplicate) == .done(count: 1))
+        let hidden = await displays.currentMonitors().monitors
+        #expect(!hidden.contains { $0.slot == MonitorFixtures.middleDuplicate }, "спрятанный на холсте не рисуется")
+        #expect(hidden.first { $0.slot == MonitorFixtures.middle }?.hiddenDuplicate == true)
+        #expect(await displays.showDuplicate(MonitorFixtures.middle) == .done(count: 1))
+        let shown = await displays.currentMonitors().monitors
+        #expect(shown.contains { $0.slot == MonitorFixtures.middleDuplicate && $0.duplicateOf == nil }, "показан — обычный монитор")
+        #expect(!shown.contains { $0.hiddenDuplicate })
+        #expect(displays.calls == [.hideDuplicate(MonitorFixtures.left), .hideDuplicate(MonitorFixtures.middleDuplicate), .showDuplicate(MonitorFixtures.middle)])
+    }
+
+    @Test("«Это другой монитор» снимает пометку и ничего не прячет; ворота держат «Спрятать», пока их не откроют; без слоя — честный отказ")
+    func fakeNotDuplicateAndGate() async {
+        let displays = FakeDisplayControl(monitors: MonitorFixtures.duplicateSet)
+        #expect(await displays.notDuplicate(MonitorFixtures.middleDuplicate) == .done())
+        let monitors = await displays.currentMonitors().monitors
+        #expect(monitors.contains { $0.slot == MonitorFixtures.middleDuplicate && $0.duplicateOf == nil } && monitors.count == 5)
+
+        let gated = FakeDisplayControl(monitors: MonitorFixtures.duplicateSet)
+        let gate = Gate()
+        gated.duplicateGate = gate
+        let task = Task { await gated.hideDuplicate(MonitorFixtures.middleDuplicate) }
+        for _ in 0..<50 where !gated.calls.contains(.hideDuplicate(MonitorFixtures.middleDuplicate)) { await Task.yield() }
+        #expect(await gated.currentMonitors().monitors.contains { $0.slot == MonitorFixtures.middleDuplicate }, "пока ворота закрыты — ещё не спрятан")
+        await gate.open()
+        #expect(await task.value == .done(count: 1))
+
+        let none = NotConnectedDisplays()
+        #expect(await none.hideDuplicate(MonitorFixtures.middleDuplicate) == .failed(NotConnected.displaysReason))
+        #expect(await none.notDuplicate(MonitorFixtures.middleDuplicate) == .failed(NotConnected.displaysReason))
+        #expect(await none.showDuplicate(MonitorFixtures.middle) == .failed(NotConnected.displaysReason))
+    }
+}
