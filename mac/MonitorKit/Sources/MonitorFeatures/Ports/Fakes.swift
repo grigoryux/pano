@@ -68,6 +68,7 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         var checkResult: ActionResult = .done(message: "macOS слушается: мониторы вернулись на места")
         var checkGate: Gate?
         var applyGate: Gate?
+        var saveGate: Gate?
         var calls: [Call] = []
     }
 
@@ -134,6 +135,12 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
         set { config.withLock { $0.applyGate = newValue } }
     }
 
+    /// «Запомнить мониторы» ждёт, пока ворота не откроют: тест видит, что «Запомнить» идёт.
+    public var saveGate: Gate? {
+        get { config.withLock { $0.saveGate } }
+        set { config.withLock { $0.saveGate = newValue } }
+    }
+
     public var calls: [Call] { config.withLock { $0.calls } }
 
     private func record(_ call: Call) { config.withLock { $0.calls.append(call) } }
@@ -145,6 +152,7 @@ public final class FakeDisplayControl: DisplayControlling, @unchecked Sendable {
 
     public func saveCurrentLayout() async -> ActionResult {
         record(.saveCurrentLayout)
+        if let gate = saveGate { await gate.wait() }
         return saveResult
     }
 
@@ -370,6 +378,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         var deleteResult: ActionResult = .done()
         var dryRunReport = WindowRestoreReport(dryRun: true, planned: 9, moved: 0)
         var restoreReport = WindowRestoreReport(dryRun: false, planned: 9, moved: 9)
+        var dryRunGate: Gate?
         var calls: [Call] = []
         var watchChanges: [Bool] = []
     }
@@ -436,6 +445,12 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         set { config.withLock { $0.restoreReport = newValue } }
     }
 
+    /// Сухой прогон («куда встанут окна») ждёт, пока ворота не откроют: тест видит прогон, который ещё идёт у слоя.
+    public var dryRunGate: Gate? {
+        get { config.withLock { $0.dryRunGate } }
+        set { config.withLock { $0.dryRunGate = newValue } }
+    }
+
     public var calls: [Call] { config.withLock { $0.calls } }
 
     private func record(_ call: Call) { config.withLock { $0.calls.append(call) } }
@@ -449,13 +464,40 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     public func setDesksWatched(_ watched: Bool) async { config.withLock { $0.watchChanges.append(watched) } }
     public func profileInfo() async -> [WindowProfileInfo] { infoList }
 
+    /// Набор, по которому слой работает сейчас: отмеченный текущим, иначе подтверждённый (`state.confirmedSetID`) — его строки ещё нет
+    /// (новые мониторы), она появляется, как у слоя после первой записи. Ни того ни другого — `nil` (набор не подтверждён).
+    private static func workingSet(_ config: inout Config, confirmed: String?) -> Int? {
+        if let current = config.info.firstIndex(where: \.isCurrent) { return current }
+        guard let confirmed else { return nil }
+        if let known = config.info.firstIndex(where: { $0.setID == confirmed }) { return known }
+        config.info.append(WindowProfileInfo(setID: confirmed, isCurrent: true))
+        return config.info.count - 1
+    }
+
+    /// «Запомнить» как у слоя окон: в выбранную расстановку набора, по которому слой работает (`workingSet`); расстановок у него нет —
+    /// создаётся первая с именем по порядку («Первый») и становится выбранной.
     public func saveWindows(pinned: Bool) async -> ActionResult {
         record(.saveWindows(pinned: pinned))
-        return saveResult
+        let result = saveResult
+        guard pinned, result.isSuccess else { return result }
+        let confirmed = state.confirmedSetID
+        config.withLock { config in
+            guard let index = Self.workingSet(&config, confirmed: confirmed), config.info[index].arrangements.isEmpty else { return }
+            let id = "pinned-\(config.nextArrangement)"
+            config.nextArrangement += 1
+            let first = ArrangementInfo(
+                id: id, name: ArrangementNames.next(taken: []), windows: MonitorFixtures.workWindows(prefix: id), desktops: 4,
+                isActive: true)
+            config.info[index].arrangements = [first]
+            config.info[index].pinnedCount = first.windowCount
+            config.info[index].slots = Array(Set(first.windows.map(\.slot))).sorted()
+        }
+        return result
     }
 
     public func restoreNow(dryRun: Bool) async -> WindowRestoreReport {
         record(.restoreNow(dryRun: dryRun))
+        if dryRun, let gate = dryRunGate { await gate.wait() }
         return dryRun ? dryRunReport : restoreReport
     }
 
@@ -489,27 +531,30 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         set { config.withLock { $0.arrangementResult = newValue } }
     }
 
-    /// Новая расстановка — у набора, по которому слой работает сейчас (`isCurrent`; у заготовок — полный), выбранной становится она.
-    /// Пустое имя — по порядку («Третья»), первое свободное, имя длиннее 40 знаков — отказ, подтверждённого набора нет — отказ (как у слоя).
+    /// Новая расстановка — у набора, по которому слой работает сейчас (`workingSet`; у заготовок — полный), выбранной становится она.
+    /// Пустое имя — по порядку («Третий»), первое свободное, имя длиннее 40 знаков — отказ, подтверждённого набора нет — отказ (как у слоя).
+    /// Окна новой — настоящие окна заготовок (как у «Работы»).
     public func saveNewArrangement(named name: String) async -> ActionResult {
         record(.saveNewArrangement(name))
         let result = arrangementResult
         guard result.isSuccess else { return result }
         guard name.trimmingCharacters(in: .whitespacesAndNewlines).count <= 40 else { return .refused("имя длиннее 40 знаков") }
+        let confirmed = state.confirmedSetID
         let saved = config.withLock { config -> Bool in
-            guard let set = config.info.firstIndex(where: \.isCurrent) else { return false }
+            guard let set = Self.workingSet(&config, confirmed: confirmed) else { return false }
             let id = "new-\(config.nextArrangement)"
             config.nextArrangement += 1
             var title = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if title.isEmpty { title = ArrangementNames.next(taken: config.info[set].arrangements.map(\.name)) }
             for index in config.info[set].arrangements.indices { config.info[set].arrangements[index].isActive = false }
-            config.info[set].arrangements.append(ArrangementInfo(id: id, name: title, windows: 9, desktops: 4, savedAt: nil, isActive: true))
+            config.info[set].arrangements.append(ArrangementInfo(
+                id: id, name: title, windows: MonitorFixtures.workWindows(prefix: id), desktops: 4, savedAt: nil, isActive: true))
             return true
         }
         return saved ? result : .refused("мониторы ещё не подтверждены — подождите несколько секунд")
     }
 
-    /// Есть ли такая расстановка у какого-нибудь набора (нет — «расстановка не найдена», как у слоя окон).
+    /// Есть ли такая расстановка у какого-нибудь набора (нет — «профиль не найден», как у слоя окон).
     private func knowsArrangement(_ id: String) -> Bool {
         config.withLock { config in config.info.contains { $0.arrangements.contains { $0.id == id } } }
     }
@@ -519,7 +564,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         record(.selectArrangement(id))
         let result = arrangementResult
         guard result.isSuccess else { return result }
-        guard knowsArrangement(id) else { return .failed("расстановка не найдена") }
+        guard knowsArrangement(id) else { return .failed("профиль не найден") }
         let alreadyActive = config.withLock { config in
             config.info.contains { $0.arrangements.contains { $0.id == id && $0.isActive } }
         }
@@ -539,7 +584,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         record(.renameArrangement(id, name))
         let result = arrangementResult
         guard result.isSuccess else { return result }
-        guard knowsArrangement(id) else { return .failed("расстановка не найдена") }
+        guard knowsArrangement(id) else { return .failed("профиль не найден") }
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return .refused("имя пустое") }
         guard title.count <= 40 else { return .refused("имя длиннее 40 знаков") }
@@ -582,9 +627,9 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         let outcome = config.withLock { config -> ActionResult in
             guard let source = config.info.first(where: { $0.setID == setID }), !source.arrangements.isEmpty,
                   arrangementID.map({ id in source.arrangements.contains { $0.id == id } }) ?? true
-            else { return .failed("расстановки прежних мониторов не найдены") }
+            else { return .failed("профили прежних мониторов не найдены") }
             if config.info.first(where: { $0.setID == target })?.arrangements.isEmpty == false {
-                return .refused("у этих мониторов уже есть свои расстановки")
+                return .refused("у этих мониторов уже есть свои профили")
             }
             let chosen = arrangementID ?? source.activeArrangement?.id ?? source.arrangements[0].id
             var copies: [ArrangementInfo] = []
@@ -599,12 +644,12 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
             if let index = config.info.firstIndex(where: { $0.setID == target }) {
                 config.info[index].arrangements = copies
                 config.info[index].slots = source.slots
-                config.info[index].pinnedCount = active?.windows
+                config.info[index].pinnedCount = active?.windowCount
                 config.info[index].pinnedAt = active?.savedAt
                 config.info[index].pinnedDesktops = active?.desktops
             } else {
                 config.info.append(WindowProfileInfo(
-                    setID: target, pinnedCount: active?.windows, pinnedAt: active?.savedAt, pinnedDesktops: active?.desktops,
+                    setID: target, pinnedCount: active?.windowCount, pinnedAt: active?.savedAt, pinnedDesktops: active?.desktops,
                     arrangements: copies, slots: source.slots))
             }
             for index in config.info.indices { config.info[index].isCurrent = config.info[index].setID == target }
@@ -623,7 +668,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         record(.deleteArrangement(id))
         let result = arrangementResult
         guard result.isSuccess else { return result }
-        guard knowsArrangement(id) else { return .failed("расстановка не найдена") }
+        guard knowsArrangement(id) else { return .failed("профиль не найден") }
         config.withLock { config in
             for set in config.info.indices {
                 guard let index = config.info[set].arrangements.firstIndex(where: { $0.id == id }) else { continue }

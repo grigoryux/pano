@@ -1,0 +1,327 @@
+import Foundation
+import MonitorCore
+import Testing
+@testable import MonitorFeatures
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Блок «Профили» (владелец 09.11.2026) — чистые функции без экрана: строка состояния выбранного профиля, полоса системного вопроса над
+// блоком (одна за раз, не повторяет состояние профиля), «Не вернула N окон» по окну с причиной словами и «Запомненные мониторы» для
+// «Настроек».
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@Suite("Строка профиля: «Включён «Работа» · всё на месте» — что с выбранным профилем, без вопросов системы")
+struct ProfileStatusLineTests {
+    private let now = MonitorFixtures.referenceNow
+
+    private func line(_ status: RestoreStatus, misplaced: Int = 0, returning: Bool = false) -> ProfileStatusLine {
+        ProfileStatusLine.make(status: status, profile: "Работа", misplacedWindows: misplaced, returning: returning)
+    }
+
+    @Test("Всё на месте — зелёная; окна не на месте — оранжевая и «Вернуть» главная; спокойные состояния и после возврата — одинаково")
+    func calm() {
+        for status in [RestoreStatus.idle, .paused, .applied(at: now)] {
+            #expect(line(status) == ProfileStatusLine(text: "Включён «Работа» · всё на месте", tone: .good), "\(status)")
+            #expect(line(status, misplaced: 2) == ProfileStatusLine(text: "Включён «Работа» · 2 окна не на месте", tone: .attention, wantsReturn: true))
+        }
+        #expect(line(.idle, misplaced: 1).text == "Включён «Работа» · 1 окно не на месте")
+        #expect(line(.idle, misplaced: 5).text == "Включён «Работа» · 5 окон не на месте")
+    }
+
+    @Test("Возвращаю — синяя (и по нажатию, пока слой ещё молчит); вернула не все — «вернула 3 окна из 8», ни одного — «окна не вернулись»; мониторы стоят не так")
+    func work() {
+        #expect(line(.restoring(done: 1, total: 9)) == ProfileStatusLine(text: "Включён «Работа» · возвращаю…", tone: .progress))
+        #expect(line(.idle, misplaced: 3, returning: true) == ProfileStatusLine(text: "Включён «Работа» · возвращаю…", tone: .progress),
+                "нажали «Вернуть» — «возвращаю…», а не «3 окна не на месте»")
+        #expect(line(.partial(placed: 3, total: 8, reasons: [])) == ProfileStatusLine(
+            text: "Включён «Работа» · вернула 3 окна из 8", tone: .attention, wantsReturn: true))
+        #expect(line(.partial(placed: 0, total: 5, reasons: [])).text == "Включён «Работа» · окна не вернулись")
+        #expect(line(.layoutDiffers(changes: 2)) == ProfileStatusLine(
+            text: "Включён «Работа» · мониторы стоят не так", tone: .attention, wantsReturn: true))
+    }
+
+    @Test("Вопросы системы (доступ, ожидание мониторов, сбои) говорит полоса сверху — строка только называет профиль, серая; «Вернуть» не главная")
+    func systemStatesOnlyNameTheProfile() {
+        let system: [RestoreStatus] = [
+            .needsPermission(.notGranted), .needsPermission(.grantedToEarlierBuild), .settling, .assembling(have: 3, want: 4, since: now),
+            .incompleteSet(have: 3, want: 4), .failed(.storeCorrupt), .failed(.axUnresponsive), .failed(.displayLayer(reason: "x")),
+            .failed(.displayApplyFailed(reason: "x")), .failed(.windowLayer(reason: "x")), .noProfile,
+        ]
+        for status in system {
+            #expect(line(status, misplaced: 2) == ProfileStatusLine(text: "Включён «Работа»", tone: .neutral), "\(status)")
+        }
+    }
+
+    @Test("Профилей нет — «У этих мониторов пока нет профилей», серая, при любом состоянии")
+    func noProfiles() {
+        for (_, status) in MonitorFixtures.allStatuses(now: now) {
+            let shown = ProfileStatusLine.make(status: status, profile: nil, misplacedWindows: 2, returning: true)
+            #expect(shown == ProfileStatusLine(text: "У этих мониторов пока нет профилей", tone: .neutral), "\(status)")
+        }
+    }
+
+    @Test("Строка и полоса не говорят одно и то же: где есть полоса вопроса, строка называет только профиль")
+    func lineAndBannerDoNotRepeat() {
+        for (name, status) in MonitorFixtures.allStatuses(now: now) {
+            guard SystemBanner.make(status, now: now) != nil else { continue }
+            #expect(line(status).text == "Включён «Работа»", "\(name): \(line(status).text)")
+        }
+    }
+}
+
+@Suite("Полоса системного вопроса: одна за раз, только когда что-то нужно от человека или мониторов, своими кнопками")
+struct SystemBannerTests {
+    private let now = MonitorFixtures.referenceNow
+    private let zone = MonitorFixtures.timeZone
+    private let duplicate = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
+
+    private func banner(
+        _ status: RestoreStatus, missing: StatusPresenter.MissingScreen? = nil, setup: DisplayLinkSetup? = nil,
+        duplicate: StatusPresenter.DuplicateScreen? = nil, appName: String = "PANO"
+    ) -> SystemBanner? {
+        SystemBanner.make(status, now: now, timeZone: zone, missing: missing, setup: setup, duplicate: duplicate, appName: appName)
+    }
+
+    @Test("Состояние профиля — не вопрос: всё на месте, возвращаю, вернула не всё, мониторы стоят не так, не запомнено — полосы нет")
+    func profileStatesHaveNoBanner() {
+        for status in [RestoreStatus.idle, .paused, .applied(at: now), .restoring(done: 1, total: 3), .partial(placed: 3, total: 8, reasons: []),
+                       .layoutDiffers(changes: 2), .noProfile] {
+            #expect(banner(status) == nil, "\(status)")
+        }
+    }
+
+    @Test("Нужен доступ — оранжевая с «Выдать доступ…» (системный запрос); выдан прежней сборке — «Открыть настройки» и что там сделать, по имени программы")
+    func permission() throws {
+        let plain = try #require(banner(.needsPermission(.notGranted)))
+        #expect(plain == SystemBanner(
+            title: "Нужен доступ к окнам", subtitle: "Без него окна не вернуть", symbol: "accessibility", tone: .attention,
+            primary: StatusCallToAction(title: "Выдать доступ…", command: .requestPermission)))
+        let earlier = try #require(banner(.needsPermission(.grantedToEarlierBuild), appName: "PANO (dev)"))
+        #expect(earlier.title == "Включите доступ заново" && earlier.tone == .attention)
+        #expect(earlier.subtitle == "macOS сбросила его после обновления: выключите и снова включите PANO (dev) в списке")
+        #expect(earlier.primary == StatusCallToAction(title: "Открыть настройки", command: .openAccessibilitySettings))
+    }
+
+    @Test("Ожидание — нейтральная: «Мониторы подключаются…» без кнопки, «Ждём TriFold-R · 7 с»; выключен DisplayLink Manager — оранжевая с «Запустить DisplayLink Manager»")
+    func waiting() throws {
+        let settling = try #require(banner(.settling))
+        #expect(settling.title == "Мониторы подключаются…" && settling.tone == .neutral && settling.primary == nil)
+        let late = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false)
+        let waiting = try #require(banner(.assembling(have: 3, want: 4, since: now.addingTimeInterval(-7)), missing: late))
+        #expect(waiting.title == "Ждём TriFold-R · 7 с" && waiting.subtitle == "Он через DisplayLink — появляется позже")
+        #expect(waiting.tone == .neutral && waiting.primary == nil)
+        let off = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: true)
+        let stopped = try #require(banner(.assembling(have: 3, want: 4, since: now), missing: off))
+        #expect(stopped.tone == .attention && stopped.primary?.command == .startDisplayLink)
+    }
+
+    @Test("Неполный набор: что делать — подключить или завести новый профиль (не «Запомнить»: у этих мониторов профилей нет); кнопка — только «Запустить DisplayLink Manager»")
+    func incompleteSet() throws {
+        let missing = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: false, displayLinkOff: false)
+        let shown = try #require(banner(.incompleteSet(have: 3, want: 4), missing: missing))
+        #expect(shown.title == "Подключено 3 из 4 мониторов" && shown.tone == .attention)
+        #expect(shown.subtitle == "Подключите TriFold-R или создайте новый профиль" && shown.primary == nil)
+        #expect(banner(.incompleteSet(have: 1, want: 4))?.subtitle == "Подключите недостающие мониторы или создайте новый профиль")
+        let viaDisplayLink = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: false)
+        #expect(banner(.incompleteSet(have: 3, want: 4), missing: viaDisplayLink)?.subtitle == "Проверьте провод TriFold-R или создайте новый профиль")
+        let off = StatusPresenter.MissingScreen(name: "TriFold-R", viaDisplayLink: true, displayLinkOff: true)
+        let stopped = try #require(banner(.incompleteSet(have: 3, want: 4), missing: off))
+        #expect(stopped.subtitle == "Выключен DisplayLink Manager — без него TriFold-R не появится")
+        #expect(stopped.primary == StatusCallToAction(title: "Запустить DisplayLink Manager", command: .startDisplayLink))
+        // В строке состояния (панель из строки меню) — по-прежнему «Запомнить»: там эта кнопка есть.
+        #expect(StatusPresenter.present(.incompleteSet(have: 3, want: 4), now: now, missing: missing).subtitle == "Подключите TriFold-R или нажмите «Запомнить»")
+    }
+
+    @Test("Сбои — красная, с действием, которое помогает: файл повреждён — «Запомнить заново», мониторы не встали — «Повторить», не видно — «Перезапустить PANO», окна молчат — «Проверить доступ»")
+    func failures() throws {
+        let corrupt = try #require(banner(.failed(.storeCorrupt)))
+        #expect(corrupt.title == "Файл с мониторами повреждён" && corrupt.subtitle == "Запомненное положение мониторов потерялось")
+        #expect(corrupt.primary == StatusCallToAction(title: "Запомнить заново", command: .remember))
+        #expect(banner(.failed(.displayApplyFailed(reason: "macOS вернула своё")))?.primary?.command == .restore)
+        #expect(banner(.failed(.displayLayer(reason: "x")))?.primary?.command == .relaunch)
+        #expect(banner(.failed(.windowLayer(reason: "x")))?.primary?.command == .relaunch)
+        #expect(banner(.failed(.axUnresponsive))?.primary == StatusCallToAction(title: "Проверить доступ", command: .recheckPermission))
+        for failure in [RestoreFailure.storeCorrupt, .axUnresponsive, .displayLayer(reason: "x"), .displayApplyFailed(reason: "x"), .windowLayer(reason: "x")] {
+            #expect(banner(.failed(failure))?.tone == .bad, "\(failure)")
+        }
+    }
+
+    @Test("Вопросы мониторов поверх спокойного: настройка DisplayLink, «не узнан» (без кнопки — помогает кабель), «подключён дважды» со «Спрятать» и тихим «Это другой монитор»")
+    func monitorQuestions() throws {
+        let setup = try #require(banner(.idle, setup: .notInstalled))
+        #expect(setup.title == "Нужен DisplayLink Manager" && setup.primary?.command == .installDisplayLink && setup.tone == .attention)
+        let unrecognized = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false, unrecognized: true)
+        let notKnown = try #require(banner(.incompleteSet(have: 3, want: 4), missing: unrecognized))
+        #expect(notKnown.title == "TriFold-M не узнан" && notKnown.subtitle == "Выньте и снова вставьте его кабель" && notKnown.primary == nil)
+        let twice = try #require(banner(.noProfile, duplicate: duplicate))
+        #expect(twice.title == "TriFold-M подключён дважды" && twice.tone == .attention)
+        #expect(twice.primary == StatusCallToAction(title: "Спрятать", command: .hideDuplicate(MonitorFixtures.middleDuplicate)))
+        #expect(twice.secondary == StatusCallToAction(title: "Это другой монитор", command: .notDuplicate(MonitorFixtures.middleDuplicate)))
+    }
+
+    @Test("Одна за раз, по старшинству строки состояния: настройка DisplayLink > «не узнан» > второй вход > нужен доступ; пока мониторы подключаются — ожидание")
+    func priority() {
+        let unrecognized = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false, unrecognized: true)
+        #expect(banner(.needsPermission(.notGranted), setup: .notInstalled, duplicate: duplicate)?.title == "Нужен DisplayLink Manager")
+        #expect(banner(.incompleteSet(have: 3, want: 4), missing: unrecognized, duplicate: duplicate)?.title == "TriFold-M не узнан")
+        #expect(banner(.needsPermission(.notGranted), duplicate: duplicate)?.title == "TriFold-M подключён дважды",
+                "пока не решено про второй вход, мониторы не запомнить — сначала он")
+        #expect(banner(.settling, duplicate: duplicate)?.title == "Мониторы подключаются…", "мониторы в движении — второй вход ещё не главное")
+        for (name, status) in MonitorFixtures.allStatuses(now: now) {
+            guard let shown = banner(status, duplicate: duplicate) else { continue }
+            let line = StatusPresenter.present(status, now: now, timeZone: zone, duplicate: duplicate)
+            #expect(shown.title == line.title, "\(name): полоса — то же, о чём строка состояния")
+        }
+    }
+}
+
+@Suite("«Не вернула N окон»: по программе, причина словами и что дальше — по «Возвращать после сна»")
+struct MissingWindowsPresenterTests {
+    private typealias A = MonitorFixtures.Apps
+
+    private let missing = [
+        MissingWindow(id: "1", bundleID: A.telegram, kind: .appNotRunning),
+        MissingWindow(id: "2", bundleID: A.telegram, kind: .appNotRunning),
+        MissingWindow(id: "3", bundleID: A.zalo, kind: .appNotRunning),
+        MissingWindow(id: "4", bundleID: A.safari, kind: .otherSpace, desktop: 2),
+        MissingWindow(id: "5", bundleID: A.figma, kind: .otherSpace, desktop: 3),
+        MissingWindow(id: "6", bundleID: A.mail, kind: .windowNotFound),
+    ]
+
+    @Test("Заголовок — сколько окон: «Не вернула 6 окон»; пусто — заголовка нет")
+    func title() {
+        #expect(MissingWindowsPresenter.title(missing) == "Не вернула 6 окон")
+        #expect(MissingWindowsPresenter.title(Array(missing.prefix(1))) == "Не вернула 1 окно")
+        #expect(MissingWindowsPresenter.title(Array(missing.prefix(2))) == "Не вернула 2 окна")
+        #expect(MissingWindowsPresenter.title([]) == nil)
+    }
+
+    @Test("Строки по порядку: окна одной программы с одной причиной — одной строкой с числом; разные столы — разными строками")
+    func rows() {
+        let rows = MissingWindowsPresenter.rows(missing, autoRestore: true)
+        #expect(rows.map(\.bundleID) == [A.telegram, A.zalo, A.safari, A.figma, A.mail])
+        #expect(rows.map(\.windows) == [2, 1, 1, 1, 1] && rows.map(\.count) == ["2 окна", nil, nil, nil, nil])
+        #expect(rows.map(\.id) == ["1", "3", "4", "5", "6"], "номер строки — первого окна")
+        #expect(rows.map(\.reason) == [
+            "программа закрыта — вернётся, когда откроете",
+            "программа закрыта — вернётся, когда откроете",
+            "окно на рабочем столе 2: встанет само, когда перейдёте туда",
+            "окно на рабочем столе 3: встанет само, когда перейдёте туда",
+            "окна нет: его закрыли",
+        ])
+    }
+
+    @Test("Причины словами; «Возвращать после сна» выключено — само не встанет: «нажмите «Вернуть»»")
+    func reasons() {
+        func reason(_ kind: PartialReason.Kind, _ desktop: Int? = nil, auto: Bool = true) -> String {
+            MissingWindowsPresenter.reason(kind, desktop: desktop, autoRestore: auto)
+        }
+        #expect(reason(.appNotRunning, auto: false) == "программа закрыта — откройте её и нажмите «Вернуть»")
+        #expect(reason(.otherSpace, 2, auto: false) == "окно на рабочем столе 2: перейдите туда и нажмите «Вернуть»")
+        #expect(reason(.otherSpace) == "окно на другом рабочем столе: встанет само, когда перейдёте туда")
+        #expect(reason(.displayMissing) == "его монитор не подключён")
+        #expect(reason(.minimizedOrFullscreen) == "свёрнуто или во весь экран — не трогаю")
+        #expect(reason(.appNotResponding) == "программа не отвечает")
+        #expect(reason(.couldNotMove) == "не получилось сдвинуть")
+        for kind in PartialReason.Kind.allCases {
+            #expect(reason(kind).first?.isLowercase == true, "\(kind): со строчной — идёт после имени программы")
+        }
+    }
+
+    @Test("Имя программы — из системы; не нашлось — «Программа» (сам идентификатор не показываем); под списком — «Отменить» и «Скрыть»")
+    func appNameAndLinks() {
+        #expect(MissingWindowsPresenter.appName("Telegram") == "Telegram")
+        #expect(MissingWindowsPresenter.appName(nil) == "Программа" && MissingWindowsPresenter.appName("  ") == "Программа")
+        #expect(MissingWindowsPresenter.undo == "Отменить — поставить окна, как было до «Вернуть»")
+        #expect(MissingWindowsPresenter.hide == "Скрыть")
+    }
+}
+
+@Suite("«Запомненные мониторы»: понятное имя, отличие, подключены ли, сколько профилей; «Забыть» — только у неподключённых")
+struct RememberedMonitorsTests {
+    private typealias F = MonitorFixtures
+    private let now = MonitorFixtures.referenceNow
+    private let zone = MonitorFixtures.timeZone
+
+    @Test("Имена мониторов слева направо по запомненному месту, экран ноутбука последним: «TriFold-L, TriFold-M, TriFold-R и экран ноутбука»")
+    func title() {
+        #expect(RememberedMonitors.title(F.savedScreens()) == "TriFold-L, TriFold-M, TriFold-R и экран ноутбука")
+        #expect(RememberedMonitors.title([F.savedScreens()[0]]) == "Экран ноутбука")
+        #expect(RememberedMonitors.title(Array(F.savedScreens().prefix(2))) == "TriFold-L и экран ноутбука")
+        var swapped = F.savedScreens()
+        swapped[1].frame?.origin.x = 8  // левая стоит правее средней
+        #expect(RememberedMonitors.title(swapped) == "TriFold-M, TriFold-L, TriFold-R и экран ноутбука", "по месту, а не по имени")
+        let unplaced = F.savedScreens().map { screen -> DisplayProfileSummary.Screen in
+            var copy = screen
+            copy.frame = nil
+            return copy
+        }
+        #expect(RememberedMonitors.title(unplaced) == "TriFold-L, TriFold-M, TriFold-R и экран ноутбука", "места нет — как пришли, ноутбук последним")
+    }
+
+    @Test("Разрешения внешних слева направо: одинаковые — «3 × 2560×1440», разные — по одному; у одного ноутбука — его")
+    func resolutions() {
+        #expect(RememberedMonitors.resolutions(F.newTripleScreens()) == "3 × 2560×1440")
+        #expect(RememberedMonitors.resolutions(F.savedScreens()) == "2048×1280, 2048×1280, 2560×1600")
+        #expect(RememberedMonitors.resolutions([F.savedScreens()[0]]) == "2056×1329")
+        #expect(RememberedMonitors.resolutions([.init(slot: F.left, name: "TriFold-L")]) == nil, "размер неизвестен — не выдумываем")
+    }
+
+    @Test("Новый и прежний тройной с теми же именами: отличие — разрешения; подключённый — «подключены сейчас», прежний — «запомнены 25.10», число профилей; «Забыть» только у неподключённых")
+    func rows() throws {
+        let profiles = ProfileRow.merge(display: F.carriedSetProfiles(), windows: F.carriedSetWindowProfiles())
+        let rows = RememberedMonitors.rows(profiles, now: now, timeZone: zone)
+        try #require(rows.count == 3)
+        #expect(rows[0] == RememberedMonitorsRow(
+            id: F.newSetID, title: "TriFold-L, TriFold-M, TriFold-R и экран ноутбука", detail: "3 × 2560×1440 · подключены сейчас · 2 профиля",
+            isConnected: true))
+        #expect(!rows[0].canForget, "подключённые не забываем")
+        let old = try #require(rows.first { $0.id == F.oldSetID })
+        #expect(old.title == rows[0].title)
+        #expect(old.detail == "2048×1280, 2048×1280, 2560×1600 · запомнены сегодня · 2 профиля", "\(old.detail)")
+        #expect(old.canForget)
+        let laptop = try #require(rows.first { $0.id == "c4417e6d9a03" })
+        #expect(laptop.title == "Экран ноутбука" && laptop.detail == "запомнен 17.10 · без профилей", "имя одно — без разрешений: \(laptop.detail)")
+    }
+
+    @Test("Модель отдаёт строки по своим наборам — те же, что у чистой функции")
+    @MainActor
+    func model() {
+        let model = AppModel.showcase { _ in }
+        #expect(model.rememberedMonitors == RememberedMonitors.rows(model.profiles, now: model.now, timeZone: model.timeZone))
+        #expect(model.rememberedMonitors.first?.detail == "подключены сейчас · 2 профиля", "одинаковых имён нет — разрешения не нужны")
+    }
+}
+
+@Suite("Предложение «Взять профили прежних мониторов»: что осталось, вопрос и две кнопки — «Взять» и «Не нужно»")
+struct CarryOverPromptTests {
+    private typealias F = MonitorFixtures
+
+    private func source(_ names: [String]) -> CarryOverSource {
+        CarryOverSource(
+            setID: F.oldSetID,
+            arrangements: names.enumerated().map { ArrangementInfo(id: "a\($0.offset)", name: $0.element, isActive: $0.offset == 0) },
+            sharedScreens: 3)
+    }
+
+    @Test("Два профиля — оба по имени, один — по имени с «профиль», три и больше — числом; кнопки — «Взять» и «Не нужно» с набором-источником")
+    func wording() {
+        let two = CarryOverPrompt.make(source(["Первая", "Вторая"]))
+        #expect(two.title == "От прежних мониторов остались «Первая» и «Вторая»")
+        #expect(two.subtitle == "Взять их сюда? Окна встанут на те же места.")
+        #expect(two.take == StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: F.oldSetID)))
+        #expect(two.decline == StatusCallToAction(title: "Не нужно", command: .declineCarryOver(F.oldSetID)))
+        let one = CarryOverPrompt.make(source(["Работа"]))
+        #expect(one.title == "От прежних мониторов остался профиль «Работа»" && one.subtitle == "Взять его сюда? Окна встанут на те же места.")
+        #expect(CarryOverPrompt.make(source(["А", "Б", "В"])).title == "От прежних мониторов остались 3 профиля")
+    }
+
+    @Test("Модель: предложение — пока есть что брать; про второй вход не решено или уже решено — предложения нет")
+    @MainActor
+    func model() {
+        let carry = AppModel.showcase { $0.newMonitors(.carry) }
+        #expect(carry.carryOverPrompt?.title == "От прежних мониторов остались «Первая» и «Вторая»")
+        #expect(AppModel.showcase { $0.newMonitors(.duplicate) }.carryOverPrompt == nil)
+        #expect(AppModel.showcase { $0.newMonitors(.carried) }.carryOverPrompt == nil, "взяли — предлагать нечего")
+        #expect(AppModel.showcase { _ in }.carryOverPrompt == nil, "у этих мониторов свои профили")
+    }
+}

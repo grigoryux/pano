@@ -35,7 +35,8 @@ struct PipelineCarryOverTests {
         Dictionary(uniqueKeysWithValues: Pipeline.arranged.map { ($0.handle.token, $0.frame.offsetBy(dx: 200, dy: 0)) })
     }
 
-    /// День на прежних мониторах: «Первая» (окна как расставлены) и «Вторая» (правее); выбрана «Первая». Затем подключён новый тройной:
+    /// День на прежних мониторах: «Первый» (окна как расставлены) и «Второй» (правее) — имена по умолчанию; выбран «Первый». Затем подключён
+    /// новый тройной:
     /// новый набор ещё не запомнен. Возвращает набор прежних мониторов и номера их расстановок.
     /// Окна несут номера оконного сервера (как у настоящей склейки описи): по ним источник столов говорит, на каком столе окно, и у
     /// записей прежних мониторов — столы прежних панелей.
@@ -50,7 +51,7 @@ struct PipelineCarryOverTests {
         let added = await p.call { await p.windowAdapter.saveNewArrangement(named: "") }
         try #require(added == .done(count: 3), "\(added)")
         let old = try #require(await p.windowAdapter.profileInfo().first { $0.isCurrent })
-        try #require(old.arrangements.map(\.name) == ["Первая", "Вторая"])
+        try #require(old.arrangements.map(\.name) == ["Первый", "Второй"])
         let first = old.arrangements[0].id
         #expect(await p.windowAdapter.selectArrangement(first) == .done())
 
@@ -74,7 +75,7 @@ struct PipelineCarryOverTests {
         return record.placement.target(onDisplay: panels[record.placement.slot]!)
     }
 
-    @Test("★ Новые мониторы перенимают «Первая» и «Вторая»: те же места на холсте → «Запомнить только мониторы» → «Перенести» — окна не двигаются, столы прежних панелей сброшены; «Вернуть» ставит окна на новые панели по долям; в журнале — числа, без имён")
+    @Test("★ Новые мониторы перенимают «Первый» и «Второй»: те же места на холсте → «Запомнить только мониторы» → «Взять» — окна не двигаются, столы прежних панелей сброшены; «Вернуть» ставит окна на новые панели по долям; в журнале — числа, без имён")
     func newMonitorsTakeOverTheArrangements() async throws {
         let p = Pipeline()
         let (oldSet, _, _) = try await oldDayThenNewPanels(p)
@@ -97,11 +98,11 @@ struct PipelineCarryOverTests {
         #expect(p.desktop.moves.count == moves, "перенос окна не двигает")
 
         let copies = try #require(windowsFile(p).profile(for: newSet))
-        #expect(copies.arrangements.map(\.name) == ["Первая", "Вторая"] && copies.activeArrangement?.name == "Первая")
+        #expect(copies.arrangements.map(\.name) == ["Первый", "Второй"] && copies.activeArrangement?.name == "Первый")
         #expect(copies.arrangements.allSatisfy { $0.records.allSatisfy { $0.desktopID == nil } }, "столы прежних панелей сброшены")
-        #expect(windowsFile(p).profile(for: oldSet)?.arrangements.map(\.name) == ["Первая", "Вторая"], "прежний набор остался")
+        #expect(windowsFile(p).profile(for: oldSet)?.arrangements.map(\.name) == ["Первый", "Второй"], "прежний набор остался")
         let info = try #require(await p.windowAdapter.profileInfo().first { $0.isCurrent })
-        #expect(info.setID == newSet && info.arrangements.map(\.name) == ["Первая", "Вторая"])
+        #expect(info.setID == newSet && info.arrangements.map(\.name) == ["Первый", "Второй"])
 
         let restored = await p.call { await p.windowAdapter.restoreNow(dryRun: false) }
         #expect(restored.refusal == nil && restored.moved == 3, "\(restored)")
@@ -115,13 +116,13 @@ struct PipelineCarryOverTests {
         #expect(event.fields["count"] == .int(2) && event.fields["desktops_dropped"] == .int(6), "\(event.fields)")
         let journal = p.log.events.map { "\($0.kind) \($0.fields)" }.joined(separator: "\n")
         let states = p.shownStates.joined(separator: "\n")
-        for name in ["Первая", "Вторая", "Заметка"] {
+        for name in ["Первый", "Второй", "Заметка"] {
             #expect(!journal.contains(name), "«\(name)» в журнале")
             #expect(!states.contains(name), "«\(name)» в состояниях окна")
         }
     }
 
-    @Test("Серая капсула «Вторая» — перенести и сразу включить её: мониторы запомнены, обе расстановки перенесены, выбрана «Вторая», окна встали по ней")
+    @Test("Перенос с выбором «Второй» (слой это умеет): мониторы запомнены, оба профиля перенесены, выбран «Второй», окна встали по нему")
     func greyChipAdoptsSelectsAndApplies() async throws {
         let p = Pipeline()
         let (oldSet, _, second) = try await oldDayThenNewPanels(p)
@@ -133,17 +134,17 @@ struct PipelineCarryOverTests {
         let adopted = await p.call { await p.windowAdapter.adoptArrangements(from: oldSet, selecting: second) }
         #expect(adopted == .done(count: 2), "\(adopted)")
         let info = try #require(await p.windowAdapter.profileInfo().first { $0.isCurrent })
-        #expect(info.setID == newSet && info.activeArrangement?.name == "Вторая", "выбрана копия нажатой")
+        #expect(info.setID == newSet && info.activeArrangement?.name == "Второй", "выбрана копия выбранной")
 
         let restored = await p.call { await p.windowAdapter.restoreNow(dryRun: false) }
         #expect(restored.refusal == nil && restored.moved == 3, "\(restored)")
         let active = try #require(windowsFile(p).profile(for: newSet)?.activeArrangement)
-        #expect(active.name == "Вторая")
+        #expect(active.name == "Второй")
         for record in active.records {
             let token = UInt64(record.ordinal + 1)
-            #expect(near(try #require(p.desktop.frame(token)), target(record)), "окно \(token) — по «Второй»")
+            #expect(near(try #require(p.desktop.frame(token)), target(record)), "окно \(token) — по «Второму»")
         }
-        #expect(windowsFile(p).profile(for: oldSet)?.activeArrangement?.name == "Первая", "у прежнего набора выбор прежний")
+        #expect(windowsFile(p).profile(for: oldSet)?.activeArrangement?.name == "Первый", "у прежнего набора выбор прежний")
     }
 }
 

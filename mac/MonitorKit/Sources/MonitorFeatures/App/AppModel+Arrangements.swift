@@ -2,12 +2,13 @@ import Foundation
 import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Несколько расстановок окон на один набор экранов (решение владельца 21.10.2026): «Работа», «Монтаж» — разные положения окон
-// по рабочим столам для тех же мониторов. Выбранную возвращают «Вернуть» и «Возвращать после сна», «Запомнить» обновляет выбранную,
-// «Запомнить как новую» добавляет ещё одну. Нажатие на капсулу — целиком (решение владельца 07.11.2026): другую выбрать и поставить
-// всё, как в ней (мониторы, если стоят не так, затем окна), выбранную — то же, что «Вернуть».
-// Новые мониторы с теми же местами (новый тройной монитор) — другой набор: расстановки прежних мониторов переносятся одной кнопкой
-// «Перенести» или нажатием на их серую капсулу (перенести и сразу включить её).
+// Профили (в коде — расстановки окон) на один набор мониторов (решение владельца 21.10.2026, слово «профиль» — 09.11.2026): «Работа»,
+// «Монтаж» — разные положения окон по рабочим столам для тех же мониторов. Выбранный возвращают «Вернуть» и «Возвращать после сна»,
+// «Запомнить» обновляет выбранный, «Новый профиль» добавляет ещё один, «Запомнить сюда» выбирает профиль, не двигая окна, и запоминает в
+// него. Нажатие на карточку — целиком: другой выбрать и поставить всё, как в нём (мониторы, если стоят не так, затем окна), выбранный —
+// то же, что «Вернуть».
+// Новые мониторы с теми же местами (новый тройной монитор) — другой набор: профили прежних мониторов предлагаются ОДИН раз — «Взять» или
+// «Не нужно»; решение (и свой профиль на новых мониторах) хранится в настройках, и удалённые профили сами не возвращаются.
 // И выбор разрешения экрана: ставится и сразу запоминается в раскладке набора.
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -46,7 +47,7 @@ extension AppModel {
     /// не из чего.
     public var activeArrangementNameIfMany: String? { arrangements.count > 1 ? activeArrangement?.name : nil }
 
-    /// «Запомнить как новую»: как «Запомнить», но окна нужны обязательно (без права расстановка была бы пустой).
+    /// «Новый профиль» и «Запомнить сюда»: как «Запомнить», но окна нужны обязательно (без доступа профиль был бы пустым).
     public var canSaveNewArrangement: Bool { availability.remember && permission == .granted }
 
     /// Капсулу расстановки можно нажать (`ActionAvailability.applyArrangement`): доступ к окнам, полный набор, окна набора записаны, слой
@@ -59,44 +60,32 @@ extension AppModel {
         return windowsHint ?? layoutHint ?? "Подождите пару секунд"
     }
 
-    /// Имя новой расстановки: по порядку («Третья»), первое свободное — так же считает слой окон.
+    /// Имя нового профиля без имени: по порядку («Третий»), первое свободное без учёта регистра — так же считает слой окон.
     func nextArrangementName() -> String {
         ArrangementNames.next(taken: arrangements.map(\.name))
     }
 
     // MARK: Капсулы в шапке окна
 
-    /// Капсулы расстановок для шапки окна (их же — копия шапки в тестах и панель из строки меню): расстановки этого набора — нажатие
-    /// ставит всё, как в ней; у новых мониторов своих нет, а у прежних есть — их серые капсулы (нажатие переносит и включает). Пока не
-    /// решено про второй вход монитора, серые капсулы видны погашенными с подсказкой «Сначала решите…»: владелец видит, что «Первая» и
-    /// «Вторая» никуда не делись, а не «+ Новая расстановка», которую тоже нельзя нажать. Ни тех ни других — `nil`: первую расстановку
-    /// создаёт «Запомнить».
+    /// Капсулы профилей этого набора для шапки окна и панели из строки меню (нажатие ставит всё, как в профиле). Профилей нет — `nil`:
+    /// чужих (прежних мониторов) капсулами больше не показываем — их предлагает блок «Профили» один раз («Взять» / «Не нужно»).
     public var arrangementStrip: ArrangementStrip? {
-        if let source = carryOverCandidate {
-            let chips = source.arrangements.map { item in
-                ArrangementStrip.Chip(
-                    id: item.id, name: item.name, isActive: item.isActive, windows: item.windows, desktops: item.desktops,
-                    command: .carryOverArrangements(from: source.setID, apply: item.id))
-            }
-            return ArrangementStrip(
-                source: .predecessor(setID: source.setID), chips: chips, offersNew: false,
-                enabled: availability.carryOver && activity == nil, hint: carryOverHint)
-        }
         guard !arrangements.isEmpty else { return nil }
         let chips = arrangements.map { item in
             ArrangementStrip.Chip(
-                id: item.id, name: item.name, isActive: item.isActive, windows: item.windows, desktops: item.desktops,
+                id: item.id, name: item.name, isActive: item.isActive, windows: item.windowCount, desktops: item.desktops,
                 command: .applyArrangement(item.id))
         }
         return ArrangementStrip(
             source: .current, chips: chips, offersNew: true, enabled: canApplyArrangement && activity == nil, hint: applyArrangementHint)
     }
 
-    // MARK: Нажатие на капсулу
+    // MARK: Нажатие на карточку профиля
 
-    /// Нажатие на капсулу расстановки — целиком. Другая: выбрать её (не вышло — сказать и остановиться), затем шаги «Вернуть» — мониторы,
-    /// если стоят не так, потом окна; мониторы не встали — выбор остаётся, окна не трогаются, итог так и говорит. Выбранная — то же, что
-    /// «Вернуть» («Вернула на места»). Второй щелчок двойного по капсуле, которая только что стала выбранной, ничего не запускает.
+    /// Нажатие на карточку профиля — целиком. Другой: выбрать его (не вышло — сказать и остановиться), затем шаги «Вернуть» — мониторы,
+    /// если стоят не так, потом окна; мониторы не встали — выбор остаётся, окна не трогаются, итог так и говорит. Выбранный — то же, что
+    /// «Вернуть» («Вернула на места»). Второй щелчок двойного по карточке, которая только что стала выбранной, ничего не запускает.
+    /// Вернулись не все окна — список «Не вернула N окон» под карточками, всплывающим сообщением итог не повторяется.
     func applyArrangement(_ id: String) async {
         guard let item = arrangements.first(where: { $0.id == id }) else { return }
         if item.isActive, let last = arrangementAppliedAt, last.id == id, !isAnswerable(since: last.at) { return }
@@ -105,6 +94,7 @@ extension AppModel {
             applyingArrangement = nil
             arrangementAppliedAt = (id, time.now())
         }
+        lastMissing = []
         if !item.isActive {
             let selected = await windows.selectArrangement(id)
             guard selected.isSuccess else {
@@ -113,58 +103,56 @@ extension AppModel {
                 return
             }
             await reloadProfiles()
-            preview = nil  // «Что изменится» считалось по прежней расстановке
+            preview = nil  // «Что изменится» считалось по прежнему профилю
         }
         let steps = await restoreSteps()
+        let missing = Self.missing(in: steps.windows)
+        lastMissing = missing
         if item.isActive {
             show(ActionMessages.restored(
-                layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, autoRestore: settings.autoRestore))
+                layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, autoRestore: settings.autoRestore),
+                 toast: missing.isEmpty)
         } else {
             show(ActionMessages.switched(
-                layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, name: item.name, autoRestore: settings.autoRestore))
+                layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, name: item.name, autoRestore: settings.autoRestore),
+                 toast: missing.isEmpty)
         }
         preview = nil
         await reloadCanvas()
     }
 
-    // MARK: Перенос с прежних мониторов
+    // MARK: Профили прежних мониторов
 
-    /// Чьи расстановки предложить подключённым мониторам («Перенести»): у этого набора своих нет, а у прежнего (≥ 2 общих места внешних
-    /// мониторов) есть. Только у набора, новому для окон: мониторы ещё не запомнены (`.noProfile`), или слой окон подтвердил набор, у
-    /// которого расстановок нет — мониторы уже запомнены, а перенос не удался или ещё идёт (повторить можно), или к прежним мониторам
-    /// добавился лишний (телевизор: окна такого набора лежат под своим ключом, и прежние капсулы — серыми, переносом). Пока мониторы в
-    /// движении и пока не решено про второй вход монитора — `nil`.
+    /// Чьи профили предложить подключённым мониторам («Взять» / «Не нужно»): у этого набора своих нет, а у прежнего (≥ 2 общих места
+    /// внешних мониторов) есть, и про этот прежний набор владелец ещё не решал (`AppSettingsValues.carryOverHandled`: решённое не
+    /// предлагается никогда, удалённые профили сами не возвращаются). Только у набора, новому для окон: мониторы ещё не запомнены
+    /// (`.noProfile`), или слой окон подтвердил набор, у которого профилей нет. Пока мониторы в движении и пока не решено про второй вход
+    /// монитора — `nil` (сначала полоса вопроса про второй вход).
     public var carryOverSource: CarryOverSource? {
-        guard undecidedDuplicate == nil else { return nil }
-        return carryOverCandidate
-    }
-
-    /// То же, но без оглядки на второй вход монитора: только для серых капсул в шапке, которые до решения о нём видны погашенными.
-    /// Предложение в строке состояния, «Запомнить» с переносом и панель «Расстановки» берут `carryOverSource`.
-    var carryOverCandidate: CarryOverSource? {
-        guard !displayState.status.isBusy, arrangements.isEmpty else { return nil }
+        guard undecidedDuplicate == nil, !displayState.status.isBusy, arrangements.isEmpty else { return nil }
         guard displayState.status == .noProfile || windowState.confirmedSetID != nil else { return nil }
         return CarryOver.source(
-            connected: canvas.monitors, candidates: windowProfiles, excluding: windowState.confirmedSetID ?? currentWindows?.setID)
+            connected: canvas.monitors, candidates: windowProfiles, excluding: windowState.confirmedSetID ?? currentWindows?.setID,
+            handled: Set(settings.carryOverHandled))
     }
 
-    /// «Перенести» можно нажать: есть чьи расстановки переносить и это сейчас доступно.
+    /// Предложение в блоке «Профили»: что осталось от прежних мониторов, «Взять» и «Не нужно»; предлагать нечего — `nil`.
+    public var carryOverPrompt: CarryOverPrompt? { carryOverSource.map(CarryOverPrompt.make) }
+
+    /// «Взять» можно нажать: есть чьи профили брать и это сейчас доступно.
     public var canCarryOver: Bool { carryOverSource != nil && availability.carryOver }
 
-    /// Почему расстановки прежних мониторов сейчас не перенести (подсказка у «Перенести» и серых капсул); `nil` — можно.
+    /// Почему профили прежних мониторов сейчас не взять (подсказка у «Взять»); `nil` — можно.
     public var carryOverHint: String? {
         guard !availability.carryOver else { return nil }
         return ActionHints.carryOver(status: status, context: actionContext, missing: missingScreen, duplicate: undecidedDuplicateName)
             ?? "Подождите пару секунд"
     }
 
-    /// «Перенести» (`apply == nil`) или серая капсула (`apply` — нажатая): мониторы ещё не запомнены — запомнить (запомненные не
-    /// переписываем) → покой мониторов → подтверждение набора слоем окон → перенос. С капсулы — сразу и включить её: шаги «Вернуть»
-    /// (окна перенесены только что, и состояние «окна есть» может ещё не прийти — `windowsKnown`).
-    func carryOver(from setID: String, apply: String?) async {
+    /// «Взять»: мониторы ещё не запомнены — запомнить (запомненные не переписываем) → покой мониторов → подтверждение набора слоем окон →
+    /// перенос. Окна не двигаются: встанут по нажатию на карточку или «Вернуть». Удалось — предложение решено навсегда.
+    func carryOver(from setID: String) async {
         let source = windowProfiles.first { $0.setID == setID }?.arrangements ?? carryOverSource?.arrangements ?? []
-        applyingArrangement = ArrangementApply(id: apply ?? setID, kind: .carryingOver)
-        defer { applyingArrangement = nil }
         if !displayState.hasProfile {
             let layout = await displays.saveCurrentLayout()
             guard layout.isSuccess else {
@@ -177,51 +165,96 @@ extension AppModel {
         }
         await waitUntilDisplaysCalm()
         await waitUntilWindowsConfirmed()
-        let adopted = await windows.adoptArrangements(from: setID, selecting: apply)
+        let adopted = await windows.adoptArrangements(from: setID, selecting: nil)
         await reloadProfiles()
         guard adopted.kind == .done else {
             show(ActionMessages.notCarriedOver(adopted))
             await reloadCanvas()
             return
         }
-        guard let apply else {
-            show(ActionMessages.carriedOver(names: source.map(\.name), count: adopted.count))
-            await reloadCanvas()
-            return
-        }
-        let active = activeArrangement?.id
-        if let active { applyingArrangement = ArrangementApply(id: active, kind: .carryingOver) }
-        let steps = await restoreSteps(windowsKnown: true)
-        if let active { arrangementAppliedAt = (active, time.now()) }
-        let name = source.first { $0.id == apply }?.name ?? activeArrangement?.name ?? ""
-        show(ActionMessages.carriedOverAndApplied(
-            name: name, layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, autoRestore: settings.autoRestore))
-        preview = nil
+        markCarryOverHandled(setID)
+        show(ActionMessages.carriedOver(names: source.map(\.name), count: adopted.count))
         await reloadCanvas()
     }
 
-    /// «Запомнить как новую»: раскладка экранов (она общая для расстановок набора), затем окна — новой расстановкой.
-    func saveNewArrangement() async {
-        let name = nextArrangementName()
+    /// «Не нужно»: профили прежних мониторов (набор `setID`) не брать — предложение больше не появится.
+    func declineCarryOver(_ setID: String) {
+        markCarryOverHandled(setID)
+    }
+
+    /// Предложение взять профили прежних мониторов `setID` решено (взяли, отказались или завели свой профиль): запоминается в настройках
+    /// сразу — переживает перезапуск, и удалённые профили сами не возвращаются.
+    func markCarryOverHandled(_ setID: String) {
+        guard !settings.carryOverHandled.contains(setID) else { return }
+        settings.carryOverHandled.append(setID)
+        settingsStore.save(settings)
+    }
+
+    // MARK: Новый профиль и «Запомнить сюда»
+
+    /// «Новый профиль»: мониторы (их положение общее у профилей набора), затем окна сейчас — новым профилем с этим именем; пустое имя —
+    /// по порядку («Третий»); он становится выбранным. Предложение взять профили прежних мониторов, если было, решено: свой профиль у
+    /// мониторов есть. Имя длиннее 40 знаков или как у другого профиля — отказ словами, ничего не запоминается.
+    func createProfile(named raw: String) async {
+        let typed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty, let problem = Self.renameProblem(typed, id: "", among: arrangements) {
+            show((problem, .attention))
+            return
+        }
+        let offer = carryOverSource
+        let firstTime = !displayState.hasProfile
+        lastMissing = []
         let layout = await displays.saveCurrentLayout()
         guard layout.isSuccess else {
             show(ActionMessages.text(for: layout, subject: .layout))
+            await reloadProfiles()
+            await reloadCanvas()
             return
         }
-        await waitUntilDisplaysCalm()
-        let result = await windows.saveNewArrangement(named: name)
-        show(ActionMessages.arrangementSaved(result, name: name))
         preview = nil
+        await waitUntilDisplaysCalm()
+        // Мониторы запомнены впервые (новый набор): новый профиль ляжет в подтверждённый набор, а подтверждение приходит через мгновение.
+        if firstTime { await waitUntilWindowsConfirmed() }
         await reloadProfiles()
+        let name = typed.isEmpty ? nextArrangementName() : typed
+        let result = await windows.saveNewArrangement(named: name)
+        await reloadProfiles()
+        if result.kind == .done, let offer { markCarryOverHandled(offer.setID) }
+        show(ActionMessages.profileCreated(result, name: name))
         await reloadCanvas()
+    }
+
+    /// «Запомнить сюда, как всё стоит сейчас» (меню карточки): выбрать профиль, НЕ двигая окна (выбор окон не двигает), затем обычное
+    /// «Запомнить» — мониторы и окна в него. Выбор не записался — сказать и ничего не запоминать.
+    func rememberInto(_ id: String) async {
+        guard let item = arrangements.first(where: { $0.id == id }) else { return }
+        applyingArrangement = ArrangementApply(id: id, kind: .remembering)
+        defer { applyingArrangement = nil }
+        if !item.isActive {
+            let selected = await windows.selectArrangement(id)
+            guard selected.isSuccess else {
+                show(ActionMessages.text(for: selected, subject: .arrangement))
+                await reloadProfiles()
+                return
+            }
+            await reloadProfiles()
+        }
+        await remember()
     }
 
     // MARK: Переименование
 
-    /// Самое длинное имя расстановки (столько же пускает слой окон).
+    /// Самое длинное имя профиля (столько же пускает слой окон).
     public static let maximumArrangementName = 40
 
-    /// Начать переименование: в строке расстановки появляется поле с нынешним именем.
+    /// Чем плохо имя нового профиля (текст для владельца; поле «Новый профиль» показывает его под собой); `nil` — годится. Пустое годится:
+    /// профиль получит имя по порядку.
+    public func newProfileNameProblem(_ raw: String) -> String? {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : Self.renameProblem(name, id: "", among: arrangements)
+    }
+
+    /// Начать переименование профиля `id` (с его карточки или из панели): поле с нынешним именем. Панель при этом не открывается.
     public func beginRename(_ id: String) {
         guard let item = arrangements.first(where: { $0.id == id }), activity == nil else { return }
         pendingArrangementDeletion = nil
@@ -305,7 +338,8 @@ extension AppModel {
     }
 
     /// Подтверждённое удаление; раньше `confirmationDelay` после вопроса «да» не принимается (двойной щелчок по корзине). Удалили
-    /// выбранную — итог говорит, какая выбрана теперь.
+    /// выбранный — итог говорит, какой выбран теперь. Последний удалённый профиль не возвращает предложение взять профили прежних
+    /// мониторов, если оно уже решено (`carryOverHandled`).
     public func confirmArrangementDeletion() async {
         guard let id = pendingArrangementDeletion, activity == nil, isAnswerable(since: pendingArrangementDeletionSince) else { return }
         let item = arrangements.first(where: { $0.id == id })
@@ -315,10 +349,11 @@ extension AppModel {
         let result = await windows.deleteArrangement(id)
         await reloadProfiles()
         if result.isSuccess {
-            var text = item.map { "Удалила расстановку «\($0.name)»" } ?? "Удалила расстановку"
+            var text = item.map { "Удалила профиль «\($0.name)»" } ?? "Удалила профиль"
             if item?.isActive == true {
                 if let now = activeArrangement { text += " · теперь «\(now.name)»" }
-                preview = nil  // «Что изменится» считалось по удалённой
+                preview = nil  // «Что изменится» считалось по удалённому
+                lastMissing = []  // итог «Вернуть» был про удалённый профиль
             }
             show((text, .neutral))
         } else {
@@ -331,10 +366,12 @@ extension AppModel {
         spawn { await $0.confirmArrangementDeletion() }
     }
 
-    /// Вопросы расстановок, оставшиеся без своей строки (расстановку удалили, набор экранов сменился), снимаются: иначе, вернувшись,
-    /// строка показала бы старый вопрос, и «Удалить» сработало бы сразу — защита от двойного щелчка давно истекла.
+    /// Вопросы профилей, оставшиеся без своей строки (профиль удалили, набор экранов сменился), снимаются: иначе, вернувшись, строка
+    /// показала бы старый вопрос, и «Удалить» сработало бы сразу — защита от двойного щелчка давно истекла. Набор сменился — и итог
+    /// прежнего «Вернуть» («Не вернула N окон») уже про другие мониторы.
     func dropStaleArrangementQuestions(previousSet: String?) {
         let setChanged = previousSet != currentWindows?.setID
+        if setChanged, !lastMissing.isEmpty { lastMissing = [] }
         if let id = pendingArrangementDeletion, setChanged || !arrangements.contains(where: { $0.id == id }) {
             pendingArrangementDeletion = nil
         }

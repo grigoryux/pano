@@ -8,9 +8,10 @@ import MonitorWindows
 // Имя `WindowStatus` есть и у слоя окон, и у окна программы, поэтому тут оно всегда с именем модуля:
 // `MonitorWindows.WindowStatus` — что говорит слой, `MonitorFeatures.WindowStatus` — что видит владелец.
 // ⛔ Ни в одном значении нет имён приложений и заголовков окон: только числа и причины словами. Единственное исключение —
-// идентификатор пакета приложения у призрака окна (и у «приложений по экранам»): он нужен окну, чтобы взять у системы значок,
-// и живёт в памяти. В журнал, в файлы раскладок и в тексты он не попадает (проверяет PrivacyPipelineTests); файл окон `windows.json`
-// хранит его в записях окон с самого начала — это файл самого слоя.
+// идентификатор пакета приложения у призрака окна, у «приложений по экранам», у окон профиля (картинка карточки) и у невернувшихся
+// окон («Не вернула N окон»): он нужен окну, чтобы взять у системы значок и имя программы, и живёт в памяти. В журнал, в файлы
+// раскладок и в тексты он не попадает (проверяет PrivacyPipelineTests); файл окон `windows.json` хранит его в записях окон с самого
+// начала — это файл самого слоя.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 enum WindowMapping {
@@ -25,7 +26,7 @@ enum WindowMapping {
     static func layerState(_ status: MonitorWindows.WindowStatus, lastReal: RestoreSummary?) -> WindowLayerState {
         let shown: MonitorFeatures.WindowStatus
         if status.storeReadOnly {
-            shown = .unavailable(reason: "файл с расстановками окон записан более новой версией PANO")
+            shown = .unavailable(reason: "файл окон записан более новой версией PANO")
         } else if let progress = status.restoring {
             shown = .restoring(done: progress.done, total: progress.total)
         } else if let last = lastReal {
@@ -106,7 +107,8 @@ enum WindowMapping {
 
     /// Что записано для каждого набора экранов: сколько окон закреплено и в «последнем удачном» снимке и когда. Ключ — отпечаток набора
     /// (тот же, что у раскладки), поэтому окно склеивает раскладку и окна одного набора в одну строку.
-    /// Расстановки набора — по порядку создания, выбранная отмечена; «закреплено» (`pinnedCount`, `pinnedAt`, `pinnedDesktops`) —
+    /// Расстановки набора — по порядку создания, выбранная отмечена, у каждой — её окна для картинки карточки (место, доли экрана — те же,
+    /// что у призрака, — приложение для значка, во весь экран, свёрнуто, стол); «закреплено» (`pinnedCount`, `pinnedAt`, `pinnedDesktops`) —
     /// выбранной расстановки; места — где стоят окна всех расстановок (по ним окно решает, подойдут ли они новым мониторам). Имя
     /// расстановки — текст владельца: оно идёт только окну (из `windows.json`), в журнал не попадает.
     static func profileInfos(_ document: WindowsDocument) -> [WindowProfileInfo] {
@@ -120,12 +122,19 @@ enum WindowMapping {
                 pinnedDesktops: desktopCount(profile.pinned ?? []),
                 arrangements: profile.arrangements.map { arrangement in
                     ArrangementInfo(
-                        id: arrangement.id, name: arrangement.name, windows: arrangement.records.count,
+                        id: arrangement.id, name: arrangement.name, windows: arrangement.records.map(arrangementWindow),
                         desktops: desktopCount(arrangement.records), savedAt: arrangement.savedAt,
                         isActive: arrangement.id == profile.activeArrangementID)
                 },
                 slots: Set(profile.arrangements.flatMap { $0.records.map(\.placement.slot) }).sorted())
         }.sorted { $0.setID < $1.setID }
+    }
+
+    /// Окно расстановки для картинки карточки: номер записи — непрозрачной строкой, место и доли экрана — как у призрака окна.
+    static func arrangementWindow(_ record: WindowRecord) -> ArrangementWindow {
+        ArrangementWindow(
+            id: record.id.uuidString, slot: record.placement.slot, fraction: record.placement.frac, bundleID: record.bundleID,
+            isFullScreen: record.isFullScreen, isMinimized: record.isMinimized, desktopID: record.desktopID)
     }
 
     /// На скольких разных рабочих столах лежат записи («9 окон на 3 столах»); `nil` — ни у одной записи стол не известен.
@@ -141,8 +150,8 @@ enum WindowMapping {
         let refusal: String?
         switch report.outcome {
         case .applied, .dryRun: refusal = nil
-        case .noProfile: refusal = "окна для этого набора мониторов ещё не запомнены"
-        case .noPermission: refusal = "нужен «Универсальный доступ» — откройте «Права»"
+        case .noProfile: refusal = "окна для этих мониторов ещё не запомнены"
+        case .noPermission: refusal = "нужен доступ к окнам"
         case .displaysNotVerified: refusal = notSettled
         case .aborted where report.desktopChanged:
             refusal = "рабочий стол сменился посреди поиска окон — ничего не сдвинуто, нажмите «Вернуть» ещё раз"
@@ -154,7 +163,33 @@ enum WindowMapping {
             dryRun: dryRun,
             planned: report.wouldMove,
             moved: report.moved + report.clamped,
-            reasons: reasons(plan: report.plan, refused: report.refused, unresponsive: report.unresponsive))
+            reasons: reasons(plan: report.plan, refused: report.refused, unresponsive: report.unresponsive),
+            missing: missing(report.missed))
+    }
+
+    /// Невернувшиеся окна по одному — те же причины, что у чисел (`reasons`): по порядку причин окна (`PartialReason.Kind`), окна
+    /// неоткрытых столов — по номеру стола, дальше по приложению и номеру записи (одно и то же решение при каждом расчёте).
+    static func missing(_ missed: [MissedRecord]) -> [MissingWindow] {
+        let order = Dictionary(uniqueKeysWithValues: PartialReason.Kind.allCases.enumerated().map { ($0.element, $0.offset) })
+        return missed.map(missingWindow).sorted { lhs, rhs in
+            let left = (order[lhs.kind] ?? 0, lhs.desktop ?? 0, lhs.bundleID, lhs.id)
+            let right = (order[rhs.kind] ?? 0, rhs.desktop ?? 0, rhs.bundleID, rhs.id)
+            return left < right
+        }
+    }
+
+    /// Окно, которое проход не вернул: причина — как у чисел. Стол — только у окна неоткрытого стола с известным номером.
+    static func missingWindow(_ missed: MissedRecord) -> MissingWindow {
+        let kind: PartialReason.Kind
+        switch missed.reason {
+        case .pending(let reason): kind = self.kind(of: reason)
+        case .skipped(.minimized), .skipped(.fullScreen): kind = .minimizedOrFullscreen
+        case .skipped: kind = .couldNotMove  // исчерпаны попытки (стоящих на месте сюда слой не кладёт)
+        case .move(.appUnresponsive): kind = .appNotResponding
+        case .move: kind = .couldNotMove
+        }
+        let desktop = missed.reason == .pending(.otherDesktop) ? missed.desktop?.number : nil
+        return MissingWindow(id: missed.recordID.uuidString, bundleID: missed.bundleID, kind: kind, desktop: desktop)
     }
 
     /// Причины по плану и итогу перемещений: что не вернулось и почему.
@@ -217,20 +252,20 @@ enum WindowMapping {
         switch report.outcome {
         case .saved: .done(count: report.records)
         case .nothingToSave: .refused("нет окон, которые можно запомнить, — откройте нужные программы")
-        case .noPermission: .refused("нужен «Универсальный доступ» — откройте «Права»")
+        case .noPermission: .refused("нужен доступ к окнам")
         case .displaysNotVerified: .refused(notSettled)
         case .captureClosed: .refused("мониторы или окна ещё встают на места — повторите через несколько секунд")
-        case .readOnlyStore: .failed("файл с расстановками окон записан более новой версией PANO")
+        case .readOnlyStore: .failed("файл окон записан более новой версией PANO")
         case .aborted where report.desktopChanged:
             .failed("рабочий стол сменился, пока окна запоминались — нажмите «Запомнить» ещё раз")
         case .aborted: .failed("мониторы изменились, пока окна запоминались — повторите")
         case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
         case .notWritten: .failed("не удалось записать файл окон — ничего не запомнено")
-        case .arrangementGone: .failed("расстановку удалили, пока окна запоминались — ничего не запомнено")
+        case .arrangementGone: .failed("профиль удалили, пока окна запоминались — ничего не запомнено")
         }
     }
 
-    /// Итог «Запомнить как новую»: как у «Запомнить», плюс отказ по имени; стол сменился во время опроса — «повторите».
+    /// Итог «Новый профиль»: как у «Запомнить», плюс отказ по имени; стол сменился во время опроса — «повторите».
     static func newArrangementResult(_ report: SaveReport) -> ActionResult {
         switch report.outcome {
         case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
@@ -239,30 +274,30 @@ enum WindowMapping {
         }
     }
 
-    /// Итог «Перенести»: перенесено — сколько расстановок; отказ — коротко, словами для человека.
+    /// Итог «Взять» (перенос профилей прежних мониторов): перенесено — сколько профилей; отказ — коротко, словами для человека.
     static func adoptionResult(_ report: AdoptReport) -> ActionResult {
         switch report.outcome {
         case .adopted: .done(count: report.arrangements)
         case .displaysNotVerified: .refused(notSettled)
         case .sameSet: .nothingToDo
-        case .targetHasArrangements: .refused("у этих мониторов уже есть свои расстановки")
-        case .placesDoNotMatch: .refused("мониторы не совпадают с прежними — расстановки не подойдут")
-        case .sourceNotFound: .failed("расстановки прежних мониторов не найдены")
-        case .readOnlyStore: .failed("файл с расстановками окон записан более новой версией PANO")
+        case .targetHasArrangements: .refused("у этих мониторов уже есть свои профили")
+        case .placesDoNotMatch: .refused("мониторы не совпадают с прежними — профили не подойдут")
+        case .sourceNotFound: .failed("профили прежних мониторов не найдены")
+        case .readOnlyStore: .failed("файл окон записан более новой версией PANO")
         case .notWritten: .failed("не удалось записать файл окон — ничего не перенесено")
         case .aborted: .failed("мониторы изменились — повторите")
         }
     }
 
-    /// Итог выбора, переименования и удаления расстановки.
+    /// Итог выбора, переименования и удаления профиля.
     static func arrangementResult(_ outcome: ArrangementOutcome) -> ActionResult {
         switch outcome {
         case .done: .done()
         case .unchanged: .nothingToDo
-        case .notFound: .failed("расстановка не найдена")
+        case .notFound: .failed("профиль не найден")
         case .emptyName: .refused("имя пустое")
         case .nameTooLong: .refused("имя длиннее \(WindowArrangement.maximumNameLength) знаков")
-        case .readOnlyStore: .failed("файл с расстановками окон записан более новой версией PANO")
+        case .readOnlyStore: .failed("файл окон записан более новой версией PANO")
         case .notWritten: .failed("не удалось записать файл окон — ничего не изменилось")
         }
     }
@@ -273,7 +308,7 @@ enum WindowMapping {
         case .undone:
             return .done(count: report.restored, message: undoText(report))
         case .nothingToUndo: return .nothingToDo
-        case .noPermission: return .refused("нужен «Универсальный доступ» — откройте «Права»")
+        case .noPermission: return .refused("нужен доступ к окнам")
         case .busy: return .refused("возврат окон ещё идёт — подождите")
         case .displaysNotVerified: return .refused(notSettled)
         case .aborted: return .failed("мониторы изменились во время отмены — повторите")

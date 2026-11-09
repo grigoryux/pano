@@ -576,10 +576,16 @@ public struct DisplayProfileSummary: Sendable, Equatable, Identifiable {
     public struct Screen: Sendable, Equatable {
         public var slot: SlotID
         public var name: String
+        /// Где монитор стоит и какого он размера в точках, как запомнено (размер — запомненное разрешение: «2560×1440»); `nil` — неизвестно.
+        public var frame: CGRect?
+        /// Экран ноутбука.
+        public var isBuiltIn: Bool
 
-        public init(slot: SlotID, name: String) {
+        public init(slot: SlotID, name: String, frame: CGRect? = nil, isBuiltIn: Bool = false) {
             self.slot = slot
             self.name = name
+            self.frame = frame
+            self.isBuiltIn = isBuiltIn
         }
     }
 
@@ -789,13 +795,38 @@ public struct WindowRestoreReport: Sendable, Equatable {
     /// Прогон не состоялся, и вот почему словами («нет права», «экраны ещё не подтверждены», «окна для набора не записаны»).
     /// Тогда `planned` и `moved` — нули, а окно говорит причину, а не «окна уже на местах».
     public var refusal: String?
+    /// Какие окна не вернулись и почему — по окну (те же окна, что считают `reasons`): список «Не вернула N окон» под профилями.
+    /// Порядок задаёт мост: по причине (как `PartialReason.Kind`), затем по номеру стола.
+    public var missing: [MissingWindow]
 
-    public init(dryRun: Bool, planned: Int, moved: Int, reasons: [PartialReason] = [], refusal: String? = nil) {
+    public init(
+        dryRun: Bool, planned: Int, moved: Int, reasons: [PartialReason] = [], refusal: String? = nil, missing: [MissingWindow] = []
+    ) {
         self.dryRun = dryRun
         self.planned = planned
         self.moved = moved
         self.reasons = reasons
         self.refusal = refusal
+        self.missing = missing
+    }
+}
+
+/// Окно, которое «Вернуть» не вернуло, и почему. Идентификатор пакета — только чтобы взять у системы значок и имя программы (в журнал и
+/// файлы он отсюда не попадает), сам он человеку не показывается.
+public struct MissingWindow: Sendable, Equatable, Identifiable {
+    /// Непрозрачный номер записи окна (как у `WindowGhost`): не имя приложения и не заголовок.
+    public var id: String
+    public var bundleID: String
+    public var kind: PartialReason.Kind
+    /// Окно на неоткрытом рабочем столе: его номер на своём мониторе, как «Рабочий стол 2» в Mission Control; `nil` — номер неизвестен
+    /// или причина другая.
+    public var desktop: Int?
+
+    public init(id: String, bundleID: String, kind: PartialReason.Kind, desktop: Int? = nil) {
+        self.id = id
+        self.bundleID = bundleID
+        self.kind = kind
+        self.desktop = desktop
     }
 }
 
@@ -840,15 +871,15 @@ public struct WindowProfileInfo: Sendable, Equatable {
 
 // MARK: - Расстановки
 
-/// Расстановка окон — одна из нескольких для ОДНОГО набора экранов («Работа», «Монтаж»): какие окна где и на каких рабочих
-/// столах. Положение и разрешение самих экранов у расстановок общее (это раскладка набора). Выбранную возвращают «Вернуть» и
-/// «Возвращать после сна»; «Запомнить» обновляет выбранную; «Запомнить как новую» добавляет ещё одну и делает её выбранной.
+/// Расстановка окон (в окне — «профиль») — одна из нескольких для ОДНОГО набора экранов («Работа», «Монтаж»): какие окна где и на
+/// каких рабочих столах. Положение и разрешение самих экранов у расстановок общее (это раскладка набора). Выбранную возвращают «Вернуть»
+/// и «Возвращать после сна»; «Запомнить» обновляет выбранную; «Новый профиль» добавляет ещё одну и делает её выбранной.
 public struct ArrangementInfo: Sendable, Equatable, Identifiable {
     /// Устойчивый номер (не меняется при переименовании); только память и `windows.json`.
     public var id: String
     public var name: String
-    /// Сколько окон запомнено.
-    public var windows: Int
+    /// Запомненные окна — для картинки на карточке профиля: где каждое стоит и чьё оно (значок). Пусто — окон нет.
+    public var windows: [ArrangementWindow]
     /// На скольких рабочих столах; `nil` — столы записей неизвестны.
     public var desktops: Int?
     /// Когда запомнена (обновлена) последний раз.
@@ -856,13 +887,46 @@ public struct ArrangementInfo: Sendable, Equatable, Identifiable {
     /// Выбрана сейчас.
     public var isActive: Bool
 
-    public init(id: String, name: String, windows: Int, desktops: Int? = nil, savedAt: Date? = nil, isActive: Bool = false) {
+    public init(
+        id: String, name: String, windows: [ArrangementWindow] = [], desktops: Int? = nil, savedAt: Date? = nil, isActive: Bool = false
+    ) {
         self.id = id
         self.name = name
         self.windows = windows
         self.desktops = desktops
         self.savedAt = savedAt
         self.isActive = isActive
+    }
+
+    /// Сколько окон запомнено («9 окон»).
+    public var windowCount: Int { windows.count }
+}
+
+/// Окно профиля на картинке карточки: на каком мониторе (по месту) и где на нём — в долях экрана, как у призрака (`WindowGhost.fraction`:
+/// x, y, ширина, высота от 0 до 1, ось Y вниз). Идентификатор пакета — только для значка из системы; в журнал и файлы он отсюда не
+/// попадает. Свёрнутое окно на картинке не рисуется, окно во весь экран занимает весь экран.
+public struct ArrangementWindow: Sendable, Equatable, Identifiable {
+    /// Непрозрачный номер записи окна (не заголовок и не имя приложения).
+    public var id: String
+    public var slot: SlotID
+    public var fraction: CGRect
+    public var bundleID: String?
+    public var isFullScreen: Bool
+    public var isMinimized: Bool
+    /// Рабочий стол окна (`DesktopOnScreen.id`); `nil` — неизвестен.
+    public var desktopID: String?
+
+    public init(
+        id: String, slot: SlotID, fraction: CGRect, bundleID: String? = nil, isFullScreen: Bool = false, isMinimized: Bool = false,
+        desktopID: String? = nil
+    ) {
+        self.id = id
+        self.slot = slot
+        self.fraction = fraction
+        self.bundleID = bundleID
+        self.isFullScreen = isFullScreen
+        self.isMinimized = isMinimized
+        self.desktopID = desktopID
     }
 }
 

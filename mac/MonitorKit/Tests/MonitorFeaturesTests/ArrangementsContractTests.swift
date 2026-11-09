@@ -60,8 +60,8 @@ struct AdoptionContractTests {
         state.confirmedSetID = F.newSetID
         let windows = FakeWindowControl(state: state, info: F.replacedSetWindowProfiles())
         #expect(await windows.adoptArrangements(from: F.newSetID, selecting: nil) == .nothingToDo, "тот же набор — переносить нечего")
-        #expect(await windows.adoptArrangements(from: "нет-такого", selecting: nil) == .failed("расстановки прежних мониторов не найдены"))
-        #expect(await windows.adoptArrangements(from: F.oldSetID, selecting: "нет-такой") == .failed("расстановки прежних мониторов не найдены"))
+        #expect(await windows.adoptArrangements(from: "нет-такого", selecting: nil) == .failed("профили прежних мониторов не найдены"))
+        #expect(await windows.adoptArrangements(from: F.oldSetID, selecting: "нет-такой") == .failed("профили прежних мониторов не найдены"))
         #expect(await windows.adoptArrangements(from: F.oldSetID, selecting: "arr-second") == .done(count: 2))
         let infos = await windows.profileInfo()
         let adopted = try #require(infos.first { $0.setID == F.newSetID })
@@ -70,7 +70,7 @@ struct AdoptionContractTests {
         #expect(adopted.activeArrangement?.name == "Вторая" && adopted.slots == F.replacedSetWindowProfiles()[0].slots)
         #expect(infos.first { $0.setID == F.oldSetID }?.activeArrangement?.name == "Первая", "у прежнего ничего не меняется")
         #expect(windows.state.hasProfile, "у слоя окон появились окна набора")
-        #expect(await windows.adoptArrangements(from: F.oldSetID, selecting: nil) == .refused("у этих мониторов уже есть свои расстановки"))
+        #expect(await windows.adoptArrangements(from: F.oldSetID, selecting: nil) == .refused("у этих мониторов уже есть свои профили"))
         #expect(windows.calls.last == .adoptArrangements(F.oldSetID, nil))
 
         let plain = FakeWindowControl(state: state, info: F.replacedSetWindowProfiles())

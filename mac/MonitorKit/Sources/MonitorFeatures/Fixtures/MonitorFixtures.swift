@@ -136,7 +136,8 @@ public enum MonitorFixtures {
         ]
     }
 
-    /// Идентификаторы пакетов системных программ для заготовок (значки берутся у системы).
+    /// Идентификаторы пакетов программ для заготовок (значки и имена берутся у системы): системные есть на каждом Mac, остальные —
+    /// программы владельца (настоящие идентификаторы: Telegram, WhatsApp, Zalo, Figma, Chrome у него стоят, Slack — известный).
     public enum Apps {
         public static let messages = "com.apple.MobileSMS"
         public static let notes = "com.apple.Notes"
@@ -148,7 +149,21 @@ public enum MonitorFixtures {
         public static let finder = "com.apple.finder"
         public static let music = "com.apple.Music"
         public static let textEdit = "com.apple.TextEdit"
+        public static let telegram = "ru.keepcoder.Telegram"
+        public static let whatsApp = "net.whatsapp.WhatsApp"
+        public static let zalo = "com.vng.zalo"
+        public static let slack = "com.tinyspeck.slackmacgap"
+        public static let figma = "com.figma.Desktop"
+        public static let chrome = "com.google.Chrome"
     }
+
+    /// Имена программ заготовок, как их показывает Finder на русском (для `FixtureAppIcons`): «Почта», а не идентификатор.
+    public static let appNames: [String: String] = [
+        Apps.messages: "Сообщения", Apps.notes: "Заметки", Apps.mail: "Почта", Apps.safari: "Safari", Apps.calendar: "Календарь",
+        Apps.terminal: "Терминал", Apps.preview: "Просмотр", Apps.finder: "Finder", Apps.music: "Музыка", Apps.textEdit: "TextEdit",
+        Apps.telegram: "Telegram", Apps.whatsApp: "WhatsApp", Apps.zalo: "Zalo", Apps.slack: "Slack", Apps.figma: "Figma",
+        Apps.chrome: "Google Chrome",
+    ]
 
     /// Непрозрачные номера рабочих столов заготовок (как номера столов системы: ни имён, ни заголовков).
     public enum Desks {
@@ -307,45 +322,95 @@ public enum MonitorFixtures {
 
     // MARK: Профили
 
+    /// Мониторы полного набора владельца, как их запомнил слой экранов (места и разрешения — те же, что у `monitors()`). Слой экранов
+    /// отдаёт ноутбук первым.
+    public static func savedScreens() -> [DisplayProfileSummary.Screen] {
+        [
+            .init(slot: laptop, name: "Экран ноутбука", frame: laptopBounds, isBuiltIn: true),
+            .init(slot: left, name: "TriFold-L", frame: leftBounds),
+            .init(slot: middle, name: "TriFold-M", frame: middleBounds),
+            .init(slot: right, name: "TriFold-R", frame: rightBounds),
+        ]
+    }
+
     /// Сохранённые профили: полный набор владельца (сейчас подключён), только ноутбук и без правой панели. Меньшие наборы на полном
     /// тоже «подходят» (все их экраны подключены) — так отвечает и настоящий мост; подключён сейчас — полный (его отмечает слой окон).
     public static func profiles() -> [DisplayProfileSummary] {
-        [
-            DisplayProfileSummary(
-                id: "9f3ac01b27d4",
-                screens: [
-                    .init(slot: laptop, name: "Экран ноутбука"),
-                    .init(slot: left, name: "TriFold-L"),
-                    .init(slot: middle, name: "TriFold-M"),
-                    .init(slot: right, name: "TriFold-R"),
-                ],
-                savedAt: ago(120),
-                isCurrent: true
-            ),
-            DisplayProfileSummary(
-                id: "2be8d5a90c11",
-                screens: [
-                    .init(slot: laptop, name: "Экран ноутбука"),
-                    .init(slot: left, name: "TriFold-L"),
-                    .init(slot: middle, name: "TriFold-M"),
-                ],
-                savedAt: ago(86_400 + 3_600 * 4),
-                isCurrent: true
-            ),
-            DisplayProfileSummary(
-                id: "c4417e6d9a03",
-                screens: [.init(slot: laptop, name: "Экран ноутбука")],
-                savedAt: ago(86_400 * 2 + 3_600 * 7),
-                isCurrent: true
-            ),
+        let full = savedScreens()
+        return [
+            DisplayProfileSummary(id: "9f3ac01b27d4", screens: full, savedAt: ago(120), isCurrent: true),
+            DisplayProfileSummary(id: "2be8d5a90c11", screens: Array(full.prefix(3)), savedAt: ago(86_400 + 3_600 * 4), isCurrent: true),
+            DisplayProfileSummary(id: "c4417e6d9a03", screens: [full[0]], savedAt: ago(86_400 * 2 + 3_600 * 7), isCurrent: true),
         ]
+    }
+
+    /// Высота клетки сетки 2×2 на правой (окна 1280×785 на 2560×1600).
+    static let rightCell = 785.0 / 1600.0
+
+    /// Окно профиля по месту и долям экрана; номер — `<префикс>-<n>`.
+    static func window(
+        _ prefix: String, _ index: Int, _ slot: SlotID, _ fraction: CGRect, _ bundleID: String, desktop: String?,
+        fullScreen: Bool = false, minimized: Bool = false
+    ) -> ArrangementWindow {
+        ArrangementWindow(
+            id: "\(prefix)-\(index)", slot: slot, fraction: fraction, bundleID: bundleID, isFullScreen: fullScreen, isMinimized: minimized,
+            desktopID: desktop)
+    }
+
+    /// «Работа»: 9 окон на четырёх мониторах и четырёх столах (как в макете владельца) — слева Slack и Chrome, посередине Safari и Почта,
+    /// на правой сеткой 2×2 два окна Telegram, WhatsApp и Zalo, на ноутбуке Figma.
+    public static func workWindows(prefix: String = "work") -> [ArrangementWindow] {
+        let cell = rightCell
+        return [
+            window(prefix, 1, left, CGRect(x: 0.04, y: 0.06, width: 0.58, height: 0.88), Apps.slack, desktop: Desks.left1),
+            window(prefix, 2, left, CGRect(x: 0.66, y: 0.06, width: 0.30, height: 0.6), Apps.chrome, desktop: Desks.left1),
+            window(prefix, 3, middle, CGRect(x: 0.05, y: 0.08, width: 0.62, height: 0.84), Apps.safari, desktop: Desks.middle1),
+            window(prefix, 4, middle, CGRect(x: 0.70, y: 0.08, width: 0.26, height: 0.5), Apps.mail, desktop: Desks.middle1),
+            window(prefix, 5, right, CGRect(x: 0, y: 0, width: 0.5, height: cell), Apps.telegram, desktop: Desks.right1),
+            window(prefix, 6, right, CGRect(x: 0.5, y: 0, width: 0.5, height: cell), Apps.telegram, desktop: Desks.right1),
+            window(prefix, 7, right, CGRect(x: 0, y: cell, width: 0.5, height: cell), Apps.whatsApp, desktop: Desks.right1),
+            window(prefix, 8, right, CGRect(x: 0.5, y: cell, width: 0.5, height: cell), Apps.zalo, desktop: Desks.right1),
+            window(prefix, 9, laptop, CGRect(x: 0.12, y: 0.1, width: 0.7, height: 0.78), Apps.figma, desktop: Desks.laptop1),
+        ]
+    }
+
+    /// «Монтаж»: 6 окон на двух столах — на средней Figma, Chrome и Telegram, на правой Safari, Finder и свёрнутый WhatsApp (на картинке
+    /// его нет).
+    public static func editWindows(prefix: String = "edit") -> [ArrangementWindow] {
+        [
+            window(prefix, 1, middle, CGRect(x: 0.04, y: 0.05, width: 0.62, height: 0.9), Apps.figma, desktop: Desks.middle2),
+            window(prefix, 2, middle, CGRect(x: 0.68, y: 0.05, width: 0.28, height: 0.6), Apps.chrome, desktop: Desks.middle2),
+            window(prefix, 3, middle, CGRect(x: 0.68, y: 0.68, width: 0.28, height: 0.27), Apps.telegram, desktop: Desks.middle2),
+            window(prefix, 4, right, CGRect(x: 0.05, y: 0.05, width: 0.6, height: 0.85), Apps.safari, desktop: Desks.right2),
+            window(prefix, 5, right, CGRect(x: 0.68, y: 0.05, width: 0.28, height: 0.4), Apps.finder, desktop: Desks.right2),
+            window(prefix, 6, right, CGRect(x: 0.68, y: 0.5, width: 0.28, height: 0.4), Apps.whatsApp, desktop: Desks.right2, minimized: true),
+        ]
+    }
+
+    /// «Вечер»: 3 окна — Safari во весь экран на ноутбуке (на картинке — весь экран), Telegram на правой, Музыка на средней.
+    public static func eveningWindows(prefix: String = "evening") -> [ArrangementWindow] {
+        [
+            window(prefix, 1, laptop, CGRect(x: 0, y: 0, width: 1, height: 1), Apps.safari, desktop: nil, fullScreen: true),
+            window(prefix, 2, right, CGRect(x: 0.1, y: 0.1, width: 0.5, height: rightCell), Apps.telegram, desktop: Desks.right1),
+            window(prefix, 3, middle, CGRect(x: 0.2, y: 0.15, width: 0.6, height: 0.7), Apps.music, desktop: Desks.middle1),
+        ]
+    }
+
+    /// `count` окон для заготовок, где важно только число: программы и места по кругу (каждое окно — своё место на своём мониторе).
+    public static func sampleWindows(_ count: Int, prefix: String) -> [ArrangementWindow] {
+        let places = workWindows(prefix: prefix) + editWindows(prefix: prefix).filter { !$0.isMinimized }
+        return (0..<count).map { index in
+            var copy = places[index % places.count]
+            copy.id = "\(prefix)-\(index + 1)"
+            return copy
+        }
     }
 
     /// Две расстановки полного набора: «Работа» выбрана, «Монтаж» — запасная.
     public static func arrangements() -> [ArrangementInfo] {
         [
-            ArrangementInfo(id: "arr-work", name: "Работа", windows: 9, desktops: 4, savedAt: ago(60), isActive: true),
-            ArrangementInfo(id: "arr-edit", name: "Монтаж", windows: 6, desktops: 2, savedAt: ago(86_400 + 3_600 * 2)),
+            ArrangementInfo(id: "arr-work", name: "Работа", windows: workWindows(), desktops: 4, savedAt: ago(60), isActive: true),
+            ArrangementInfo(id: "arr-edit", name: "Монтаж", windows: editWindows(), desktops: 2, savedAt: ago(86_400 + 3_600 * 2)),
         ]
     }
 
@@ -353,12 +418,14 @@ public enum MonitorFixtures {
     /// многоточием), остальные разной длины.
     public static func manyArrangements() -> [ArrangementInfo] {
         [
-            ArrangementInfo(id: "arr-1", name: "Работа", windows: 9, desktops: 4, savedAt: ago(60)),
-            ArrangementInfo(id: "arr-2", name: "Монтаж видео", windows: 6, desktops: 2, savedAt: ago(3_600)),
-            ArrangementInfo(id: "arr-3", name: "Вечер", windows: 3, desktops: 1, savedAt: ago(7_200)),
-            ArrangementInfo(id: "arr-4", name: "Длинное имя расстановки ровно сорок букв", windows: 12, desktops: 5, savedAt: ago(86_400), isActive: true),
-            ArrangementInfo(id: "arr-5", name: "Пятая", windows: 4, desktops: 2, savedAt: ago(86_400 * 2)),
-            ArrangementInfo(id: "arr-6", name: "Шестая", windows: 5, desktops: 3, savedAt: ago(86_400 * 3)),
+            ArrangementInfo(id: "arr-1", name: "Работа", windows: workWindows(prefix: "arr-1"), desktops: 4, savedAt: ago(60)),
+            ArrangementInfo(id: "arr-2", name: "Монтаж видео", windows: editWindows(prefix: "arr-2"), desktops: 2, savedAt: ago(3_600)),
+            ArrangementInfo(id: "arr-3", name: "Вечер", windows: eveningWindows(prefix: "arr-3"), desktops: 1, savedAt: ago(7_200)),
+            ArrangementInfo(
+                id: "arr-4", name: "Длинное имя расстановки ровно сорок букв", windows: sampleWindows(12, prefix: "arr-4"), desktops: 5,
+                savedAt: ago(86_400), isActive: true),
+            ArrangementInfo(id: "arr-5", name: "Пятая", windows: sampleWindows(4, prefix: "arr-5"), desktops: 2, savedAt: ago(86_400 * 2)),
+            ArrangementInfo(id: "arr-6", name: "Шестая", windows: sampleWindows(5, prefix: "arr-6"), desktops: 3, savedAt: ago(86_400 * 3)),
         ]
     }
 
@@ -442,11 +509,22 @@ public enum MonitorFixtures {
         ]
     }
 
-    /// Расстановки прежнего набора: «Первая» выбрана, «Вторая» — запасная.
+    /// Мониторы нового набора, как их запомнит слой экранов: ноутбук и новый тройной (те же имена панелей, 2560×1440 — места `replacedSet`).
+    public static func newTripleScreens() -> [DisplayProfileSummary.Screen] {
+        let bounds = Dictionary(uniqueKeysWithValues: replacedSet.monitors.map { ($0.slot, $0.bounds) })
+        return savedScreens().map { screen in
+            var copy = screen
+            copy.frame = bounds[screen.slot]
+            return copy
+        }
+    }
+
+    /// Расстановки прежнего набора: «Первая» выбрана, «Вторая» — запасная (имена — как давали до профилей).
     public static func predecessorArrangements() -> [ArrangementInfo] {
         [
-            ArrangementInfo(id: "arr-first", name: "Первая", windows: 9, desktops: 4, savedAt: ago(86_400 * 16), isActive: true),
-            ArrangementInfo(id: "arr-second", name: "Вторая", windows: 6, desktops: 2, savedAt: ago(86_400 * 14)),
+            ArrangementInfo(
+                id: "arr-first", name: "Первая", windows: workWindows(prefix: "first"), desktops: 4, savedAt: ago(86_400 * 16), isActive: true),
+            ArrangementInfo(id: "arr-second", name: "Вторая", windows: editWindows(prefix: "second"), desktops: 2, savedAt: ago(86_400 * 14)),
         ]
     }
 
@@ -528,7 +606,7 @@ public enum MonitorFixtures {
     /// Наборы мониторов после переноса: новый запомнен (его запомнил сам перенос) и подключён; прежний остался, его панелей нет; «только
     /// ноутбук» подходит.
     public static func carriedSetProfiles() -> [DisplayProfileSummary] {
-        [DisplayProfileSummary(id: newSetID, screens: profiles()[0].screens, savedAt: ago(30), isCurrent: true)] + replacedSetProfiles()
+        [DisplayProfileSummary(id: newSetID, screens: newTripleScreens(), savedAt: ago(30), isCurrent: true)] + replacedSetProfiles()
     }
 
     /// Окна по наборам после переноса: у нового (по нему работает слой окон) — копии «Первая» и «Вторая» на тех же местах; прежний со
@@ -538,7 +616,7 @@ public enum MonitorFixtures {
         let active = copies.first(where: \.isActive)
         return [
             WindowProfileInfo(
-                setID: newSetID, pinnedCount: active?.windows, pinnedAt: active?.savedAt, pinnedDesktops: active?.desktops,
+                setID: newSetID, pinnedCount: active?.windowCount, pinnedAt: active?.savedAt, pinnedDesktops: active?.desktops,
                 arrangements: copies, isCurrent: true, slots: [left, laptop, right, middle]),
         ] + replacedSetWindowProfiles()
     }
@@ -548,7 +626,7 @@ public enum MonitorFixtures {
     /// Второй вход TriFold-M, о котором владелец не решил (`StatusPresenter.present(…, duplicate:)`).
     public static let undecidedDuplicateScreen = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: middleDuplicate)
 
-    /// Расстановки прежнего набора для «Новые мониторы · Перенести расстановки «Первая» и «Вторая»?» (`present(…, carryOver:)`).
+    /// Профили прежнего набора для «Новые мониторы · Взять профили «Первая» и «Вторая»?» (`present(…, carryOver:)`).
     public static var carryOverOffer: StatusPresenter.CarryOverOffer {
         StatusPresenter.CarryOverOffer(setID: oldSetID, names: predecessorArrangements().map(\.name))
     }

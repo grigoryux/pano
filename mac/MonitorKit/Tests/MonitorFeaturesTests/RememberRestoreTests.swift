@@ -11,16 +11,16 @@ import Testing
 struct RememberRestoreTests {
     // MARK: Запомнить
 
-    @Test("«Запомнить»: сначала мониторы, затем окна (закрепляются), одно короткое сообщение «Запомнила»")
+    @Test("«Запомнить»: сначала мониторы, затем окна (закрепляются) — в выбранный профиль, одно короткое сообщение «Запомнила в «Работа»»")
     func rememberSavesLayoutThenWindows() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
         #expect(rig.displays.calls.contains(.saveCurrentLayout))
         #expect(rig.windows.calls == [.saveWindows(pinned: true)])
-        #expect(rig.model.banner?.text == "Запомнила", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила в «Работа»", "окна легли в выбранный профиль — его и называет: \(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
-        #expect(rig.model.lastAction?.text == "Запомнила", "в меню — то же сообщение")
+        #expect(rig.model.lastAction?.text == "Запомнила в «Работа»", "в меню — то же сообщение")
         #expect(rig.model.activity == nil)
         rig.model.stop()
     }
@@ -172,7 +172,7 @@ struct RememberRestoreTests {
         rig.displays.applyResult = .done(count: 2)
         await rig.model.run(.restore)
         #expect(rig.windows.calls.isEmpty, "без права слой окон не зовём")
-        #expect(rig.model.banner?.text == "Вернула мониторы, а окна не тронула: нужен доступ к окнам — откройте «Права»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Вернула мониторы, а окна не тронула: сначала выдайте доступ к окнам", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }
@@ -184,7 +184,7 @@ struct RememberRestoreTests {
         await rig.model.run(.restore)
         #expect(!rig.displays.calls.contains(.applyNow))
         #expect(rig.windows.calls.isEmpty)
-        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронула: нужен доступ к окнам — откройте «Права»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Мониторы на местах, а окна не тронула: сначала выдайте доступ к окнам", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
         rig.model.stop()
     }

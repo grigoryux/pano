@@ -69,8 +69,13 @@ public final class AppModel {
     public internal(set) var banner: Banner?
     /// Что сделано последним и чем кончилось: меню показывает это строкой 10 минут (окна при этом может не быть).
     public internal(set) var lastAction: LastAction?
-    /// Результат «Показать, что изменится».
+    /// Результат «Показать, что изменится» — и того же сухого прогона, пока мышь над «Вернуть» (`beginReturnPreview`): схема показывает,
+    /// куда встанут окна.
     public internal(set) var preview: ChangePreview?
+    /// Какие окна не вернул последний возврат по нажатию («Вернуть», карточка профиля, «Только окна») и почему — список «Не вернула N окон»
+    /// под профилями. Пусто — всё вернулось или показывать нечего. Снимается следующим возвратом, «Отменить», «Запомнить», сменой
+    /// выбранного профиля и когда мониторы сменились (сон, переподключение): про другие мониторы итог уже неправда.
+    public internal(set) var lastMissing: [MissingWindow] = []
     /// Профиль, удаление которого ждёт подтверждения владельца. Подтвердить можно не раньше чем через `confirmationDelay` после
     /// появления вопроса (быстрый двойной щелчок по той же точке не должен стирать профиль). Вопрос снимается при смене панели,
     /// закрытии окна и когда удаление стало недоступно.
@@ -97,11 +102,19 @@ public final class AppModel {
     }
     @ObservationIgnored var renamingArrangementSince: Date?
     public var arrangementDraft = ""
-    /// Какую расстановку сейчас ставят нажатием на её капсулу и как (её капсула говорит «Переключаю…», «Возвращаю…», «Переношу…»).
+    /// С каким профилем сейчас что-то делают по нажатию и что (его карточка говорит «Включаю…», «Возвращаю…», «Запоминаю…»).
     public internal(set) var applyingArrangement: ArrangementApply?
-    /// Какая капсула только что стала выбранной нажатием и когда: второй щелчок двойного по ней же (раньше `confirmationDelay`) «Вернуть»
+    /// Какая карточка только что стала выбранной нажатием и когда: второй щелчок двойного по ней же (раньше `confirmationDelay`) «Вернуть»
     /// не запускает.
     @ObservationIgnored var arrangementAppliedAt: (id: String, at: Date)?
+    /// Сухой прогон «куда встанут окна», пока мышь над «Вернуть»: ждёт короткую паузу (`returnPreviewDelay`) и считает. Снимается уходом
+    /// мыши (`endReturnPreview`).
+    @ObservationIgnored var returnPreviewTask: Task<Void, Never>?
+    /// Тот же прогон, пока он не закончился (даже снятый уходом мыши): слой окон держит его до конца, и «Вернуть» сразу за ним получило бы
+    /// «возврат уже идёт» — действия по нажатию сначала дожидаются его (`exclusive`).
+    @ObservationIgnored var returnPreviewInFlight: Task<Void, Never>?
+    /// Показанное «куда встанут окна» — от наведения на «Вернуть» (его снимает уход мыши), а не от кнопки «Что изменится».
+    @ObservationIgnored var previewFromHover = false
     /// Окна по наборам мониторов, как их отдал слой окон (у набора, по которому он работает сейчас, — `isCurrent`): из них — капсулы
     /// текущего набора и расстановки прежних мониторов для «Перенести».
     public internal(set) var windowProfiles: [WindowProfileInfo] = []
@@ -236,7 +249,7 @@ public final class AppModel {
         return StatusPresenter.DuplicateScreen(name: name, slot: tile.slot)
     }
 
-    /// Расстановки прежних мониторов для «Новые мониторы · Перенести …?».
+    /// Профили прежних мониторов для «Новые мониторы · Взять …?».
     var carryOverOffer: StatusPresenter.CarryOverOffer? {
         carryOverSource.map { StatusPresenter.CarryOverOffer(setID: $0.setID, names: $0.arrangements.map(\.name)) }
     }
@@ -339,8 +352,10 @@ public final class AppModel {
         backgroundTasks = [:]
         for task in [
             tickerTask, permissionWatch, windowWatch, installedWatch, bannerTask, lastActionTask, reloadTask, bootstrapTask, configPush,
-            desksWatchPush, namelessMonitorTimer, pointerSpeedWatch, pointerSpeedTask,
+            desksWatchPush, namelessMonitorTimer, pointerSpeedWatch, pointerSpeedTask, returnPreviewTask, returnPreviewInFlight,
         ] { task?.cancel() }
+        returnPreviewTask = nil
+        returnPreviewInFlight = nil
         pointerSpeedWatch = nil
         pointerSpeedTask = nil
         pointerSpeedGeneration += 1
@@ -372,6 +387,8 @@ public final class AppModel {
 
     func apply(display state: DisplayLayerState) {
         displayState = state
+        // Мониторы меняются (сон, переподключение, запись положения): итог прежнего «Вернуть» — уже про другое.
+        if state.status.isBusy, !lastMissing.isEmpty { lastMissing = [] }
         stateChanged()
         scheduleReload()
     }
@@ -604,13 +621,25 @@ public final class AppModel {
 
     // MARK: Баннер
 
-    /// Показывает итог действия на 8 секунд (`sticky` — пока владелец сам не закроет) и запоминает его для строки в меню.
-    func show(_ message: (text: String, tone: StatusTone), sticky: Bool = false) {
+    /// Показывает итог действия на 8 секунд (`sticky` — пока владелец сам не закроет) и запоминает его для строки в меню. `toast: false` —
+    /// итог уже виден на странице (список «Не вернула N окон» под профилями): всплывающим сообщением он не повторяется, прежнее исчезающее
+    /// сообщение убирается (оно было бы про другое; закрепляемое владелец закроет сам), а строка «Последнее действие» в меню остаётся.
+    func show(_ message: (text: String, tone: StatusTone), sticky: Bool = false, toast: Bool = true) {
         bannerCounter += 1
-        let banner = Banner(id: bannerCounter, text: message.text, tone: message.tone, sticky: sticky)
-        self.banner = banner
+        let id = bannerCounter
+        guard toast else {
+            if banner?.sticky != true {
+                bannerTask?.cancel()
+                bannerTask = nil
+                banner = nil
+            }
+            remember(message, id: id)
+            return
+        }
         bannerTask?.cancel()
         bannerTask = nil
+        let banner = Banner(id: id, text: message.text, tone: message.tone, sticky: sticky)
+        self.banner = banner
         if !sticky {
             bannerTask = Task { [weak self] in
                 guard let sleep = self?.time.sleep else { return }
@@ -619,7 +648,7 @@ public final class AppModel {
                 self.banner = nil
             }
         }
-        remember(message, id: banner.id)
+        remember(message, id: id)
     }
 
     /// Запоминает итог как «последнее действие» на 10 минут: действие из меню при закрытом окне иначе не оставило бы следа.
@@ -643,6 +672,7 @@ public final class AppModel {
     }
 
     public func dismissPreview() {
+        previewFromHover = false
         preview = nil
     }
 }

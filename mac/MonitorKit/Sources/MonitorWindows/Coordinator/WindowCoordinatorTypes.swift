@@ -230,6 +230,8 @@ public struct RestoreReport: Sendable, Equatable {
     public var clamped = 0
     public var refused = 0
     public var unresponsive = 0
+    /// Перемещения плана, которые не удались: приложение отказалось или не ответило (по записям; числа — `refused`, `unresponsive`).
+    public var failedMoves: [FailedMove] = []
     /// `.aborted` потому, что открытый рабочий стол сменился за время опроса настоящего прохода: окна опроса — с разных столов, пары
     /// по столам ненадёжны, и ничего не сдвинуто (автоматический проход повторится сам через `spaceSettleDelay`).
     public var desktopChanged: Bool
@@ -241,6 +243,70 @@ public struct RestoreReport: Sendable, Equatable {
     }
 
     public var wouldMove: Int { plan?.wouldMove ?? 0 }
+
+    /// Окна записей, которые этот проход не вернул, и почему — по одному на запись: отложенные (программа закрыта, окно на другом столе,
+    /// монитора нет…), пропущенные (свёрнуто, во весь экран, исчерпаны попытки) и не сдвинувшиеся. «Уже на месте» и «владелец сдвинул сам»
+    /// сюда не входят: окно стоит, где стоит, по праву. Те же записи, что считает итог прохода числами (`RestoreSummary`).
+    /// ⛔ Только память: в журнал, статус и файлы идут лишь числа.
+    public var missed: [MissedRecord] {
+        let pending = (plan?.pending ?? []).map {
+            MissedRecord(recordID: $0.recordID, bundleID: $0.bundleID, reason: .pending($0.reason), desktop: $0.desktop)
+        }
+        let skipped = (plan?.skipped ?? []).filter(\.reason.leavesWindowBehind).map {
+            MissedRecord(recordID: $0.recordID, bundleID: $0.bundleID, reason: .skipped($0.reason))
+        }
+        let failed = failedMoves.map { MissedRecord(recordID: $0.recordID, bundleID: $0.bundleID, reason: .move($0.outcome)) }
+        return pending + skipped + failed
+    }
+}
+
+/// Перемещение из плана, которое не удалось (отказ приложения или молчание): чья запись и чем кончилось.
+public struct FailedMove: Sendable, Equatable {
+    public var recordID: UUID
+    public var bundleID: String
+    public var outcome: MoveOutcome
+
+    public init(recordID: UUID, bundleID: String, outcome: MoveOutcome) {
+        self.recordID = recordID
+        self.bundleID = bundleID
+        self.outcome = outcome
+    }
+}
+
+/// Окно записи, которое проход не вернул, и почему (`RestoreReport.missed`). Идентификатор пакета нужен окну программы только для
+/// значка и имени программы — в памяти; в журнал, статус и файлы он отсюда не попадает.
+public struct MissedRecord: Sendable, Equatable {
+    public enum Reason: Sendable, Equatable {
+        /// Запись отложена: окна сейчас не вернуть (программа закрыта, окно на другом столе, монитора нет…).
+        case pending(PendingReason)
+        /// План её пропустил: свёрнуто, во весь экран, исчерпаны попытки.
+        case skipped(PlanSkipReason)
+        /// Перемещение не удалось: приложение отказалось или не ответило.
+        case move(MoveOutcome)
+    }
+
+    public var recordID: UUID
+    public var bundleID: String
+    public var reason: Reason
+    /// Для «на неоткрытом столе»: на каком столе ждёт окно (номер знает только точный источник столов).
+    public var desktop: PendingDesktop?
+
+    public init(recordID: UUID, bundleID: String, reason: Reason, desktop: PendingDesktop? = nil) {
+        self.recordID = recordID
+        self.bundleID = bundleID
+        self.reason = reason
+        self.desktop = desktop
+    }
+}
+
+extension PlanSkipReason {
+    /// Пропуск значит «окно не вернулось»: свёрнуто, во весь экран, исчерпаны попытки. «Уже на месте» и «владелец сдвинул сам» — нет.
+    public var leavesWindowBehind: Bool {
+        switch self {
+        case .minimized, .fullScreen, .attemptLimit: true
+        case .alreadyInPlace, .ownerOverridden: false
+        }
+    }
 }
 
 public struct SaveReport: Sendable, Equatable {

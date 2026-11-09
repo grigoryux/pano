@@ -64,7 +64,7 @@ struct PopoverTests {
         #expect(rig.model.activeArrangement?.name == "Монтаж")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
         #expect(rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count == 1, "включить — значит сразу поставить окна")
-        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила профиль «Монтаж»", "\(rig.model.banner as Any)")
         #expect(!rig.windows.calls.contains { if case .saveNewArrangement = $0 { true } else { false } })
 
         await rig.time.advance(1)
@@ -76,13 +76,9 @@ struct PopoverTests {
         #expect(rig.model.banner?.text == "Вернула на места", "\(rig.model.banner as Any)")
     }
 
-    @Test("Новые мониторы: в панели капсулы прежних — пунктиром, без галочки; нажатие переносит все и включает нажатую — один раз")
-    func predecessorChips() async throws {
-        let rig = ModelRig(
-            display: DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true),
-            windows: WindowLayerState(
-                status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 0), hasProfile: false, canUndo: false,
-                confirmedSetID: MonitorFixtures.newSetID))
+    @Test("Новые мониторы: в панели прежних профилей нет — ни капсулами, ни пунктиром; вместо них состояние «Новые мониторы» с «Взять» и «Не нужно»")
+    func predecessorProfilesAreNotChips() async throws {
+        let rig = ModelRig(display: MonitorFixtures.replacedSetDisplay, windows: MonitorFixtures.replacedSetWindowState)
         rig.displays.monitors = MonitorFixtures.replacedSet
         rig.displays.profileList = MonitorFixtures.replacedSetProfiles()
         rig.windows.infoList = MonitorFixtures.replacedSetWindowProfiles()
@@ -90,20 +86,15 @@ struct PopoverTests {
         let window = popover(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        let strip = try #require(rig.model.arrangementStrip)
-        #expect(strip.source == .predecessor(setID: MonitorFixtures.oldSetID))
-        for chip in strip.chips {
-            let look = ArrangementChipLook.make(chip: chip, strip: strip, applying: nil, activity: nil)
-            #expect(look.dashed && !look.selected && look.mark == .none, "\(chip.name): пунктир, без галочки — даже у выбранной там")
-            #expect(await window.frame("popover.arrangement.\(chip.id)") != nil)
+        #expect(rig.model.arrangementStrip == nil)
+        for id in ["arr-first", "arr-second"] {
+            #expect(window.frames.frame("popover.arrangement.\(id)") == nil, "капсулы прежнего «\(id)» нет")
         }
-        #expect(await window.click("popover.arrangement.arr-second"))
-        #expect(await eventually { rig.windows.calls.contains(.adoptArrangements(MonitorFixtures.oldSetID, "arr-second")) })
+        let spec = rig.model.menuSpec
+        #expect(spec.callToAction?.title == "Взять" && spec.callToAction?.command == .carryOverArrangements(from: MonitorFixtures.oldSetID))
+        #expect(spec.secondaryAction?.title == "Не нужно" && spec.secondaryAction?.command == .declineCarryOver(MonitorFixtures.oldSetID))
         await rig.model.waitForActions()
-        #expect(rig.windows.calls.filter { if case .adoptArrangements = $0 { true } else { false } }.count == 1)
-        #expect(rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count == 1, "и сразу встали окна «Второй»")
-        #expect(rig.model.banner?.text == "Перенесла и включила «Вторая»", "\(rig.model.banner as Any)")
-        #expect(rig.model.arrangementStrip?.source == .current, "перенесли — капсулы уже свои")
+        #expect(!rig.windows.calls.contains { if case .adoptArrangements = $0 { true } else { false } })
     }
 
     @Test("Второй вход в панели: «Спрятать» — синей кнопкой, «Это другой монитор» — тихой ссылкой рядом; настоящее нажатие на ссылку доходит до службы один раз")

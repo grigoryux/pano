@@ -112,7 +112,7 @@ extension ArrangementStrip.Chip {
 
 extension ArrangementInfo {
     /// «9 окон на 4 столах» (подсказка капсулы и строка расстановки в правой панели).
-    public var summary: String { Self.summary(windows: windows, desktops: desktops) }
+    public var summary: String { Self.summary(windows: windowCount, desktops: desktops) }
 
     /// «9 окон на 4 столах»; столы неизвестны или стол один — только окна.
     public static func summary(windows: Int, desktops: Int?) -> String {

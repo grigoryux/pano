@@ -329,10 +329,14 @@ enum DisplayMapping {
         let present = Set(snapshot.map {
             DisplaySetFingerprint.tokens(for: $0.displays, excluding: DuplicateHides.excludedKeys(in: $0, decisions: document.duplicates))
         } ?? [])
+        // У каждого монитора набора — где он стоит и какого он размера, как запомнено: по ним «Запомненные мониторы» в «Настройках»
+        // ставят мониторы слева направо и отличают одноимённые наборы по разрешениям.
         let rows = document.profiles.map { profile in
             DisplayProfileSummary(
                 id: profile.fingerprint,
-                screens: profile.layouts.map { .init(slot: $0.slot, name: label(for: $0)) },
+                screens: profile.layouts.map {
+                    .init(slot: $0.slot, name: label(for: $0), frame: frame(of: $0), isBuiltIn: $0.slot == "ноутбук")
+                },
                 savedAt: profile.savedAt,
                 isCurrent: Set(profile.requiredTokens).isSubset(of: present))
         }

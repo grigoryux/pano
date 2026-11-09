@@ -84,11 +84,11 @@ struct TextsTests {
 
     // MARK: Кнопки, которые открывают панель, не обещают запрос
 
-    @Test("Пункты и кнопки, что только открывают «Права», называются «Открыть «Права»»; «Выдать доступ…» с многоточием — только у настоящего запроса")
+    @Test("Пункты и кнопки, что только открывают окно или настройки, — без многоточия; «Выдать доступ…» с многоточием — только у настоящего запроса")
     func ellipsisOnlyOnTheRealPrompt() {
         #expect(PermissionAction.request.title == "Выдать доступ…" && PermissionAction.request.command == .requestPermission)
         #expect(present(.needsPermission(.notGranted)).callToAction == StatusCallToAction(title: "Выдать доступ…", command: .requestPermission))
-        #expect(present(.needsPermission(.grantedToEarlierBuild)).callToAction?.title == "Открыть «Права»")
+        #expect(present(.needsPermission(.grantedToEarlierBuild)).callToAction == StatusCallToAction(title: "Открыть настройки", command: .openAccessibilitySettings))
         let contexts = [ActionContext(), ActionContext(permission: .notGranted), ActionContext(permission: .grantedToEarlierBuild, canUndo: true)]
         var seen: [(title: String, command: AppCommand)] = []
         for (_, status) in MonitorFixtures.allStatuses(now: now) {
@@ -103,7 +103,14 @@ struct TextsTests {
         let permissionItem = menu(.needsPermission(.notGranted), ActionContext(permission: .notGranted)).callToAction
         #expect(permissionItem?.title == "Выдать доступ…" && permissionItem?.command == .requestPermission, "в панели из меню — тот же призыв")
         let earlierItem = menu(.needsPermission(.grantedToEarlierBuild), ActionContext(permission: .grantedToEarlierBuild)).callToAction
-        #expect(earlierItem?.title == "Открыть «Права»" && earlierItem?.command == .openWindow(.permissions))
+        #expect(earlierItem?.title == "Открыть настройки" && earlierItem?.command == .openAccessibilitySettings)
+        // У полосы над профилями — те же кнопки, что у строки состояния.
+        for (_, status) in MonitorFixtures.allStatuses(now: now) {
+            guard let banner = SystemBanner.make(status, now: now, timeZone: zone) else { continue }
+            for action in [banner.primary, banner.secondary].compactMap({ $0 }) where action.title.contains("Выдать доступ") {
+                #expect(action.command == .requestPermission, "«\(action.title)» в полосе обещает запрос, а команда — \(action.command)")
+            }
+        }
     }
 
     // MARK: Жаргон
@@ -146,12 +153,13 @@ struct TextsTests {
                 == "Кнопки заработают, когда PANO снова увидит мониторы", "причину говорит состояние — подсказка её не повторяет")
     }
 
-    @Test("Глоссарий: в состояниях, подсказках и итогах нет «раскладки», «экранов-мониторов», «панелей», «слоя», «сборки», «снимка», «сеанса», «драйвера» и координат")
+    @Test("Глоссарий: в состояниях, подсказках и итогах нет «раскладки», «расстановки» (это «профиль»), «экранов-мониторов», «панелей», «слоя», «сборки», «снимка», «сеанса», «драйвера» и координат")
     func glossary() {
         // «экран» как устройство запрещён (это «монитор»); «Экран ноутбука», «во весь экран», «на экране» (место «экран» у безымянного) — можно.
+        // Сохранённая расстановка окон для человека — «профиль» (владелец 09.11.2026): «профил» можно, «расстановк» — нет.
         let banned = [
-            "раскладк", "экраны", "экранов", "экрана ", "экраном", "панел", "слой", "слоя", "сборк", "снимок", "снимк", "сеанс",
-            "драйвер", "профил", "проверка записи", "проверки записи", "(", "Встроенный дисплей", "Включить DisplayLink",
+            "раскладк", "расстановк", "экраны", "экранов", "экрана ", "экраном", "панел", "слой", "слоя", "сборк", "снимок", "снимк", "сеанс",
+            "драйвер", "проверка записи", "проверки записи", "(", "Встроенный дисплей", "Включить DisplayLink",
         ]
         func clean(_ text: String?, _ label: String) {
             guard let text else { return }
@@ -195,21 +203,55 @@ struct TextsTests {
                 }
             }
         }
-        for activity in [Activity.hidingDuplicate, .decidingDuplicate, .carryingOver, .showingDuplicate, .applyingArrangement] {
+        for activity in [
+            Activity.hidingDuplicate, .decidingDuplicate, .carryingOver, .showingDuplicate, .applyingArrangement, .savingArrangement, .remembering,
+        ] {
             clean(activity.title, "идёт: \(activity)")
         }
-        // Капсулы расстановок в шапке: подсказки и озвучка.
-        let model = AppModel.showcase { _ in }
-        if let strip = model.arrangementStrip {
-            for chip in strip.chips {
-                let look = ArrangementChipLook.make(chip: chip, strip: strip, applying: nil, activity: nil)
-                clean(look.help, "подсказка капсулы"); clean(look.accessibilityLabel, "озвучка капсулы")
+        for kind in [ArrangementApply.Kind.switching, .reapplying, .remembering] { clean(ArrangementApply(id: "a", kind: kind).title, "карточка: \(kind)") }
+        // Блок «Профили»: строка состояния, полоса вопроса, «Не вернула N окон», «Запомненные мониторы». (Капсулы в шапке и панель
+        // «Расстановки» — виды, которые уходят на следующем шаге; их тексты здесь не проверяются.)
+        let duplicateScreen = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
+        let unrecognized = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false, unrecognized: true)
+        for (name, status) in MonitorFixtures.allStatuses(now: now) {
+            for profile in [nil, "Работа"] as [String?] {
+                for misplaced in [0, 2] {
+                    for returning in [false, true] {
+                        let line = ProfileStatusLine.make(status: status, profile: profile, misplacedWindows: misplaced, returning: returning)
+                        clean(line.text, "\(name) строка профиля")
+                    }
+                }
             }
-            clean(MoreArrangementsChip.help(strip.chips), "подсказка «+N»")
+            for who in [nil, missing, off, unrecognized] as [StatusPresenter.MissingScreen?] {
+                for setup in [nil, .notInstalled, .installerOpened, .off, .noPicture] as [DisplayLinkSetup?] {
+                    for duplicate in [nil, duplicateScreen] as [StatusPresenter.DuplicateScreen?] {
+                        guard let banner = SystemBanner.make(status, now: now, timeZone: zone, missing: who, setup: setup, duplicate: duplicate)
+                        else { continue }
+                        clean(banner.title, "\(name) полоса"); clean(banner.subtitle, "\(name) пояснение полосы")
+                        clean(banner.primary?.title, "\(name) кнопка полосы"); clean(banner.secondary?.title, "\(name) ссылка полосы")
+                    }
+                }
+            }
         }
-        clean(NewArrangementChip.help(model), "подсказка «+»")
-        clean(NewArrangementChip.help(AppModel.showcase { $0.permission = .notGranted }), "подсказка «+» без доступа")
-        clean(ArrangementStripFit.newTitle, "«Новая расстановка»")
+        for kind in PartialReason.Kind.allCases {
+            for desktop in [nil, 2] {
+                for autoRestore in [false, true] {
+                    clean(MissingWindowsPresenter.reason(kind, desktop: desktop, autoRestore: autoRestore), "причина окна \(kind)")
+                }
+            }
+        }
+        clean(MissingWindowsPresenter.title([MissingWindow(id: "w", bundleID: "app", kind: .appNotRunning)]), "«Не вернула N окон»")
+        clean(MissingWindowsPresenter.undo, "«Отменить» под списком")
+        clean(MissingWindowsPresenter.appName(nil), "имя программы без имени")
+        for names in [["Первая"], ["Первая", "Вторая"], ["Первая", "Вторая", "Третья"]] {
+            let source = CarryOverSource(
+                setID: MonitorFixtures.oldSetID, arrangements: names.map { ArrangementInfo(id: $0, name: $0) }, sharedScreens: 3)
+            let prompt = CarryOverPrompt.make(source)
+            for text in [prompt.title, prompt.subtitle, prompt.take.title, prompt.decline.title] { clean(text, "предложение взять профили") }
+        }
+        let remembered = ProfileRow.merge(display: MonitorFixtures.carriedSetProfiles(), windows: MonitorFixtures.carriedSetWindowProfiles())
+        for row in RememberedMonitors.rows(remembered, now: now, timeZone: zone) { clean(row.title, "запомненные мониторы"); clean(row.detail, "запомненные мониторы") }
+        for pane in Pane.allCases { clean(pane.title, "панель") }
         for field in RestoreTuning.Field.allCases { clean(field.title, "пауза"); clean(field.hint, "пояснение паузы") }
         for check in WriteCheck.allCases { clean(check.title, "проверка"); clean(check.hint, "пояснение проверки") }
         for kind in PartialReason.Kind.allCases { clean(kind.phrase, "причина") }
@@ -217,52 +259,61 @@ struct TextsTests {
         clean(ActionMessages.applyLayout(.done()).text, "итог «Вернуть только мониторы»")
         clean(ActionMessages.writeCheck(.done()).text, "итог проверки")
         clean(ActionMessages.remembered(layout: .done(count: 4), windows: nil, permission: .notGranted).text, "итог «Запомнить»")
+        clean(ActionMessages.remembered(layout: .done(count: 4), windows: .done(count: 9), permission: .granted, profile: "Работа").text, "итог «Запомнить»")
         clean(ActionMessages.restored(layout: .done(count: 2), windows: nil, windowsSkipped: "нужен доступ").text, "итог «Вернуть»")
+        for result in [ActionResult.done(count: 9), .nothingToDo, .refused("имя длиннее 40 знаков"), .failed("не удалось записать файл окон")] {
+            clean(ActionMessages.profileCreated(result, name: "Третий").text, "итог «Новый профиль»")
+            clean(ActionMessages.text(for: result, subject: .arrangement).text, "итог действия с профилем")
+            clean(ActionMessages.text(for: result, subject: .profile).text, "итог «Забыть»")
+        }
         clean(WindowCounts(seen: 9, known: 29, saved: 9).caption, "подпись про окна")
     }
 
-    @Test("Перенос, капсулы и второй вход: коротко, «расстановка» (а не «раскладка»), без жаргона и скобок")
+    @Test("Профили прежних мониторов, карточки и второй вход: коротко, «профиль» (а не «расстановка» и не «раскладка»), без жаргона и скобок")
     func carryOverAndDuplicateTexts() {
         let three = ["Первая", "Вторая", "Третья"]
         let done = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
-        #expect(ActionMessages.carriedOver(names: ["Первая", "Вторая"]).text == "Перенесла «Первая» и «Вторая»")
-        #expect(ActionMessages.carriedOver(names: ["Первая"]).text == "Перенесла расстановку «Первая»")
-        #expect(ActionMessages.carriedOver(names: three).text == "Перенесла 3 расстановки")
-        #expect(ActionMessages.carriedOver(names: [], count: 5).text == "Перенесла 5 расстановок")
-        #expect(ActionMessages.carriedOverAndApplied(name: "Вторая", layout: .nothingToDo, windows: done, windowsSkipped: nil, autoRestore: true).text
-            == "Перенесла и включила «Вторая»")
-        #expect(ActionMessages.carriedOverAndApplied(
-            name: "Вторая", layout: .failed("macOS вернула своё положение мониторов"), windows: nil, windowsSkipped: nil, autoRestore: true).text
-            == "Перенесла, но мониторы не встали: macOS вернула своё положение мониторов")
-        #expect(ActionMessages.rememberedCarryingOver(names: ["Первая", "Вторая"], windows: .done(count: 9), permission: .granted).text
-            == "Запомнила и перенесла «Первая» и «Вторая»")
-        #expect(ActionMessages.rememberedCarryingOver(names: three, windows: .done(count: 9), permission: .granted).text == "Запомнила и перенесла 3 расстановки")
-        #expect(ActionMessages.notCarriedOver(.refused("у этих мониторов уже есть свои расстановки")).text
-            == "Не перенесла — у этих мониторов уже есть свои расстановки")
+        #expect(ActionMessages.carriedOver(names: ["Первая", "Вторая"]).text == "Перенесла профили «Первая» и «Вторая»")
+        #expect(ActionMessages.carriedOver(names: ["Первая"]).text == "Перенесла профиль «Первая»")
+        #expect(ActionMessages.carriedOver(names: three).text == "Перенесла 3 профиля")
+        #expect(ActionMessages.carriedOver(names: [], count: 5).text == "Перенесла 5 профилей")
+        #expect(ActionMessages.notCarriedOver(.refused("у этих мониторов уже есть свои профили")).text
+            == "Не перенесла — у этих мониторов уже есть свои профили")
+        #expect(ActionMessages.switched(done, name: "Вечер", autoRestore: true).text == "Включила профиль «Вечер»")
+        #expect(ActionMessages.profileCreated(.done(count: 9), name: "Третий").text == "Создала профиль «Третий»")
+        #expect(ActionMessages.profileCreated(.refused("имя длиннее 40 знаков"), name: "x").text == "Не создала профиль — имя длиннее 40 знаков")
+        #expect(ActionMessages.remembered(layout: .done(count: 4), windows: .done(count: 9), permission: .granted, profile: "Работа").text
+            == "Запомнила в «Работа»")
+        #expect(ActionMessages.remembered(layout: .done(count: 4), windows: .done(count: 9), permission: .granted, profile: "Первый", created: true).text
+            == "Создала профиль «Первый»")
+        #expect(ActionMessages.remembered(layout: .done(count: 4), windows: .done(count: 9), permission: .granted).text == "Запомнила",
+                "имени нет — коротко")
+        #expect(ActionMessages.text(for: .failed("профиль не найден"), subject: .arrangement).text == "Не вышло с профилем: профиль не найден")
+        #expect(ActionMessages.text(for: .done(), subject: .profile).text == "Забыла эти мониторы")
         #expect(ActionMessages.duplicateHidden(.done(count: 1)).text == "Спрятала второй вход")
         #expect(ActionMessages.duplicateHidden(.nothingToDo).text == "Второй вход уже спрятан")
         #expect(ActionMessages.duplicateDistinct(.done()).text == "Запомнила: это другой монитор")
         #expect(ActionMessages.duplicateShown(.done(count: 1)).text == "Показала второй вход")
-        #expect(RussianText.arrangements(1) == "1 расстановка" && RussianText.arrangements(3) == "3 расстановки" && RussianText.arrangements(5) == "5 расстановок")
+        #expect(RussianText.profiles(1) == "1 профиль" && RussianText.profiles(3) == "3 профиля" && RussianText.profiles(5) == "5 профилей")
         #expect(RussianText.quotedNames(["А"]) == "«А»" && RussianText.quotedNames(three) == "«Первая», «Вторая» и «Третья»")
-        #expect(ArrangementApply(id: "a", kind: .switching).title == "Переключаю…")
+        #expect(ArrangementApply(id: "a", kind: .switching).title == "Включаю…", "владелец 09.11.2026: на карточке «Включаю…»")
         #expect(ArrangementApply(id: "a", kind: .reapplying).title == "Возвращаю…")
-        #expect(ArrangementApply(id: "a", kind: .carryingOver).title == "Переношу…")
+        #expect(ArrangementApply(id: "a", kind: .remembering).title == "Запоминаю…")
+        #expect(Activity.applyingArrangement.title == "Включаю…")
         #expect(Activity.carryingOver.title == "Переношу…" && Activity.hidingDuplicate.title == "Прячу…" && Activity.showingDuplicate.title == "Показываю…")
+        #expect(Pane.profiles.title == "Профили")
 
-        let banned = ["раскладк", "экраны", "экранов", "экрана ", "панел", "слой", "слоя", "профил", "сеанс", "("]
+        let banned = ["раскладк", "расстановк", "экраны", "экранов", "экрана ", "панел", "слой", "слоя", "сеанс", "("]
         var texts = [
             ActionMessages.carriedOver(names: ["Первая"]).text,
-            ActionMessages.carriedOverAndApplied(name: "Вторая", layout: .nothingToDo, windows: nil, windowsSkipped: "нужен доступ", autoRestore: false).text,
-            ActionMessages.rememberedCarryingOver(names: ["Первая", "Вторая"], windows: nil, permission: .notGranted).text,
-            ActionMessages.rememberedCarryingOver(names: ["Первая"], windows: .failed("не удалось записать файл окон"), permission: .granted).text,
-            ActionMessages.rememberedWithoutCarryOver(.failed("мониторы изменились — повторите")).text,
             ActionMessages.notCarriedOver(.failed("мониторы изменились — повторите")).text,
             ActionMessages.switched(layout: .failed("macOS вернула своё"), windows: nil, windowsSkipped: nil, name: "Вторая", autoRestore: false).text,
+            ActionMessages.switched(layout: .nothingToDo, windows: nil, windowsSkipped: "Сначала выдайте доступ к окнам", name: "Вторая", autoRestore: false).text,
             ActionMessages.duplicateHidden(.refused("мониторы ещё меняются — повторите через несколько секунд")).text,
             ActionMessages.duplicateShown(.failed("macOS не показала второй вход")).text,
             ActionMessages.duplicateDistinct(.failed("не удалось записать файл с положением мониторов")).text,
             ActionHints.duplicateFirst("TriFold-M"),
+            StatusPresenter.carryOverQuestion(["Первая", "Вторая"]),
         ]
         for status in [RestoreStatus.idle, .settling, .noProfile, .incompleteSet(have: 3, want: 4), .failed(.displayApplyFailed(reason: "x")),
                        .failed(.storeCorrupt), .failed(.axUnresponsive), .failed(.displayLayer(reason: "x"))] {
@@ -272,9 +323,6 @@ struct TextsTests {
         }
         for text in texts {
             for word in banned where text.contains(word) { Issue.record("«\(text)» — «\(word)»") }
-        }
-        for text in texts where text.contains("расстанов") || text.contains("Перенесла") {
-            #expect(!text.contains("раскладк"), "\(text)")
         }
     }
 

@@ -263,9 +263,11 @@ extension AppCommand {
         case .recheckPermission: "recheckPermission"
         case .relaunch: "relaunch"
         case .quit: "quit"
-        case .saveNewArrangement: "saveNewArrangement"
+        case .createProfile: "createProfile"
+        case .rememberInto(let id): "rememberInto.\(id)"
         case .applyArrangement(let id): "applyArrangement.\(id)"
-        case .carryOverArrangements(let setID, let id): "carryOverArrangements.\(setID).\(id ?? "all")"
+        case .carryOverArrangements(let setID): "carryOverArrangements.\(setID)"
+        case .declineCarryOver(let setID): "declineCarryOver.\(setID)"
         case .hideDuplicate(let slot): "hideDuplicate.\(slot.rawValue)"
         case .notDuplicate(let slot): "notDuplicate.\(slot.rawValue)"
         case .showDuplicate(let slot): "showDuplicate.\(slot.rawValue)"
@@ -290,6 +292,10 @@ extension AppModel {
         case .saveWindows: .savingWindows
         case .applyWindows: .applyingWindows
         case .undo: .undoing
+        case .createProfile: .savingArrangement
+        case .rememberInto: .remembering
+        case .applyArrangement: .applyingArrangement
+        case .carryOverArrangements: .carryingOver
         default: nil
         }
     }

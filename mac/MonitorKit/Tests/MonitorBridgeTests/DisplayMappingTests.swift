@@ -342,6 +342,14 @@ struct DisplayMappingTests {
         #expect(rows[0].isCurrent && rows[0].screens.map(\.name).sorted() == ["TriFold-L", "Экран ноутбука"])
         #expect(!rows[1].isCurrent && rows[1].screens.count == 4)
         #expect(rows[0].id == DisplaySetFingerprint.make(for: [Screens.builtin(), Screens.left()]), "ключ — отпечаток набора")
+        // У мониторов — где стоят и какого размера, как запомнено (для «Запомненных мониторов»: порядок слева направо и разрешения), и
+        // какой из них — экран ноутбука.
+        for screen in rows[1].screens {
+            let display = try #require(Screens.good().first { DisplayMapping.label(for: $0) == screen.name })
+            #expect(screen.frame == display.bounds, "\(screen.name): \(screen.frame as Any) против \(display.bounds)")
+            #expect(screen.isBuiltIn == display.evidence.isBuiltin, "\(screen.name)")
+        }
+        #expect(rows[1].screens.filter(\.isBuiltIn).map(\.name) == ["Экран ноутбука"])
     }
 }
 

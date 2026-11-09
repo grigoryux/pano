@@ -90,7 +90,18 @@ struct PrivacyPipelineTests {
     func bundleIDsAndTitlesStayOutOfTheJournalFilesAndTexts() async throws {
         let p = Pipeline()
         var texts: [String] = []
+        var missing: [MissingWindow] = []
         func shown(_ value: some Any) { texts.append(String(describing: value)) }
+        /// Итог возврата: что окно покажет словами — числа, причины, отказ и строки «Не вернула N окон» (причина словами). Идентификаторы
+        /// пакетов невернувшихся окон живут в памяти только для значка и имени программы — их собираем отдельно и сверяем с журналом.
+        func shownReport(_ report: WindowRestoreReport) {
+            var words = report
+            words.missing = []
+            shown(words)
+            texts += MissingWindowsPresenter.rows(report.missing, autoRestore: false).map(\.reason)
+            texts += [MissingWindowsPresenter.title(report.missing)].compactMap { $0 }
+            missing += report.missing
+        }
 
         try await p.prepareSavedDay()  // раскладка сохранена, три окна заметок закреплены
         await p.windowAdapter.setDesksWatched(true)  // окно программы открыто: столы, приложения по столам и окна для холста считаются весь день
@@ -113,13 +124,13 @@ struct PrivacyPipelineTests {
         // Чат закрыт: запись остаётся, окна нет — отложенная запись; пробный прогон показывает, что сдвинуто бы.
         p.desktop.remove(5)
         let dry = await p.call { await p.windowAdapter.restoreNow(dryRun: true) }
-        shown(dry)
+        shownReport(dry)
         // «Применить сейчас» вернуло экраны; «Применить окна» возвращает окна; «Отменить» берёт их назад.
         let screens = await p.call { await p.displayAdapter.applyNow() }
         shown(screens)
         await p.drive(6)
         let restored = await p.call { await p.windowAdapter.restoreNow(dryRun: false) }
-        shown(restored)
+        shownReport(restored)
         await p.drive(5)  // проверка после возврата
         let undone = await p.call { await p.windowAdapter.undo() }
         shown(undone)
@@ -167,6 +178,13 @@ struct PrivacyPipelineTests {
 
         let leaks = try findLeaks(Evidence(events: p.log.events, files: files, texts: texts))
         #expect(leaks.isEmpty, "утекло: \(leaks)")
+        // Невернувшиеся окна дошли до окна программы с идентификатором (закрытый чат) — для значка, — но ни в журнал, ни в тексты.
+        #expect(missing.contains { $0.bundleID == PrivacySecrets.chatter }, "проверка не вхолостую: закрытый чат — в списке «Не вернула»: \(missing)")
+        let encoder = JSONLEventLog.encoder()
+        let journal = try p.log.events.map { String(decoding: try encoder.encode($0), as: UTF8.self) }.joined(separator: "\n")
+        for bundleID in Set(missing.map(\.bundleID)) {
+            #expect(!journal.contains(bundleID), "идентификатор невернувшегося окна в журнале: \(bundleID)")
+        }
     }
 
     @Test("Второй вход: «Это другой монитор», «Спрятать», «Показать» и прятанье по «Вернуть» — в журнале только метки и числа, без имён мониторов")

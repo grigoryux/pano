@@ -44,9 +44,11 @@ extension AppModel {
         package var pendingArrangementDeletion: String?
         package var renamingArrangement: String?
         package var arrangementDraft = ""
-        /// Какую капсулу расстановки сейчас ставят нажатием (на ней «…»; вместе с `activity = .applyingArrangement`). Чьи расстановки
-        /// предложить перенести (`carryOverSource`), поля нет: модель выводит это сама из мониторов, слоёв и окон по наборам.
+        /// С каким профилем сейчас что-то делают по нажатию (на его карточке «Включаю…»; вместе с `activity`). Чьи профили предложить
+        /// взять (`carryOverSource`), поля нет: модель выводит это сама из мониторов, слоёв, окон по наборам и решённого в настройках.
         package var applyingArrangement: ArrangementApply?
+        /// Окна, которые не вернул последний «Вернуть» (список «Не вернула N окон»).
+        package var lastMissing: [MissingWindow] = []
 
         package init() {}
 
@@ -89,7 +91,7 @@ extension AppModel {
             /// «TriFold-M подключён дважды»: второй вход средней через DisplayLink не решён — «Запомнить» и перенос ждут решения,
             /// капсулы прежних погашены.
             case duplicate
-            /// Второй вход спрятан, мониторы не запомнены: «Новые мониторы · Перенести расстановки «Первая» и «Вторая»?».
+            /// Второй вход спрятан, мониторы не запомнены: «Новые мониторы · Взять профили «Первая» и «Вторая»?».
             case carry
             /// Перенесено: мониторы запомнены, у нового набора свои «Первая» (выбрана) и «Вторая»; прежний набор остался.
             case carried
@@ -184,6 +186,7 @@ extension AppModel {
         renamingArrangement = values.renamingArrangement
         arrangementDraft = values.arrangementDraft
         applyingArrangement = values.applyingArrangement
+        lastMissing = values.lastMissing
         viewedDesktops = values.viewedDesktops
     }
 }
@@ -195,7 +198,7 @@ extension Banner {
         return Banner(id: id, text: message.text, tone: message.tone)
     }
 
-    /// Сообщение после «Перенести» (для листов): «Перенесла «Первая» и «Вторая»».
+    /// Сообщение после «Взять» (для листов): «Перенесла профили «Первая» и «Вторая»».
     package static func afterCarryingOver(names: [String], id: Int = 1) -> Banner {
         let message = ActionMessages.carriedOver(names: names)
         return Banner(id: id, text: message.text, tone: message.tone)

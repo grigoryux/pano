@@ -336,7 +336,7 @@ struct MoreArrangementsChip: View {
         }
         .buttonStyle(ToolbarChipStyle())
         .help(Self.help(hidden))
-        .accessibilityLabel("Ещё \(RussianText.arrangements(hidden.count)) — открыть «Расстановки»")
+        .accessibilityLabel("Ещё \(RussianText.profiles(hidden.count)) — открыть «Расстановки»")
         .modifier(OptionalFrame(id: frameID))
     }
 
@@ -356,7 +356,7 @@ struct NewArrangementChip: View {
         let busy = model.activity == .savingArrangement
         let symbol = busy ? PanoIcon.busy : "plus"
         Button {
-            model.perform(.saveNewArrangement)
+            model.perform(.createProfile(name: ""))
         } label: {
             if labelled {
                 HStack(spacing: ArrangementStripFit.iconGap) {

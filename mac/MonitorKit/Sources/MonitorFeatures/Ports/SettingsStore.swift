@@ -3,7 +3,8 @@ import MonitorCore
 import Synchronization
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Настройки окна: автовосстановление и паузы ожидания. Хозяин значений — модель приложения: она читает их при запуске
+// Настройки окна: автовосстановление, паузы ожидания, затемнение, стекло, скорость курсора и решённые предложения переноса профилей.
+// Хозяин значений — модель приложения: она читает их при запуске
 // и передаёт слою экранов (`setAutoApply`, `setTuning`), так что сохраняются они и без настоящих служб.
 //
 // Файл — `settings.json` в папке данных (`MonitorPaths.settingsFile`): версия схемы, атомарная запись, копия `.bak`,
@@ -21,16 +22,28 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
     /// «Стекло окна»: 0 — самое плотное (подложка 92 %), 1 — самое прозрачное стекло (как ползунок в DeskOS). По умолчанию 0,55.
     public var windowGlass: Double
     public var pointerSpeed: PointerSpeedSetting
+    /// Предложения «Взять профили прежних мониторов», о которых владелец уже решил, — по набору-ИСТОЧНИКУ (отпечаток прежних мониторов):
+    /// «Взять» (удалось), «Не нужно» или свой профиль на новых мониторах. Решённое не предлагается больше никогда: удалённые профили сами
+    /// не возвращаются (владелец 09.11.2026). Без повторов, по порядку решения.
+    public var carryOverHandled: [String]
 
     public init(
         autoRestore: Bool = false, tuning: RestoreTuning = .standard, dimming: [String: Int] = [:],
-        windowGlass: Double = WindowGlassDefaults.standard, pointerSpeed: PointerSpeedSetting = PointerSpeedSetting()
+        windowGlass: Double = WindowGlassDefaults.standard, pointerSpeed: PointerSpeedSetting = PointerSpeedSetting(),
+        carryOverHandled: [String] = []
     ) {
         self.autoRestore = autoRestore
         self.tuning = tuning
         self.dimming = Self.cleaned(dimming)
         self.windowGlass = WindowGlassDefaults.clamped(windowGlass)
         self.pointerSpeed = PointerSpeedSetting(enabled: pointerSpeed.enabled, percent: pointerSpeed.percent)
+        self.carryOverHandled = Self.unique(carryOverHandled)
+    }
+
+    /// Без повторов, порядок первого появления (файл могли править руками).
+    static func unique(_ ids: [String]) -> [String] {
+        var seen: Set<String> = []
+        return ids.filter { seen.insert($0).inserted }
     }
 
     /// Проценты приводятся к шагу и пределу, нули выбрасываются: файл настроек могли править руками.
@@ -45,7 +58,7 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
     public static let schemaVersion = 1
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, autoRestore, tuning, dimming, windowGlass, pointerSpeed
+        case schemaVersion, autoRestore, tuning, dimming, windowGlass, pointerSpeed, carryOverHandled
     }
 
     public init(from decoder: any Decoder) throws {
@@ -56,6 +69,8 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
         pointerSpeed = try container.decodeIfPresent(PointerSpeedSetting.self, forKey: .pointerSpeed) ?? PointerSpeedSetting()
         // Новое поле: файл прежней версии его не знает — тогда стекло по умолчанию (версия схемы та же, старые сборки читают файл).
         windowGlass = WindowGlassDefaults.clamped(try container.decodeIfPresent(Double.self, forKey: .windowGlass) ?? WindowGlassDefaults.standard)
+        // Так же решения о переносе профилей: в файле прежней версии их нет — ничего не решено.
+        carryOverHandled = Self.unique(try container.decodeIfPresent([String].self, forKey: .carryOverHandled) ?? [])
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -66,6 +81,7 @@ public struct AppSettingsValues: Sendable, Equatable, Codable {
         try container.encode(dimming, forKey: .dimming)
         try container.encode(windowGlass, forKey: .windowGlass)
         try container.encode(pointerSpeed, forKey: .pointerSpeed)
+        try container.encode(carryOverHandled, forKey: .carryOverHandled)
     }
 }
 

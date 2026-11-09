@@ -346,22 +346,22 @@ struct MainWindowTests {
         #expect(rig.windows.calls.filter { $0 == .undo }.count == 1, "одно нажатие — одна отмена")
     }
 
-    @Test("Призыв под заголовком — синей кнопкой; нажатие «Открыть «Права»» открывает их справа, и тогда призыва под заголовком нет")
-    func callToActionHidesWhenPermissionsOpen() async {
-        // «Открыть «Права»» — у разрешения, которое macOS забыла после обновления (у невыданного призыв сразу «Выдать доступ…»).
+    @Test("Призыв под заголовком — синей кнопкой: доступ, который macOS сбросила, — «Открыть настройки» открывает «Системные настройки» сразу (панели «Права» не нужно); системного запроса нет")
+    func callToActionOpensSystemSettings() async {
+        // У невыданного призыв — «Выдать доступ…» (системный запрос); у сброшенного после обновления запрос не поможет — нужен переключатель.
         let rig = ModelRig(permission: .grantedToEarlierBuild)
         rig.model.windowOpener = {}
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
+        #expect(rig.model.presentation.callToAction == StatusCallToAction(title: "Открыть настройки", command: .openAccessibilitySettings))
         #expect(await window.click("status.callToAction"))
-        #expect(await eventually { rig.model.selectedPane == .permissions }, "призыв открыл «Права»")
+        #expect(await eventually { rig.permissions.settingsOpenCount == 1 }, "открыты «Системные настройки → Универсальный доступ»")
+        #expect(rig.permissions.requestCount == 0, "системный запрос тут не поможет — его нет")
+        #expect(rig.model.selectedPane == .now, "правая панель не открывалась")
         await window.settle(300)
-        #expect(window.frames.frame("status.callToAction") == nil, "«Права» уже открыты справа — призыв под заголовком не повторяется")
-        #expect(await window.click("inspector.close"))
-        await window.settle(300)
-        #expect(await window.frame("status.callToAction") != nil, "закрыли «Права» — призыв снова на месте")
+        #expect(await window.frame("status.callToAction") != nil, "призыв на месте, пока доступ не включат заново")
     }
 
     @Test("Пока ждём монитор или набор неполный, под столом нет «3 из 4 экранов» и подсказки о погашенных кнопках — это уже в заголовке; в остальных состояниях они на месте")
@@ -688,7 +688,7 @@ struct MainWindowTests {
         await rig.model.waitForActions()
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
         #expect(!rig.model.profiles.contains { $0.id == target })
-        #expect(rig.model.banner?.text == "Удалила набор мониторов")
+        #expect(rig.model.banner?.text == "Забыла эти мониторы")
     }
 
     @Test("Удаление профиля: «Отмена» встаёт на место корзины и покрывает её целиком, «Удалить» левее — двойной щелчок по корзине профиль не удаляет")

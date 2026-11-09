@@ -52,7 +52,8 @@ public struct StatusCallToAction: Sendable, Equatable {
 
 public extension StatusCallToAction {
     /// «Запомнить» и «Вернуть» (главные кнопки окна и панели) уже делают то, что обещает призыв «Сохранить» / «Применить сейчас»;
-    /// остальное (выдать доступ, открыть «Права», перезапустить, повторить, запустить DisplayLink Manager) показывается отдельной строкой.
+    /// остальное (выдать доступ, проверить его, перезапустить, повторить, запустить DisplayLink Manager, взять профили) показывается отдельной
+    /// строкой.
     var isCoveredByMainButtons: Bool {
         switch command {
         case .saveLayout, .applyLayout, .remember, .restore: true
@@ -132,11 +133,11 @@ public enum StatusPresenter {
         }
     }
 
-    /// Расстановки прежних мониторов, которые можно перенести на эти (`AppModel.carryOverSource`).
+    /// Профили прежних мониторов, которые можно взять на эти (`AppModel.carryOverSource`).
     public struct CarryOverOffer: Sendable, Equatable {
-        /// Набор прежних мониторов (команда «Перенести»).
+        /// Набор прежних мониторов (команды «Взять» и «Не нужно»).
         public var setID: String
-        /// Имена его расстановок по порядку.
+        /// Имена его профилей по порядку.
         public var names: [String]
 
         public init(setID: String, names: [String]) {
@@ -167,17 +168,49 @@ public enum StatusPresenter {
     ///     не появится вовсе); уступает только работе («Возвращаю…»), «стоят не так» и сбоям.
     ///   - duplicate: второй вход монитора, о котором не решено, — после настройки DisplayLink и «не узнан», но выше переноса и всего
     ///     спокойного (`RestoreStatus.yieldsToDuplicate`): пока он не решён, мониторы не запомнить.
-    ///   - carryOver: расстановки прежних мониторов — только у «Мониторы ещё не запомнены»: «Перенести» запомнит их само.
+    ///   - carryOver: профили прежних мониторов — только у «Мониторы ещё не запомнены»: «Взять» запомнит мониторы само.
     public static func present(
         _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false, misplacedWindows: Int = 0,
         missing: MissingScreen? = nil, setup: DisplayLinkSetup? = nil, duplicate: DuplicateScreen? = nil, carryOver: CarryOverOffer? = nil
     ) -> StatusPresentation {
+        switch topic(status, misplacedWindows: misplacedWindows, missing: missing, setup: setup, duplicate: duplicate, carryOver: carryOver) {
+        case .setup(let setup): return displayLink(setup)
+        case .unrecognized(let name): return unrecognized(name, status: status)
+        case .duplicate(let duplicate): return Self.duplicate(duplicate)
+        case .carryOver(let offer): return Self.carryOver(offer)
+        case .misplaced(let count): return misplaced(count)
+        case .status: return presentStatus(status, now: now, timeZone: timeZone, autoRestore: autoRestore, missing: missing)
+        }
+    }
+
+    /// О чём говорит состояние — по старшинству (первое подходящее): шаг настройки DisplayLink, «не узнан», второй вход, перенос профилей,
+    /// сдвинутые окна, само состояние. Одно правило у строки состояния (`present`) и у полосы системного вопроса (`SystemBanner`).
+    enum Topic: Equatable {
+        case setup(DisplayLinkSetup)
+        case unrecognized(String)
+        case duplicate(DuplicateScreen)
+        case carryOver(CarryOverOffer)
+        case misplaced(Int)
+        case status
+    }
+
+    static func topic(
+        _ status: RestoreStatus, misplacedWindows: Int = 0, missing: MissingScreen? = nil, setup: DisplayLinkSetup? = nil,
+        duplicate: DuplicateScreen? = nil, carryOver: CarryOverOffer? = nil
+    ) -> Topic {
         // «Выключен» с известным пропавшим монитором точнее скажет само ожидание: «Ждём TriFold-R · 7 с / Выключен DisplayLink Manager…».
-        if let setup, status.yieldsToSetup, !(setup == .off && missing?.displayLinkOff == true) { return displayLink(setup) }
-        if let missing, missing.unrecognized, status.waitsForMonitor { return unrecognized(missing.name, status: status) }
-        if let duplicate, status.yieldsToDuplicate { return Self.duplicate(duplicate) }
-        if let carryOver, status == .noProfile { return Self.carryOver(carryOver) }
-        if misplacedWindows > 0, status.isCalm { return misplaced(misplacedWindows) }
+        if let setup, status.yieldsToSetup, !(setup == .off && missing?.displayLinkOff == true) { return .setup(setup) }
+        if let missing, missing.unrecognized, status.waitsForMonitor { return .unrecognized(missing.name) }
+        if let duplicate, status.yieldsToDuplicate { return .duplicate(duplicate) }
+        if let carryOver, status == .noProfile { return .carryOver(carryOver) }
+        if misplacedWindows > 0, status.isCalm { return .misplaced(misplacedWindows) }
+        return .status
+    }
+
+    /// Само состояние, без вопросов поверх него.
+    private static func presentStatus(
+        _ status: RestoreStatus, now: Date, timeZone: TimeZone, autoRestore: Bool, missing: MissingScreen?
+    ) -> StatusPresentation {
         switch status {
         case .needsPermission(.notGranted):
             return StatusPresentation(
@@ -198,8 +231,8 @@ public enum StatusPresenter {
                 symbol: "accessibility",
                 tone: .attention,
                 glyph: permissionGlyph,
-                // Запрос тут не поможет (macOS его не покажет): нужен переключатель в настройках — к нему ведёт панель «Права».
-                callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
+                // Запрос тут не поможет (macOS его не покажет): нужен переключатель в «Системных настройках» — их и открываем.
+                callToAction: StatusCallToAction(title: "Открыть настройки", command: .openAccessibilitySettings)
             )
         case .idle, .paused:
             // Само выключено — это видно по переключателю «Возвращать после сна» рядом и по паузе на значке в строке меню.
@@ -262,22 +295,10 @@ public enum StatusPresenter {
                 callToAction: StatusCallToAction(title: "Вернуть", command: .restore)
             )
         case .incompleteSet(let have, let want):
-            let subtitle: String
-            var action = StatusCallToAction(title: "Запомнить", command: .remember)
-            if let missing, missing.displayLinkOff {
-                subtitle = "Выключен DisplayLink Manager — без него \(missing.name) не появится"
-                action = Self.startDisplayLink
-            } else if let missing, missing.viaDisplayLink {
-                subtitle = "Проверьте провод \(missing.name) или нажмите «Запомнить»"
-            } else {
-                // «Запомнить» на неполном наборе запоминает его отдельно: большой набор остаётся как был. Не хватает нескольких —
-                // во множественном числе (на снимке владельца 07.11.2026 при трёх пропавших было «недостающий монитор»).
-                let whom = missing?.name ?? (want - have > 1 ? "недостающие мониторы" : "недостающий монитор")
-                subtitle = "Подключите \(whom) или нажмите «Запомнить»"
-            }
+            let action = missing?.displayLinkOff == true ? Self.startDisplayLink : StatusCallToAction(title: "Запомнить", command: .remember)
             return StatusPresentation(
                 title: "Подключено \(RussianText.monitorsOutOf(have, want))",
-                subtitle: subtitle,
+                subtitle: incompleteSubtitle(have: have, want: want, missing: missing, otherwise: "нажмите «Запомнить»"),
                 compact: "Не все мониторы",
                 symbol: "display.trianglebadge.exclamationmark",
                 tone: .attention,
@@ -345,7 +366,8 @@ public enum StatusPresenter {
                 symbol: "exclamationmark.octagon.fill",
                 tone: .bad,
                 glyph: failureGlyph,
-                callToAction: StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions))
+                // Проверка — настоящее чтение окон: доступ слетел — состояние сменится на «Нужен доступ» с его кнопкой.
+                callToAction: StatusCallToAction(title: "Проверить доступ", command: .recheckPermission)
             )
         case .failed(.displayLayer(let reason)):
             return StatusPresentation(
@@ -381,6 +403,17 @@ public enum StatusPresenter {
     }
 
     private static let failureGlyph = MenuBarGlyph(symbol: "display.trianglebadge.exclamationmark")
+
+    /// Пояснение к «Подключено 3 из 4 мониторов»: выключен DisplayLink Manager — почему монитора нет; иначе — подключить недостающий или
+    /// (`otherwise`) запомнить эти мониторы отдельно: «нажмите «Запомнить»» в строке состояния, «создайте новый профиль» в полосе над
+    /// профилями. Большой набор при этом остаётся как был. Не хватает нескольких — во множественном числе (на снимке владельца
+    /// 07.11.2026 при трёх пропавших было «недостающий монитор»).
+    static func incompleteSubtitle(have: Int, want: Int, missing: MissingScreen?, otherwise: String) -> String {
+        if let missing, missing.displayLinkOff { return "Выключен DisplayLink Manager — без него \(missing.name) не появится" }
+        if let missing, missing.viaDisplayLink { return "Проверьте провод \(missing.name) или \(otherwise)" }
+        let whom = missing?.name ?? (want - have > 1 ? "недостающие мониторы" : "недостающий монитор")
+        return "Подключите \(whom) или \(otherwise)"
+    }
 
     /// Шаг настройки DisplayLink: что не так — заголовком, почему это важно — пояснением, что сделать — одной кнопкой.
     static func displayLink(_ setup: DisplayLinkSetup) -> StatusPresentation {
@@ -441,25 +474,29 @@ public enum StatusPresenter {
         )
     }
 
-    /// Новые мониторы на местах прежних (новый тройной монитор): у прежних есть расстановки — перенести их одной кнопкой. Одна — по
-    /// имени, две — обе по имени, больше — числом: «Перенести 3 расстановки?».
+    /// Новые мониторы на местах прежних (новый тройной монитор): у прежних есть профили — взять их одной кнопкой или отказаться (решение —
+    /// навсегда). Один — по имени, два — оба по имени, больше — числом: «Взять 3 профиля?».
     static func carryOver(_ offer: CarryOverOffer) -> StatusPresentation {
-        let names = offer.names
-        let question: String = switch names.count {
-        case 0: "Перенести расстановки?"
-        case 1: "Перенести расстановку «\(names[0])»?"
-        case 2: "Перенести расстановки \(RussianText.quotedNames(names))?"
-        default: "Перенести \(RussianText.arrangements(names.count))?"
-        }
-        return StatusPresentation(
+        StatusPresentation(
             title: "Новые мониторы",
-            subtitle: question,
+            subtitle: carryOverQuestion(offer.names),
             compact: "Новые мониторы",
             symbol: "display.2",
             tone: .progress,
             glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("plus")),
-            callToAction: StatusCallToAction(title: "Перенести", command: .carryOverArrangements(from: offer.setID, apply: nil))
+            callToAction: StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: offer.setID)),
+            secondaryAction: StatusCallToAction(title: "Не нужно", command: .declineCarryOver(offer.setID))
         )
+    }
+
+    /// «Взять профиль «Первая»?», «Взять профили «Первая» и «Вторая»?», «Взять 3 профиля?»; имён нет — «Взять профили прежних мониторов?».
+    static func carryOverQuestion(_ names: [String]) -> String {
+        switch names.count {
+        case 0: "Взять профили прежних мониторов?"
+        case 1: "Взять профиль «\(names[0])»?"
+        case 2: "Взять профили \(RussianText.quotedNames(names))?"
+        default: "Взять \(RussianText.profiles(names.count))?"
+        }
     }
 
     /// Спокойно по мониторам, но окна открытых столов стоят не там, где запомнены (сдвинули руками, открыли новые): что делать —

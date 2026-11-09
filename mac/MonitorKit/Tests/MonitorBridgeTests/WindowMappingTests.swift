@@ -74,7 +74,7 @@ struct WindowMappingTests {
     @Test("Файл окон от более новой версии: слой окон «не работает» с понятной причиной")
     func layerStateReadOnly() {
         let state = WindowMapping.layerState(MonitorWindows.WindowStatus(storeReadOnly: true), lastReal: summary(moved: 2))
-        #expect(state.status == .unavailable(reason: "файл с расстановками окон записан более новой версией PANO"))
+        #expect(state.status == .unavailable(reason: "файл окон записан более новой версией PANO"))
     }
 
     // MARK: Призраки
@@ -202,13 +202,62 @@ struct WindowMappingTests {
         #expect(report.reasons == [PartialReason(.couldNotMove, 2), PartialReason(.appNotResponding, 1)])
     }
 
+    @Test("Невернувшиеся окна для окна программы: по одному, причина — как у чисел, стол — номер неоткрытого стола; порядок — по причине, затем по столу")
+    func missingWindows() {
+        let ids = (0..<6).map { _ in UUID() }
+        var plan = RestorePlan()
+        plan.pending = [
+            PendingRecord(recordID: ids[0], bundleID: "ru.keepcoder.Telegram", reason: .appNotRunning),
+            PendingRecord(recordID: ids[1], bundleID: "com.apple.Safari", reason: .otherDesktop, desktop: PendingDesktop(slot: "средняя", number: 3, id: "d3")),
+            PendingRecord(recordID: ids[2], bundleID: "com.figma.Desktop", reason: .otherDesktop, desktop: PendingDesktop(slot: "левая", number: 2, id: "d2")),
+            PendingRecord(recordID: ids[3], bundleID: "com.apple.mail", reason: .noMatch),
+        ]
+        plan.skipped = [
+            PlanSkip(recordID: ids[4], bundleID: "net.whatsapp.WhatsApp", reason: .fullScreen),
+            PlanSkip(recordID: UUID(), bundleID: "com.apple.finder", reason: .alreadyInPlace),
+            PlanSkip(recordID: UUID(), bundleID: "com.apple.finder", reason: .ownerOverridden),
+        ]
+        var raw = RestoreReport(outcome: .applied, plan: plan)
+        raw.unresponsive = 1
+        raw.failedMoves = [FailedMove(recordID: ids[5], bundleID: "com.vng.zalo", outcome: .appUnresponsive)]
+        let report = WindowMapping.restoreReport(raw, dryRun: false)
+        #expect(report.missing == [
+            MissingWindow(id: ids[0].uuidString, bundleID: "ru.keepcoder.Telegram", kind: .appNotRunning),
+            MissingWindow(id: ids[2].uuidString, bundleID: "com.figma.Desktop", kind: .otherSpace, desktop: 2),
+            MissingWindow(id: ids[1].uuidString, bundleID: "com.apple.Safari", kind: .otherSpace, desktop: 3),
+            MissingWindow(id: ids[4].uuidString, bundleID: "net.whatsapp.WhatsApp", kind: .minimizedOrFullscreen),
+            MissingWindow(id: ids[3].uuidString, bundleID: "com.apple.mail", kind: .windowNotFound),
+            MissingWindow(id: ids[5].uuidString, bundleID: "com.vng.zalo", kind: .appNotResponding),
+        ], "\(report.missing)")
+        #expect(report.missing.count == report.reasons.reduce(0) { $0 + $1.count }, "числа и окна по одному говорят одно и то же")
+        #expect(WindowMapping.restoreReport(RestoreReport(outcome: .noPermission), dryRun: false).missing.isEmpty, "прогон не состоялся — списка нет")
+    }
+
+    @Test("Причина невернувшегося окна — как у чисел: не сдвинулось и исчерпаны попытки — «не сдвинулось», окно не видно — «другой стол» без номера, монитора нет — «нет монитора»")
+    func missingWindowKinds() {
+        let id = UUID()
+        func kind(_ reason: MissedRecord.Reason, desktop: PendingDesktop? = nil) -> MissingWindow {
+            WindowMapping.missingWindow(MissedRecord(recordID: id, bundleID: "app.test", reason: reason, desktop: desktop))
+        }
+        #expect(kind(.move(.refused)).kind == .couldNotMove)
+        #expect(kind(.move(.appUnresponsive)).kind == .appNotResponding)
+        #expect(kind(.skipped(.attemptLimit)).kind == .couldNotMove)
+        #expect(kind(.skipped(.minimized)).kind == .minimizedOrFullscreen)
+        #expect(kind(.pending(.windowNotVisible)) == MissingWindow(id: id.uuidString, bundleID: "app.test", kind: .otherSpace, desktop: nil))
+        #expect(kind(.pending(.displayMissing)).kind == .displayMissing)
+        #expect(kind(.pending(.appUnresponsive)).kind == .appNotResponding)
+        let desk = PendingDesktop(slot: "правая", number: 4, id: "d4")
+        #expect(kind(.pending(.otherDesktop), desktop: desk).desktop == 4)
+        #expect(kind(.pending(.appNotRunning), desktop: desk).desktop == nil, "номер стола — только у окна неоткрытого стола")
+    }
+
     @Test("Прогон не состоялся: каждая причина — словами, а не «окна уже на местах»")
     func refusedReports() {
         func refusal(_ outcome: RestoreReport.Outcome) -> String? {
             WindowMapping.restoreReport(RestoreReport(outcome: outcome), dryRun: false).refusal
         }
-        #expect(refusal(.noProfile) == "окна для этого набора мониторов ещё не запомнены")
-        #expect(refusal(.noPermission)?.contains("Универсальный доступ") == true)
+        #expect(refusal(.noProfile) == "окна для этих мониторов ещё не запомнены")
+        #expect(refusal(.noPermission) == "нужен доступ к окнам", "что нажать, говорит полоса «Нужен доступ к окнам» — панели «Права» больше нет")
         #expect(refusal(.displaysNotVerified) == "мониторы ещё меняются — повторите через несколько секунд", "без «экраны не подтверждены»")
         #expect(refusal(.aborted) != nil && refusal(.busy) != nil)
         #expect(refusal(.applied) == nil && refusal(.dryRun) == nil)

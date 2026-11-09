@@ -47,7 +47,7 @@ struct StatusPresenterTests {
         #expect(title(after: 125) == "Ждём TriFold-R · 2 мин 5 с")
     }
 
-    @Test("Нужен доступ: сразу «Выдать доступ…» (системный запрос); macOS забыла разрешение — «Открыть «Права»»; значок — основной с «!»")
+    @Test("Нужен доступ: сразу «Выдать доступ…» (системный запрос); macOS забыла разрешение — «Открыть настройки» (переключатель там); значок — основной с «!»")
     func needsPermission() {
         let plain = present(.needsPermission(.notGranted))
         #expect(plain.title == "Нужен доступ к окнам")
@@ -59,8 +59,8 @@ struct StatusPresenterTests {
         let earlier = present(.needsPermission(.grantedToEarlierBuild))
         #expect(earlier.title == "Включите доступ заново")
         #expect(earlier.subtitle == "macOS сбросила его после обновления")
-        #expect(earlier.callToAction == StatusCallToAction(title: "Открыть «Права»", command: .openWindow(.permissions)),
-                "запрос тут не поможет: нужен переключатель в настройках")
+        #expect(earlier.callToAction == StatusCallToAction(title: "Открыть настройки", command: .openAccessibilitySettings),
+                "запрос тут не поможет: нужен переключатель в «Системных настройках» — их и открываем, без панели «Права»")
         #expect(earlier.glyph == plain.glyph)
         #expect(plain.tone == .attention && earlier.tone == .attention)
         for text in [earlier.title, earlier.subtitle ?? ""] {
@@ -201,7 +201,8 @@ struct StatusPresenterTests {
         #expect(corrupt.callToAction?.command == .remember)
         let unresponsive = present(.failed(.axUnresponsive))
         #expect(unresponsive.title == "Окна не отвечают")
-        #expect(unresponsive.callToAction?.command == .openWindow(.permissions), "окна не отвечают — проверить право, а не читать журнал")
+        #expect(unresponsive.callToAction == StatusCallToAction(title: "Проверить доступ", command: .recheckPermission),
+                "окна не отвечают — проверить право настоящим чтением окон, а не читать журнал")
         let display = present(.failed(.displayLayer(reason: NotConnected.displaysReason)))
         #expect(display.title == "PANO не видит мониторы")
         #expect(display.subtitle == "Не получилось начать следить за мониторами — перезапустите PANO", "вместо «слой не подключён»")
@@ -290,21 +291,23 @@ struct StatusPresenterTests {
                 "перенос — только у «Мониторы ещё не запомнены»")
     }
 
-    @Test("Перенос: «Новые мониторы» и вопрос — одна по имени, две по именам, три и больше числом; «Перенести» — всех; значок «+»")
+    @Test("Профили прежних мониторов: «Новые мониторы» и вопрос — один по имени, два по именам, три и больше числом; «Взять» и тихое «Не нужно»; значок «+»")
     func carryOverWording() {
         func subtitle(_ names: [String]) -> String? {
             StatusPresenter.present(.noProfile, now: now, carryOver: .init(setID: "old", names: names)).subtitle
         }
-        #expect(subtitle(["Первая"]) == "Перенести расстановку «Первая»?")
-        #expect(subtitle(["Первая", "Вторая"]) == "Перенести расстановки «Первая» и «Вторая»?")
-        #expect(subtitle(["Первая", "Вторая", "Третья"]) == "Перенести 3 расстановки?")
-        #expect(subtitle(["1", "2", "3", "4", "5"]) == "Перенести 5 расстановок?")
+        #expect(subtitle([]) == "Взять профили прежних мониторов?")
+        #expect(subtitle(["Первая"]) == "Взять профиль «Первая»?")
+        #expect(subtitle(["Первая", "Вторая"]) == "Взять профили «Первая» и «Вторая»?")
+        #expect(subtitle(["Первая", "Вторая", "Третья"]) == "Взять 3 профиля?")
+        #expect(subtitle(["1", "2", "3", "4", "5"]) == "Взять 5 профилей?")
         let shown = StatusPresenter.present(.noProfile, now: now, carryOver: offer)
         #expect(shown.title == "Новые мониторы" && shown.compact == "Новые мониторы")
         #expect(shown.symbol == "display.2" && shown.tone == .progress)
         #expect(shown.glyph == MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol, badge: .symbol("plus")))
-        #expect(shown.callToAction == StatusCallToAction(title: "Перенести", command: .carryOverArrangements(from: MonitorFixtures.oldSetID, apply: nil)))
-        #expect(shown.secondaryAction == nil)
+        #expect(shown.callToAction == StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: MonitorFixtures.oldSetID)))
+        #expect(shown.secondaryAction == StatusCallToAction(title: "Не нужно", command: .declineCarryOver(MonitorFixtures.oldSetID)),
+                "решение навсегда — отказ рядом тихой ссылкой")
     }
 
     @Test("«Мониторы ещё не запомнены» без переноса и без второго входа — как прежде")

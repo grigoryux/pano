@@ -20,23 +20,24 @@ struct ArrangementsReviewTests {
         var infos = MonitorFixtures.windowProfiles()
         infos[0].isCurrent = false
         infos[1].isCurrent = true
-        infos[1].arrangements = [ArrangementInfo(id: "arr-trio", name: "Без правой", windows: 5, desktops: 2, savedAt: nil, isActive: true)]
+        infos[1].arrangements = [ArrangementInfo(
+            id: "arr-trio", name: "Без правой", windows: MonitorFixtures.sampleWindows(5, prefix: "arr-trio"), desktops: 2, savedAt: nil, isActive: true)]
         return infos
     }
 
     // MARK: Какой набор текущий
 
-    @Test("Несколько подходящих наборов: расстановки — у того, по которому работает слой окон; «Подключён сейчас» — у одного; новая — туда же")
+    @Test("Несколько подходящих наборов: профили — у того, по которому работает слой окон; «Подключён сейчас» — у одного; новый — туда же")
     func currentSetIsTheWindowLayers() async {
         let rig = ModelRig()
         rig.windows.infoList = Self.trioIsCurrent()
         await rig.start()
         #expect(rig.model.currentProfile?.id == "2be8d5a90c11")
         #expect(rig.model.profiles.filter(\.isCurrent).map(\.id) == ["2be8d5a90c11"], "«Подключён сейчас» — ровно у одного набора")
-        #expect(rig.model.arrangements.map(\.name) == ["Без правой"], "капсулы — расстановки набора, по которому работает слой окон")
-        await rig.model.run(.saveNewArrangement)
-        #expect(rig.windows.calls.contains(.saveNewArrangement("Вторая")), "имя считается по расстановкам этого набора")
-        #expect(rig.model.arrangements.map(\.name) == ["Без правой", "Вторая"], "новая — у того же набора: капсула появилась")
+        #expect(rig.model.arrangements.map(\.name) == ["Без правой"], "профили — набора, по которому работает слой окон")
+        await rig.model.run(.createProfile(name: ""))
+        #expect(rig.windows.calls.contains(.saveNewArrangement("Второй")), "имя считается по профилям этого набора")
+        #expect(rig.model.arrangements.map(\.name) == ["Без правой", "Второй"], "новый — у того же набора: карточка появилась")
         rig.model.stop()
     }
 
@@ -46,7 +47,8 @@ struct ArrangementsReviewTests {
         var infos = MonitorFixtures.windowProfiles()
         for index in infos.indices { infos[index].isCurrent = false }
         infos.append(WindowProfileInfo(
-            setID: "c0ffee", pinnedCount: 4, arrangements: [ArrangementInfo(id: "arr-tv", name: "С телевизором", windows: 4, isActive: true)],
+            setID: "c0ffee", pinnedCount: 4,
+            arrangements: [ArrangementInfo(id: "arr-tv", name: "С телевизором", windows: MonitorFixtures.sampleWindows(4, prefix: "arr-tv"), isActive: true)],
             isCurrent: true, slots: [MonitorFixtures.left, MonitorFixtures.middle]))
         rig.windows.infoList = infos
         rig.windows.emit(WindowLayerState(status: .idle, counts: .zero, hasProfile: true, canUndo: false, confirmedSetID: "c0ffee"))
@@ -69,8 +71,8 @@ struct ArrangementsReviewTests {
         #expect(rig.model.currentProfile?.id == "9f3ac01b27d4", "подходящий набор слоя экранов есть")
         #expect(rig.model.currentWindows == nil && rig.model.arrangements.isEmpty, "но слой окон работает по другому — его капсул нет")
         #expect(rig.model.hasCurrentSet)
-        #expect(rig.model.toolbarSpec.arrangements?.source == .predecessor(setID: "9f3ac01b27d4"),
-                "расстановки подходящего набора — только серыми капсулами переноса, не своими")
+        #expect(rig.model.toolbarSpec.arrangements == nil, "чужих капсул нет — ни своими, ни пунктиром")
+        #expect(rig.model.carryOverSource?.setID == "9f3ac01b27d4", "профили подходящего набора — только предложением «Взять» / «Не нужно»")
     }
 
     @Test("Набор не подтверждён: окна подходящего набора — только если у него все подключённые мониторы; меньший набор на большом капсул не одалживает")
@@ -78,7 +80,8 @@ struct ArrangementsReviewTests {
         let rig = ModelRig(windows: WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false))
         var infos = MonitorFixtures.windowProfiles()
         for index in infos.indices { infos[index].isCurrent = false }
-        infos[2].arrangements = [ArrangementInfo(id: "arr-laptop", name: "Только ноутбук", windows: 2, isActive: true)]
+        infos[2].arrangements = [ArrangementInfo(
+            id: "arr-laptop", name: "Только ноутбук", windows: MonitorFixtures.sampleWindows(2, prefix: "arr-laptop"), isActive: true)]
         rig.windows.infoList = infos
         var summaries = MonitorFixtures.profiles()
         summaries[0].isCurrent = false
@@ -172,7 +175,7 @@ struct ArrangementsReviewTests {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
         #expect(!rig.model.canApplyArrangement)
-        #expect(rig.model.applyArrangementHint?.contains("«Права»") == true, "\(rig.model.applyArrangementHint as Any)")
+        #expect(rig.model.applyArrangementHint == "Сначала выдайте доступ к окнам", "\(rig.model.applyArrangementHint as Any)")
         #expect(rig.model.toolbarSpec.arrangements?.enabled == false && rig.model.toolbarSpec.arrangements?.hint == rig.model.applyArrangementHint)
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
@@ -333,7 +336,7 @@ struct ArrangementsReviewTests {
         #expect(rig.model.renamingArrangement == nil)
         await window.settle(200)
         #expect(await window.click("arrangements.new"))
-        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третья")) })
+        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третий")) })
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains { if case .deleteArrangement = $0 { true } else { false } })
         #expect(!rig.windows.calls.contains { if case .renameArrangement = $0 { true } else { false } })
@@ -341,22 +344,24 @@ struct ArrangementsReviewTests {
 
     // MARK: Итоги
 
-    @Test("Удалили выбранную: итог говорит, какая выбрана теперь; «Что изменится» снимается")
+    @Test("Удалили выбранный профиль: итог говорит, какой выбран теперь; «Что изменится» и список «Не вернула» снимаются")
     func deleteSelectedNamesNewOne() async {
         let rig = ModelRig()
         await rig.start()
         rig.model.preview = ChangePreview(layout: nil, windows: nil, createdAt: MonitorFixtures.referenceNow)
+        rig.model.lastMissing = [MissingWindow(id: "w", bundleID: MonitorFixtures.Apps.telegram, kind: .appNotRunning)]
         rig.model.requestArrangementDeletion("arr-work")
         await rig.time.advance(1)
         await rig.model.confirmArrangementDeletion()
         #expect(rig.windows.calls.contains(.deleteArrangement("arr-work")))
         #expect(rig.model.activeArrangement?.name == "Монтаж")
-        #expect(rig.model.banner?.text == "Удалила расстановку «Работа» · теперь «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Удалила профиль «Работа» · теперь «Монтаж»", "\(rig.model.banner as Any)")
         #expect(rig.model.preview == nil)
+        #expect(rig.model.lastMissing.isEmpty, "итог «Вернуть» был про удалённый профиль")
         rig.model.stop()
     }
 
-    @Test("Одна расстановка: «Запомнить» и «Вернуть» говорят без имени — выбирать не из чего")
+    @Test("Один профиль: «Запомнить» называет его («Запомнила в «Работа»» — куда легли окна), «Вернуть» — коротко, без имени")
     func singleArrangementUnnamed() async {
         let rig = ModelRig()
         var infos = MonitorFixtures.windowProfiles()
@@ -365,7 +370,7 @@ struct ArrangementsReviewTests {
         await rig.start()
         #expect(rig.model.activeArrangementNameIfMany == nil)
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Запомнила", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила в «Работа»", "\(rig.model.banner as Any)")
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 3, moved: 3)
         await rig.model.run(.restore)
         #expect(rig.model.banner?.text == "Вернула на места", "\(rig.model.banner as Any)")
@@ -386,34 +391,34 @@ struct ArrangementsReviewTests {
         rig.model.stop()
     }
 
-    @Test("Тексты капсулы: другая — «Включила расстановку «Монтаж»», окна вернулись не все — сколько; окна не тронуты — почему; выбор не записался — словами, без «включила»; выбранная — как у «Вернуть»")
+    @Test("Тексты карточки: другой профиль — «Включила профиль «Монтаж»», окна вернулись не все — сколько; окна не тронуты — почему; выбор не записался — словами, без «включила»; выбранный — как у «Вернуть»")
     func applyTexts() async {
         let rig = ModelRig()
         await rig.start()
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 6, moved: 6)
         await rig.model.run(.applyArrangement("arr-edit"))
-        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила профиль «Монтаж»", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .good)
 
         rig.windows.restoreReport = WindowRestoreReport(dryRun: false, planned: 6, moved: 4, reasons: [PartialReason(.appNotRunning, 2)])
         await rig.model.run(.applyArrangement("arr-work"))
-        #expect(rig.model.banner?.text == "Включила расстановку «Работа»: вернула 4 окна из 6", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила профиль «Работа»: вернула 4 окна из 6", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .attention)
 
         rig.windows.arrangementResult = .failed("не удалось записать файл окон — ничего не изменилось")
         let restores = rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count
         await rig.model.run(.applyArrangement("arr-edit"))
-        #expect(rig.model.banner?.text == "Не вышло с расстановкой: не удалось записать файл окон — ничего не изменилось", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Не вышло с профилем: не удалось записать файл окон — ничего не изменилось", "\(rig.model.banner as Any)")
         #expect(rig.model.banner?.tone == .bad)
         #expect(rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count == restores, "выбор не записался — окна не трогаем")
         rig.model.stop()
 
         let skipped = ActionMessages.switched(
-            layout: .nothingToDo, windows: nil, windowsSkipped: "Нужен доступ к окнам — откройте «Права»", name: "Монтаж", autoRestore: false)
-        #expect(skipped.text == "Включила расстановку «Монтаж», но окна не сдвинула: нужен доступ к окнам — откройте «Права»" && skipped.tone == .attention)
+            layout: .nothingToDo, windows: nil, windowsSkipped: "Сначала выдайте доступ к окнам", name: "Монтаж", autoRestore: false)
+        #expect(skipped.text == "Включила профиль «Монтаж», но окна не сдвинула: сначала выдайте доступ к окнам" && skipped.tone == .attention)
         let notPlaced = ActionMessages.switched(
             layout: .refused("мониторы ещё меняются — повторите"), windows: nil, windowsSkipped: nil, name: "Монтаж", autoRestore: false)
-        #expect(notPlaced.text == "Включила расстановку «Монтаж», но мониторы не встали: мониторы ещё меняются — повторите" && notPlaced.tone == .attention)
+        #expect(notPlaced.text == "Включила профиль «Монтаж», но мониторы не встали: мониторы ещё меняются — повторите" && notPlaced.tone == .attention)
     }
 
     @Test("Смена разрешения: добавка службы к итогу не теряется («соседние мониторы переставлены вплотную»), «Что изменится» снимается")

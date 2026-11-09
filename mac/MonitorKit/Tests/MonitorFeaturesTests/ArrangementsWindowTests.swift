@@ -23,7 +23,7 @@ struct ArrangementsWindowTests {
         rig.windows.calls.filter { $0 == .restoreNow(dryRun: false) }.count
     }
 
-    @Test("Капсула — целиком: другая — выбор и сразу окна, как в ней («Включила расстановку «Монтаж»»); второй щелчок двойного по ставшей выбранной ничего не запускает; через секунду выбранная — то же, что «Вернуть»")
+    @Test("Капсула — целиком: другая — выбор и сразу окна, как в ней («Включила профиль «Монтаж»»); второй щелчок двойного по ставшей выбранной ничего не запускает; через секунду выбранная — то же, что «Вернуть»")
     func chipAppliesArrangement() async {
         let rig = ModelRig()
         await rig.start()
@@ -39,7 +39,7 @@ struct ArrangementsWindowTests {
         #expect(!rig.displays.calls.contains(.applyNow), "мониторы стоят как надо — их не двигаем")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
         #expect(rig.model.activeArrangement?.name == "Монтаж")
-        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила профиль «Монтаж»", "\(rig.model.banner as Any)")
 
         await window.settle(200)
         #expect(await window.click("toolbar.arrangement.arr-edit"))  // второй щелчок того же двойного — уже по выбранной
@@ -64,7 +64,7 @@ struct ArrangementsWindowTests {
         #expect(rig.windows.calls.contains(.selectArrangement("arr-edit")))
         #expect(rig.displays.calls.filter { $0 == .applyNow }.count == 1, "сначала мониторы")
         #expect(restores(rig) == 1, "затем окна")
-        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила профиль «Монтаж»", "\(rig.model.banner as Any)")
 
         let stuck = ModelRig(display: DisplayLayerState(status: .differs(changes: 2), hasProfile: true, setIsComplete: true))
         stuck.displays.applyResult = .failed("macOS вернула своё положение мониторов")
@@ -74,7 +74,7 @@ struct ArrangementsWindowTests {
         #expect(stuck.windows.calls.contains(.selectArrangement("arr-edit")), "выбор сделан")
         #expect(restores(stuck) == 0, "мониторы не встали — окна не трогаем")
         #expect(stuck.model.activeArrangement?.name == "Монтаж", "выбор остаётся")
-        #expect(stuck.model.banner?.text == "Включила расстановку «Монтаж», но мониторы не встали: macOS вернула своё положение мониторов",
+        #expect(stuck.model.banner?.text == "Включила профиль «Монтаж», но мониторы не встали: macOS вернула своё положение мониторов",
                 "\(stuck.model.banner as Any)")
         #expect(stuck.model.banner?.tone == .bad)
     }
@@ -96,16 +96,16 @@ struct ArrangementsWindowTests {
         #expect(try #require(rig.model.activeArrangement).summary == "9 окон на 4 столах", "число окон — в подсказке")
     }
 
-    @Test("«Запомнить» при нескольких расстановках — коротко «Запомнила»: какую обновит, сказано в подсказке кнопки")
+    @Test("«Запомнить» при нескольких профилях — коротко «Запомнила в «Работа»»: куда легли окна; какой обновит, сказано и в подсказке кнопки")
     func rememberNamesArrangement() async {
         let rig = ModelRig()
         await rig.start()
         await rig.model.run(.remember)
-        #expect(rig.model.banner?.text == "Запомнила", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Запомнила в «Работа»", "\(rig.model.banner as Any)")
         rig.model.stop()
     }
 
-    @Test("«+» в шапке: мониторы, затем окна новой расстановкой «Третья»; она становится выбранной")
+    @Test("«+» в шапке: мониторы, затем окна новым профилем «Третий»; он становится выбранным")
     func newChipSavesArrangement() async {
         let rig = ModelRig()
         await rig.start()
@@ -113,11 +113,11 @@ struct ArrangementsWindowTests {
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
         #expect(await window.click("toolbar.arrangement.new"))
-        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третья")) })
+        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третий")) })
         await rig.model.waitForActions()
         #expect(rig.displays.calls.contains(.saveCurrentLayout), "раскладка экранов общая для расстановок — запоминается тоже")
-        #expect(rig.model.activeArrangement?.name == "Третья")
-        #expect(rig.model.banner?.text == "Запомнила как новую — «Третья»", "\(rig.model.banner as Any)")
+        #expect(rig.model.activeArrangement?.name == "Третий")
+        #expect(rig.model.banner?.text == "Создала профиль «Третий»", "\(rig.model.banner as Any)")
     }
 
     @Test("Без доступа к окнам новую расстановку не запомнить: «+» погашен, нажатие до службы не доходит")

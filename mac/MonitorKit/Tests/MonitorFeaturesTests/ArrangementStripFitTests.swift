@@ -177,7 +177,7 @@ struct ArrangementChipLookTests {
         let edit = try #require(busyStrip.chips.first { $0.id == "arr-edit" })
         let applying = ArrangementApply(id: "arr-edit", kind: .switching)
         let busy = ArrangementChipLook.make(chip: edit, strip: busyStrip, applying: applying, activity: .applyingArrangement)
-        #expect(busy.mark == .busy && busy.help == "Переключаю…" && busy.accessibilityLabel == "Монтаж, переключаю…")
+        #expect(busy.mark == .busy && busy.help == "Включаю…" && busy.accessibilityLabel == "Монтаж, включаю…")
         #expect(!busyStrip.enabled, "пока идёт действие, капсулы не нажать")
         let work = try #require(busyStrip.chips.first { $0.id == "arr-work" })
         #expect(ArrangementChipLook.make(chip: work, strip: busyStrip, applying: applying, activity: .applyingArrangement).mark == .check,
@@ -186,7 +186,7 @@ struct ArrangementChipLookTests {
                 "действие кончилось — «…» нет")
     }
 
-    @Test("Прежние мониторы — пунктир, приглушённо, без галочки (даже у выбранной там); подсказка — «Перенести на эти мониторы и включить «Вторая»»")
+    @Test("Прежние мониторы капсулами больше не идут: у новых мониторов без своих профилей полосы нет (их предлагает блок «Профили» один раз)")
     func predecessorChips() throws {
         let model = AppModel.showcase {
             $0.display = MonitorFixtures.replacedSetDisplay
@@ -195,17 +195,8 @@ struct ArrangementChipLookTests {
             $0.windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
             $0.profiles = ProfileRow.merge(display: MonitorFixtures.replacedSetProfiles(), windows: MonitorFixtures.replacedSetWindowProfiles())
         }
-        let strip = try #require(model.arrangementStrip)
-        #expect(strip.source == .predecessor(setID: MonitorFixtures.oldSetID) && !strip.offersNew)
-        let first = try #require(strip.chips.first)
-        let second = try #require(strip.chips.last)
-        #expect(first.isActive, "«Первая» была выбрана у прежних")
-        let firstLook = ArrangementChipLook.make(chip: first, strip: strip, applying: nil, activity: nil)
-        #expect(firstLook.dashed && !firstLook.selected && firstLook.mark == .none)
-        let look = ArrangementChipLook.make(chip: second, strip: strip, applying: nil, activity: nil)
-        #expect(look.help == "Перенести на эти мониторы и включить «Вторая»")
-        #expect(look.accessibilityLabel == "Вторая, с прежних мониторов")
-        #expect(second.command == .carryOverArrangements(from: MonitorFixtures.oldSetID, apply: "arr-second"))
+        #expect(model.arrangementStrip == nil)
+        #expect(model.carryOverSource?.arrangements.map(\.name) == ["Первая", "Вторая"])
     }
 
     @Test("Подсказки «+N» и «+»: кто за «+N»; что делает «+» или почему его не нажать")

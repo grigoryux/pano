@@ -43,8 +43,8 @@ public enum ActionHints {
         name.map { "Сначала решите про второй вход \($0)" } ?? "Сначала решите про второй вход монитора"
     }
 
-    /// Почему расстановки прежних мониторов сейчас не перенести (`ActionAvailability.carryOver` выключено); `nil` — нечего сказать.
-    /// Положение мониторов не запомнено — не причина: «Перенести» запомнит его само.
+    /// Почему профили прежних мониторов сейчас не взять (`ActionAvailability.carryOver` выключено); `nil` — нечего сказать.
+    /// Положение мониторов не запомнено — не причина: «Взять» запомнит его само.
     public static func carryOver(
         status: RestoreStatus, context: ActionContext, missing: StatusPresenter.MissingScreen? = nil, duplicate: String? = nil
     ) -> String? {
@@ -87,9 +87,10 @@ public enum ActionHints {
         }
         if context.displayBusy { return "Мониторы ещё подключаются" }
         if context.windowsBusy { return "Возвращаю окна — подождите" }
+        // Что нажать, говорит полоса вопроса над профилями («Выдать доступ…», «Открыть настройки»): подсказка называет шаг, а не панель.
         switch context.permission {
-        case .notGranted: return "Нужен доступ к окнам — откройте «Права»"
-        case .grantedToEarlierBuild: return "Включите доступ заново — откройте «Права»"
+        case .notGranted: return "Сначала выдайте доступ к окнам"
+        case .grantedToEarlierBuild: return "Сначала включите доступ к окнам заново"
         case .granted, .unknown: break
         }
         if !context.setIsComplete { return "Окна — когда подключатся все мониторы" }

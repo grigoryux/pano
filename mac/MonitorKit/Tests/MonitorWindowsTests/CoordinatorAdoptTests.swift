@@ -192,10 +192,10 @@ struct CoordinatorAdoptTests {
         await desktops.readingLatch.open()
         #expect(await adopting.value.outcome == .targetHasArrangements)
         let profile = try newSet(h)
-        #expect(profile.arrangements.map(\.name) == ["Первая"] && profile.activeArrangement?.records.count == 3)
+        #expect(profile.arrangements.map(\.name) == ["Первый"] && profile.activeArrangement?.records.count == 3)
     }
 
-    @Test("Пока «Запомнить» опрашивал окна, расстановки перенесли — снимок ложится новой «Третьей», перенесённые целы")
+    @Test("Пока «Запомнить» опрашивал окна, расстановки перенесли — снимок ложится новым «Третьим», перенесённые целы")
     func adoptionDuringSaveKeepsBoth() async throws {
         let w = world()
         let h = try Harness(mode: .shadow, document: w.document, windows: Scenario.arranged(), settings: slowStart())
@@ -207,8 +207,8 @@ struct CoordinatorAdoptTests {
         await h.desktop.scanLatch.open()
         #expect(await saving.value.outcome == .saved)
         let profile = try newSet(h)
-        #expect(profile.arrangements.map(\.name) == ["Первая", "Вторая", "Третья"])
-        #expect(profile.activeArrangement?.name == "Третья")
+        #expect(profile.arrangements.map(\.name) == ["Первая", "Вторая", "Третий"])
+        #expect(profile.activeArrangement?.name == "Третий")
         #expect(profile.arrangements[0].records.map(\.placement) == w.firstRecords.map(\.placement), "перенесённая «Первая» не переписана")
     }
 

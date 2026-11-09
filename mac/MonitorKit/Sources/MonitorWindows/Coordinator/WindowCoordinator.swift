@@ -536,9 +536,9 @@ public actor WindowCoordinator {
     private enum SaveTarget: Equatable {
         /// «Последнее хорошее» сейчас (только при открытых условиях снимка).
         case lastGood
-        /// «Запомнить»: выбранная расстановка; расстановок нет — первая, «Первая».
+        /// «Запомнить»: выбранная расстановка; расстановок нет — первая, «Первый».
         case activeArrangement
-        /// «Запомнить как новую»: новая расстановка с этим именем (пустое — «Расстановка N»).
+        /// «Запомнить как новую»: новая расстановка с этим именем (пустое — по порядку: «Третий»).
         case newArrangement(String)
     }
 
@@ -553,7 +553,7 @@ public actor WindowCoordinator {
 
     /// «Запомнить как новую»: тот же снимок всех рабочих столов, что у «Запомнить» (неоткрытые столы — перенос из ВЫБРАННОЙ сейчас
     /// расстановки, иначе из «последнего хорошего»), новой расстановкой с этим именем; она становится выбранной, прежняя цела.
-    /// Имя пустое — «Расстановка N»; длиннее 40 знаков — отказ до опроса окон.
+    /// Имя пустое — по порядку («Третий»); длиннее 40 знаков — отказ до опроса окон.
     public func saveNewArrangement(named name: String) async -> SaveReport {
         switch WindowArrangement.check(name: name) {
         case .tooLong: return SaveReport(outcome: .nameTooLong)
@@ -627,7 +627,7 @@ public actor WindowCoordinator {
             } else if let source {
                 profile.updateArrangement(source.id, records: records, at: date)
             } else {
-                profile.pin(records, at: date)  // расстановок не было: первая, «Первая»
+                profile.pin(records, at: date)  // расстановок не было: первая, «Первый»
             }
         }
         // Файл не записался — в памяти всё как было: иначе выбрана была бы расстановка, которой нет в файле, и после перезапуска
@@ -1581,6 +1581,9 @@ public actor WindowCoordinator {
             case .clamped: report.clamped += 1
             case .refused: report.refused += 1
             case .appUnresponsive: report.unresponsive += 1
+            }
+            if result.outcome == .refused || result.outcome == .appUnresponsive {
+                report.failedMoves.append(FailedMove(recordID: move.recordID, bundleID: move.bundleID, outcome: result.outcome))
             }
             if result.outcome == .moved || result.outcome == .clamped {
                 let landedFrame = result.finalFrame ?? move.to

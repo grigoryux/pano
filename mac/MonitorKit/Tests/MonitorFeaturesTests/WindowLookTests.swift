@@ -45,7 +45,7 @@ struct WindowToolbarSpecTests {
     }
 
     @MainActor
-    @Test("Новые мониторы, у прежних есть расстановки: их капсулы — переносом (нажатие переносит все и включает нажатую), без «+»")
+    @Test("Новые мониторы, у прежних есть профили: капсул нет (прежние — не капсулами); их предлагают один раз — «Взять» / «Не нужно»")
     func predecessorArrangements() throws {
         let model = AppModel.showcase {
             $0.display = MonitorFixtures.replacedSetDisplay
@@ -54,13 +54,17 @@ struct WindowToolbarSpecTests {
             $0.windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
             $0.profiles = ProfileRow.merge(display: MonitorFixtures.replacedSetProfiles(), windows: MonitorFixtures.replacedSetWindowProfiles())
         }
-        let strip = try #require(model.toolbarSpec.arrangements)
-        #expect(strip.source == .predecessor(setID: MonitorFixtures.oldSetID) && !strip.offersNew)
-        #expect(strip.chips.map(\.name) == ["Первая", "Вторая"])
-        #expect(strip.chips.map(\.command) == [
-            .carryOverArrangements(from: MonitorFixtures.oldSetID, apply: "arr-first"),
-            .carryOverArrangements(from: MonitorFixtures.oldSetID, apply: "arr-second"),
-        ])
+        #expect(model.toolbarSpec.arrangements == nil)
+        let source = try #require(model.carryOverSource)
+        #expect(source.setID == MonitorFixtures.oldSetID && source.arrangements.map(\.name) == ["Первая", "Вторая"])
+        let decided = AppModel.showcase {
+            $0.display = MonitorFixtures.replacedSetDisplay
+            $0.windows = MonitorFixtures.replacedSetWindowState
+            $0.canvas = MonitorFixtures.replacedSet
+            $0.windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
+            $0.settings.carryOverHandled = [MonitorFixtures.oldSetID]
+        }
+        #expect(decided.carryOverSource == nil, "решено — не предлагаем")
     }
 
     @MainActor

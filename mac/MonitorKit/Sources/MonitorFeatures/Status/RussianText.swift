@@ -31,9 +31,9 @@ public enum RussianText {
         "\(windows(number)) \(plural(number, one: "ждёт", few: "ждут", many: "ждут"))"
     }
 
-    /// «3 расстановки».
-    public static func arrangements(_ number: Int) -> String {
-        "\(number) \(plural(number, one: "расстановка", few: "расстановки", many: "расстановок"))"
+    /// «3 профиля» — сохранённые расстановки окон (в окне — «профиль»).
+    public static func profiles(_ number: Int) -> String {
+        "\(number) \(plural(number, one: "профиль", few: "профиля", many: "профилей"))"
     }
 
     /// Имена в кавычках через запятую, последнее — через «и»: «Первая» и «Вторая»; «Первая», «Вторая» и «Третья».

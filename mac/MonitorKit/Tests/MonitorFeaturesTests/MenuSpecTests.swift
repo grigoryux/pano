@@ -91,7 +91,7 @@ struct MenuSpecTests {
         #expect(enabled(spec(.noProfile, context)) == Self.always.union([Self.remember, Self.restore]))
     }
 
-    @Test("Нет права: состояние зовёт сразу «Выдать доступ…» (системный запрос); macOS забыла разрешение — «Открыть «Права»»; «Запомнить» и «Вернуть» работают по мониторам")
+    @Test("Нет права: состояние зовёт сразу «Выдать доступ…» (системный запрос); macOS забыла разрешение — «Открыть настройки»; «Запомнить» и «Вернуть» работают по мониторам")
     func needsPermission() {
         for permission in [PermissionState.notGranted, .grantedToEarlierBuild] {
             let status = RestoreStatus.needsPermission(permission == .notGranted ? .notGranted : .grantedToEarlierBuild)
@@ -102,8 +102,9 @@ struct MenuSpecTests {
                 #expect(action?.title == "Выдать доступ…" && action?.command == .requestPermission && action?.enabled == true,
                         "сразу системный запрос, без захода в «Права»")
             } else {
-                #expect(action?.title == "Открыть «Права»" && action?.command == .openWindow(.permissions) && action?.enabled == true,
-                        "запрос тут не поможет: строка только открывает окно, без многоточия")
+                #expect(action?.title == "Открыть настройки" && action?.command == .openAccessibilitySettings && action?.enabled == true,
+                        "запрос тут не поможет: строка открывает «Системные настройки», без многоточия")
+                #expect(action?.symbol == PanoIcon.access)
             }
         }
         #expect(spec(.idle).callToAction == nil, "без нужды строки нет")
@@ -115,7 +116,7 @@ struct MenuSpecTests {
         #expect(spec(.layoutDiffers(changes: 2), ActionContext(autoRestore: false)).callToAction == nil, "«Применить сейчас» = «Вернуть»")
         #expect(spec(.failed(.displayApplyFailed(reason: "панель не ответила"))).callToAction == nil, "«Повторить» = «Вернуть»")
         let unresponsive = spec(.failed(.axUnresponsive)).callToAction
-        #expect(unresponsive?.command == .openWindow(.permissions) && unresponsive?.title == "Открыть «Права»")
+        #expect(unresponsive?.command == .recheckPermission && unresponsive?.title == "Проверить доступ" && unresponsive?.symbol == PanoIcon.access)
         for status in [RestoreStatus.failed(.windowLayer(reason: "файл записан более новой версией")), .failed(.displayLayer(reason: NotConnected.displaysReason))] {
             let action = spec(status).callToAction
             #expect(action?.command == .relaunch && action?.title == "Перезапустить PANO", "\(status)")
@@ -210,10 +211,15 @@ struct MenuSpecTests {
         #expect(!can(.failed(.displayApplyFailed(reason: "x")), ActionContext(hasLayoutProfile: false)))
     }
 
-    @Test("Таблица: «Перенести» — без доступа к окнам можно; нельзя, пока мониторы меняются, не узнаны, второй вход не решён, набор неполный или мониторы не встали")
+    @Test("Таблица: «Взять» профили прежних мониторов — без доступа к окнам можно; нельзя, пока мониторы меняются, не узнаны, второй вход не решён, набор неполный или мониторы не встали; «Не нужно» — всегда")
     func carryOverAvailability() {
         func can(_ status: RestoreStatus, _ context: ActionContext) -> Bool {
-            ActionAvailability.make(status: status, context: context).isEnabled(.carryOverArrangements(from: "old", apply: nil))
+            ActionAvailability.make(status: status, context: context).isEnabled(.carryOverArrangements(from: "old"))
+        }
+        for (_, status) in MonitorFixtures.allStatuses(now: now) {
+            for context in [ActionContext(), ActionContext(displayBusy: true), ActionContext(duplicateUndecided: true)] {
+                #expect(ActionAvailability.make(status: status, context: context).isEnabled(.declineCarryOver("old")), "отказ — решение владельца")
+            }
         }
         #expect(can(.noProfile, ActionContext(hasLayoutProfile: false, hasWindowProfile: false)))
         #expect(can(.needsPermission(.notGranted), ActionContext(permission: .notGranted, hasLayoutProfile: false)), "окна не двигаются — доступ не нужен")
@@ -248,9 +254,10 @@ struct MenuSpecTests {
 
         let carry = StatusPresenter.present(.noProfile, now: now, carryOver: .init(setID: "old", names: ["Первая"]))
         let carryMenu = MenuSpec.make(status: .noProfile, presentation: carry, context: ActionContext(hasLayoutProfile: false, hasWindowProfile: false))
-        #expect(carryMenu.callToAction?.title == "Перенести" && carryMenu.callToAction?.command == .carryOverArrangements(from: "old", apply: nil))
+        #expect(carryMenu.callToAction?.title == "Взять" && carryMenu.callToAction?.command == .carryOverArrangements(from: "old"))
         #expect(carryMenu.callToAction?.symbol == PanoIcon.profiles && carryMenu.callToAction?.enabled == true)
-        #expect(carryMenu.secondaryAction == nil)
+        #expect(carryMenu.secondaryAction?.title == "Не нужно" && carryMenu.secondaryAction?.command == .declineCarryOver("old"))
+        #expect(carryMenu.secondaryAction?.enabled == true)
     }
 
     @Test("Доступность действий одна для панели и окна: пункты панели совпадают с `ActionAvailability`")

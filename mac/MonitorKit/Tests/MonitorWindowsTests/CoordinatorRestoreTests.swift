@@ -377,6 +377,41 @@ struct CoordinatorRestoreTests {
         #expect(h.desktop.moveCalls.count == 3)
     }
 
+    @Test("Итог прохода называет невернувшиеся окна по одному: отказ приложения, свёрнутое, программа закрыта; вернувшиеся и «уже на месте» — нет; в журнале — только числа")
+    func reportNamesMissedWindows() async throws {
+        // Три окна заметок сгребены на ноутбук: первое откажется двигаться, второе свёрнуто; четвёртая запись — программы, которая закрыта.
+        var windows = dumped
+        windows[1].isMinimized = true
+        let closedApp = "com.example.closed"
+        var records = Scenario.records()
+        let closed = Fixture.record(closedApp, title: "Закрыто", slot: Fixture.left, frame: Fixture.frame(on: Fixture.left, x: 50, y: 50, width: 400, height: 300))
+        records.append(closed)
+        let h = try Harness(mode: .shadow, document: Scenario.document(lastGood: records), windows: windows)
+        h.desktop.setRefusing(1, true)
+        await h.verify()
+        let report = await h.coordinator.restoreNow(dryRun: false)
+        #expect(report.outcome == .applied && report.moved == 1 && report.refused == 1, "\(report)")
+        let missed = report.missed
+        #expect(missed.count == 3, "\(missed)")
+        #expect(missed.first { $0.recordID == records[0].id } == MissedRecord(recordID: records[0].id, bundleID: Scenario.app, reason: .move(.refused)))
+        #expect(missed.first { $0.recordID == records[1].id } == MissedRecord(recordID: records[1].id, bundleID: Scenario.app, reason: .skipped(.minimized)))
+        #expect(missed.first { $0.recordID == closed.id } == MissedRecord(recordID: closed.id, bundleID: closedApp, reason: .pending(.appNotRunning)))
+        #expect(!missed.contains { $0.recordID == records[2].id }, "вернувшееся окно — не в списке")
+        #expect(report.failedMoves == [FailedMove(recordID: records[0].id, bundleID: Scenario.app, outcome: .refused)])
+
+        let again = await h.coordinator.restoreNow(dryRun: true)
+        #expect(!again.missed.contains { $0.recordID == records[2].id }, "стоящее на месте («уже на месте») — не «не вернулось»")
+        #expect(again.missed.contains { $0.reason == .pending(.appNotRunning) }, "сухой прогон называет те же отложенные")
+        // Журнал — только числа: идентификаторов приложений невернувшихся окон в нём нет.
+        let journal = h.events.events.map { "\($0.kind) \($0.fields)" }.joined(separator: "\n")
+        #expect(!journal.contains(closedApp) && !journal.contains(Scenario.app), "\(journal)")
+    }
+
+    @Test("Пропуски «уже на месте» и «владелец сдвинул сам» окно не оставляют; свёрнутое, во весь экран и исчерпанные попытки — оставляют")
+    func skipReasonsThatLeaveWindowsBehind() {
+        #expect(PlanSkipReason.allCases.filter(\.leavesWindowBehind) == [.minimized, .fullScreen, .attemptLimit])
+    }
+
     /// Записи просят окна меньше минимума приложения (300×200), а сами окна сейчас больше (800×600 и больше).
     private func smallRecordsHarness(minimum: CGSize? = CGSize(width: 500, height: 400)) throws -> Harness {
         let small = Scenario.arranged().map { window -> WindowRecord in

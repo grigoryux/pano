@@ -17,11 +17,11 @@ private func records(_ count: Int, tag: String, x: CGFloat = 0) -> [WindowRecord
 struct ArrangementProfileTests {
     private let t0 = Date(timeIntervalSince1970: 1_760_000_000)
 
-    @Test("«Запомнить» без расстановок создаёт первую — «Первая», выбранную; дальше «Запомнить» обновляет ВЫБРАННУЮ")
+    @Test("«Запомнить» без расстановок создаёт первую — «Первый» (профиль), выбранную; дальше «Запомнить» обновляет ВЫБРАННУЮ")
     func pinCreatesThenUpdatesTheSelected() {
         var profile = WindowProfile(fingerprint: "set-A")
         profile.pin(records(2, tag: "a"), at: t0)
-        #expect(profile.arrangements.map(\.name) == ["Первая"])
+        #expect(profile.arrangements.map(\.name) == ["Первый"])
         #expect(profile.activeArrangement?.records == profile.pinned && profile.pinnedAt == t0)
         let second = profile.addArrangement(named: "Вечер", records: records(1, tag: "b"), at: t0.addingTimeInterval(10))
         profile.pin(records(3, tag: "c"), at: t0.addingTimeInterval(20))
@@ -110,11 +110,13 @@ struct ArrangementProfileTests {
         #expect(WindowArrangement.check(name: String(repeating: "ж", count: 40)) == .valid(String(repeating: "ж", count: 40)))
         #expect(WindowArrangement.check(name: String(repeating: "ж", count: 41)) == .tooLong)
         let existing = [
-            WindowArrangement(name: "Первая", records: [], savedAt: nil), WindowArrangement(name: "Третья", records: [], savedAt: nil),
+            WindowArrangement(name: "Первый", records: [], savedAt: nil), WindowArrangement(name: "третий", records: [], savedAt: nil),
         ]
-        #expect(WindowArrangement.defaultName(among: existing) == "Четвёртая", "третья по счёту, «Третья» занята — следующая")
-        #expect(WindowArrangement.defaultName(among: [WindowArrangement(name: "Работа", records: [], savedAt: nil)]) == "Вторая")
-        #expect(WindowArrangement.defaultName(among: []) == "Первая")
+        #expect(WindowArrangement.defaultName(among: existing) == "Четвёртый", "третий по счёту, «третий» занят (без учёта регистра) — следующий")
+        #expect(WindowArrangement.defaultName(among: [WindowArrangement(name: "Работа", records: [], savedAt: nil)]) == "Второй")
+        #expect(WindowArrangement.defaultName(among: []) == "Первый")
+        let legacy = [WindowArrangement(name: "Первая", records: [], savedAt: nil), WindowArrangement(name: "Вторая", records: [], savedAt: nil)]
+        #expect(WindowArrangement.defaultName(among: legacy) == "Третий", "прежние «Первая» и «Вторая» остаются, новый — «Третий»")
     }
 }
 

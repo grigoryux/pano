@@ -34,7 +34,7 @@ public struct ActionContext: Sendable, Equatable {
     /// пустой ключ, слой откажет), вернуть — тоже (набор неполный); помогает только его кабель.
     public var monitorUnrecognized: Bool
     /// На холсте второй вход монитора, о котором владелец ещё не решил (`CanvasMonitor.isUndecidedDuplicate`): набор запоминается и
-    /// расстановки переносятся только после решения — «Спрятать» или «Это другой монитор» (иначе второй вход попал бы в набор своим
+    /// профили прежних мониторов берутся только после решения — «Спрятать» или «Это другой монитор» (иначе второй вход попал бы в набор своим
     /// монитором).
     public var duplicateUndecided: Bool
 
@@ -88,11 +88,11 @@ public struct ActionAvailability: Sendable, Equatable {
     public var remember: Bool
     /// «Вернуть» (раскладка, затем окна): доступно, когда есть что возвращать — раскладку или окна.
     public var restore: Bool
-    /// Нажатие на капсулу расстановки (выбрать и поставить всё, как в ней): нужны доступ к окнам, полный набор и окна набора; мониторы
-    /// стоят не так или не встали прошлый раз — капсула сначала ставит их, если положение мониторов запомнено.
+    /// Нажатие на карточку профиля (выбрать и поставить всё, как в нём): нужны доступ к окнам, полный набор и окна набора; мониторы
+    /// стоят не так или не встали прошлый раз — карточка сначала ставит их, если положение мониторов запомнено.
     public var applyArrangement: Bool
-    /// «Перенести» расстановки прежних мониторов: доступа к окнам не нужно (окна не двигаются), но набор — полный, мониторы узнаны и про
-    /// второй вход решено.
+    /// «Взять» профили прежних мониторов: доступа к окнам не нужно (окна не двигаются), но набор — полный, мониторы узнаны и про второй
+    /// вход решено.
     public var carryOver: Bool
     /// «Спрятать», «Это другой монитор», «Показать» у второго входа монитора: мониторы не в движении и PANO их видит.
     public var decideDuplicate: Bool
@@ -162,7 +162,7 @@ public struct ActionAvailability: Sendable, Equatable {
             writeCheck: displaysUsable && context.hasLayoutProfile && context.setIsComplete,
             // Раскладку набора не стирают, пока слой экранов в движении: набор и раскладка в эту секунду меняются.
             deleteProfile: !displayBusy && !layerDown,
-            // Капсула ставит и мониторы (если стоят не так): после неудачного применения — только когда их положение запомнено.
+            // Карточка профиля ставит и мониторы (если стоят не так): после неудачного применения — только когда их положение запомнено.
             applyArrangement: displaysUsable && !windowsBusy && !windowsBroken && context.permission == .granted && context.setIsComplete
                 && context.hasWindowProfile && (!applyFailed || context.hasLayoutProfile),
             carryOver: displaysUsable && !applyFailed && !windowsBroken && !context.monitorUnrecognized && !context.duplicateUndecided
@@ -182,11 +182,12 @@ public struct ActionAvailability: Sendable, Equatable {
         case .applyWindows: applyWindows
         case .undo: undo
         case .setAutoRestore: autoRestore
-        // Новая расстановка — как «Запомнить» (окна пишутся следом); разрешение — как сохранить раскладку. Право на окна и набор
-        // проверяют модель и слой.
-        case .saveNewArrangement: remember
+        // Новый профиль и «Запомнить сюда» — как «Запомнить» (окна пишутся следом); разрешение — как сохранить раскладку. Право на окна
+        // и набор проверяют модель и слой. «Не нужно» — решение владельца, его можно всегда.
+        case .createProfile, .rememberInto: remember
         case .applyArrangement: applyArrangement
         case .carryOverArrangements: carryOver
+        case .declineCarryOver: true
         case .hideDuplicate, .notDuplicate, .showDuplicate: decideDuplicate
         case .setMode: saveLayout
         case .startDisplayLink, .installDisplayLink, .openScreenRecordingSettings, .openMenuBarSettings: true
@@ -333,14 +334,14 @@ public struct MenuSpec: Equatable, Sendable {
 
     private static func callToActionSymbol(_ command: AppCommand) -> String {
         switch command {
-        case .openWindow(.permissions): PanoIcon.access
+        case .openWindow(.permissions), .openAccessibilitySettings, .recheckPermission: PanoIcon.access
         case .relaunch: PanoIcon.relaunch
         case .restore: PanoIcon.restore
         case .startDisplayLink, .installDisplayLink: PanoIcon.displayLink
         case .openScreenRecordingSettings, .openMenuBarSettings: PanoIcon.settings
         case .hideDuplicate, .showDuplicate: PanoIcon.duplicate
         case .notDuplicate: PanoIcon.externalDisplay
-        case .carryOverArrangements: PanoIcon.profiles
+        case .carryOverArrangements, .declineCarryOver: PanoIcon.profiles
         default: "arrow.right"
         }
     }

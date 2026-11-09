@@ -38,7 +38,7 @@ struct ProfilesPane: View {
                 // перенос прежних — «Запомнить» в этом случае переносит их и добавляет окна сейчас третьей.
                 if carryOver == nil {
                     Button {
-                        model.perform(.saveNewArrangement)
+                        model.perform(.createProfile(name: ""))
                     } label: {
                         Label(model.activity == .savingArrangement ? Activity.savingArrangement.title : "Новая расстановка",
                               systemImage: model.activity == .savingArrangement ? PanoIcon.busy : "plus")
@@ -149,7 +149,7 @@ private struct CarryOverBlock: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button(busy ? Activity.carryingOver.title : "Перенести") {
-                        model.perform(.carryOverArrangements(from: source.setID, apply: nil))
+                        model.perform(.carryOverArrangements(from: source.setID))
                     }
                     .buttonStyle(.bordered)
                     .fixedSize()

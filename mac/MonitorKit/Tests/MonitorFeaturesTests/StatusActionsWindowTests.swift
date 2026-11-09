@@ -7,9 +7,10 @@ import Testing
 @testable import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Второй вход монитора и перенос расстановок в окне «как человек» (владелец 07.11.2026): «TriFold-M подключён дважды» — «Спрятать» синей
-// кнопкой под состоянием и «Это другой монитор» тихой ссылкой рядом; «Новые мониторы · Перенести …?» — «Перенести»; в «Расстановках» —
-// «С прежних мониторов» и «Перенести»; в «Настройках» — «Второй вход TriFold-M спрятан · Показать». Синяя кнопка на странице одна.
+// Второй вход монитора и профили прежних мониторов в окне «как человек» (владелец 07.11.2026, слова — 09.11.2026): «TriFold-M подключён
+// дважды» — «Спрятать» синей кнопкой под состоянием и «Это другой монитор» тихой ссылкой рядом; «Новые мониторы · Взять …?» — «Взять» и
+// тихое «Не нужно»; в «Расстановках» — «С прежних мониторов» и «Перенести»; в «Настройках» — «Второй вход TriFold-M спрятан · Показать».
+// Синяя кнопка на странице одна.
 // Нажатия — настоящими событиями мыши в невидимом окне; каждое доходит до службы ровно раз.
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -241,13 +242,13 @@ struct StatusActionsWindowTests {
         await rig.model.waitForActions()
         #expect(adopts(rig) == [.adoptArrangements(F.oldSetID, nil)])
         #expect(!rig.windows.calls.contains(.restoreNow(dryRun: false)), "окна не двигаются")
-        #expect(rig.model.banner?.text == "Перенесла «Первая» и «Вторая»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Перенесла профили «Первая» и «Вторая»", "\(rig.model.banner as Any)")
         #expect(await window.gone("arrangements.carryOver"), "перенесли — блока нет, расстановки свои")
         #expect(await window.frame("arrangements.new") != nil)
         #expect(rig.model.arrangements.map(\.name) == ["Первая", "Вторая"])
     }
 
-    @Test("«Новые мониторы · Перенести расстановки «Первая» и «Вторая»?»: «Перенести» — единственная синяя; пока переносит — «Переношу…», второе нажатие не доходит; перенос один раз")
+    @Test("«Новые мониторы · Взять профили «Первая» и «Вторая»?»: «Взять» — единственная синяя; пока переносит — «Переношу…», второе нажатие не доходит; перенос один раз")
     func carryOverFromTheStatus() async throws {
         let rig = ModelRig(display: F.replacedSetDisplay, windows: F.replacedSetWindowState)
         rig.displays.monitors = F.replacedSet
@@ -259,10 +260,10 @@ struct StatusActionsWindowTests {
         await window.settle(400)
         let presentation = rig.model.presentation
         #expect(presentation.title == "Новые мониторы")
-        #expect(presentation.subtitle == "Перенести расстановки «Первая» и «Вторая»?")
-        #expect(presentation.callToAction == StatusCallToAction(title: "Перенести", command: .carryOverArrangements(from: F.oldSetID, apply: nil)))
+        #expect(presentation.subtitle == "Взять профили «Первая» и «Вторая»?")
+        #expect(presentation.callToAction == StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: F.oldSetID)))
         let main = HeroButtons.prominent(status: rig.model.status, presentation: presentation)
-        #expect(!main.remember && !main.restore, "«Запомнить» не синяя: синяя — «Перенести»")
+        #expect(!main.remember && !main.restore, "«Запомнить» не синяя: синяя — «Взять»")
 
         #expect(await window.click("status.callToAction"))
         #expect(await eventually { rig.displays.calls.contains(.saveCurrentLayout) }, "мониторы ещё не запомнены — сначала они")
@@ -278,7 +279,27 @@ struct StatusActionsWindowTests {
         await rig.model.waitForActions()
         #expect(adopts(rig) == [.adoptArrangements(F.oldSetID, nil)])
         #expect(calls(rig, .saveCurrentLayout) == 1, "второе нажатие ничего не запустило")
-        #expect(rig.model.banner?.text == "Перенесла «Первая» и «Вторая»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Перенесла профили «Первая» и «Вторая»", "\(rig.model.banner as Any)")
+        #expect(rig.store.load().carryOverHandled == [F.oldSetID], "взяли — предложение решено навсегда")
+    }
+
+    @Test("«Не нужно» под «Новые мониторы» — настоящим нажатием: предложение уходит и решено навсегда (в настройках), ничего не переносится и не запоминается")
+    func declineCarryOverFromTheStatus() async throws {
+        let rig = ModelRig(display: F.replacedSetDisplay, windows: F.replacedSetWindowState)
+        rig.displays.monitors = F.replacedSet
+        rig.displays.profileList = F.replacedSetProfiles()
+        rig.windows.infoList = F.replacedSetWindowProfiles()
+        await rig.start()
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle(400)
+        #expect(rig.model.presentation.secondaryAction == StatusCallToAction(title: "Не нужно", command: .declineCarryOver(F.oldSetID)))
+        #expect(await window.click("status.secondaryAction"))
+        #expect(await eventually { rig.model.carryOverSource == nil })
+        await rig.model.waitForActions()
+        #expect(rig.store.load().carryOverHandled == [F.oldSetID])
+        #expect(adopts(rig).isEmpty && !rig.displays.calls.contains(.saveCurrentLayout), "отказ ничего не переносит и не запоминает")
+        #expect(rig.model.presentation.title == "Мониторы ещё не запомнены", "\(rig.model.presentation.title)")
     }
 
     // MARK: Одна синяя кнопка

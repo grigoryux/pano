@@ -44,10 +44,11 @@ public enum Activity: Sendable, Hashable {
     case undoing
     case deleting
     case checkingWrite
+    /// «Новый профиль»: мониторы и окна сейчас — новым профилем.
     case savingArrangement
-    /// Нажатие на капсулу расстановки: выбрать (если другая) и поставить всё, как в ней. Какая и как — `AppModel.applyingArrangement`.
+    /// Нажатие на карточку профиля: выбрать (если другой) и поставить всё, как в нём. Какой и как — `AppModel.applyingArrangement`.
     case applyingArrangement
-    /// «Перенести» расстановки прежних мониторов (и, с серой капсулы, сразу включить одну).
+    /// «Взять» профили прежних мониторов.
     case carryingOver
     /// «Спрятать» второй вход монитора (до 20 с: видеоповтор, пока macOS его не примет).
     case hidingDuplicate
@@ -70,7 +71,7 @@ public enum Activity: Sendable, Hashable {
         case .deleting: "Удаляю…"
         case .checkingWrite: "Проверяю мониторы…"
         case .savingArrangement: "Запоминаю…"
-        case .applyingArrangement: "Переключаю…"
+        case .applyingArrangement: "Включаю…"
         case .carryingOver: "Переношу…"
         case .hidingDuplicate: "Прячу…"
         case .showingDuplicate: "Показываю…"
@@ -81,18 +82,18 @@ public enum Activity: Sendable, Hashable {
     }
 }
 
-/// Какую расстановку сейчас ставят нажатием на её капсулу (её капсула говорит, что идёт) и как.
+/// С каким профилем сейчас что-то делают по нажатию (его карточка говорит, что идёт) и что.
 public struct ArrangementApply: Sendable, Equatable {
     public enum Kind: Sendable, Equatable {
-        /// Другая расстановка: выбрать и поставить всё, как в ней.
+        /// Другой профиль: выбрать и поставить всё, как в нём.
         case switching
-        /// Выбранная: то же, что «Вернуть».
+        /// Выбранный: то же, что «Вернуть».
         case reapplying
-        /// Перенос с прежних мониторов (с серой капсулы — и сразу включить её копию).
-        case carryingOver
+        /// «Запомнить сюда»: выбрать, не двигая окна, и запомнить в него, как всё стоит сейчас.
+        case remembering
     }
 
-    /// Номер расстановки, чья капсула занята: при переносе — нажатая серая, а когда расстановки уже перенесены — выбранная копия.
+    /// Номер профиля (расстановки), чья карточка занята.
     public var id: String
     public var kind: Kind
 
@@ -101,12 +102,12 @@ public struct ArrangementApply: Sendable, Equatable {
         self.kind = kind
     }
 
-    /// Надпись занятой капсулы.
+    /// Надпись занятой карточки.
     public var title: String {
         switch kind {
-        case .switching: "Переключаю…"
+        case .switching: "Включаю…"
         case .reapplying: "Возвращаю…"
-        case .carryingOver: "Переношу…"
+        case .remembering: "Запоминаю…"
         }
     }
 }
@@ -114,13 +115,13 @@ public struct ArrangementApply: Sendable, Equatable {
 /// Тексты итогов действий — коротко (владелец 22.10.2026): удача — два-три слова от лица программы («Запомнила», «Вернула на места»),
 /// подробности — только у неудачи. Если служба прислала свой текст — берём его, иначе составляем обычную фразу.
 enum ActionMessages {
-    /// Итог «Запомнить как новую»: «Запомнила как новую — «Третья»».
-    static func arrangementSaved(_ result: ActionResult, name: String) -> (text: String, tone: StatusTone) {
+    /// Итог «Новый профиль»: «Создала профиль «Третий»».
+    static func profileCreated(_ result: ActionResult, name: String) -> (text: String, tone: StatusTone) {
         switch result.kind {
-        case .done: return ("Запомнила как новую — «\(name)»", .good)
+        case .done: return ("Создала профиль «\(name)»", .good)
         case .nothingToDo: return ("Окон нет — запоминать нечего", .neutral)
-        case .refused: return ("Не запомнила — " + (result.message ?? "сейчас нельзя"), .attention)
-        case .failed: return ("Не запомнила — " + (result.message ?? "не вышло"), .bad)
+        case .refused: return ("Не создала профиль — " + (result.message?.lowercasedFirst ?? "сейчас нельзя"), .attention)
+        case .failed: return ("Не создала профиль — " + (result.message?.lowercasedFirst ?? "не вышло"), .bad)
         }
     }
 
@@ -144,23 +145,23 @@ enum ActionMessages {
         }
     }
 
-    /// Итог включения другой расстановки (выбрать и поставить окна): «Включила расстановку «Вторая»». Имя — со словом «расстановку»:
-    /// имя от владельца по падежам не склонить («включила «Монтаж»» звучало бы криво).
+    /// Итог включения другого профиля (выбрать и поставить окна): «Включила профиль «Вечер»». Имя — со словом «профиль»: имя от
+    /// владельца по падежам не склонить («включила «Монтаж»» звучало бы криво).
     static func switched(_ report: WindowRestoreReport, name: String, autoRestore: Bool) -> (text: String, tone: StatusTone) {
-        let head = "Включила расстановку «\(name)»"
+        let head = "Включила профиль «\(name)»"
         if let refusal = report.refusal { return (head + ", но окна не сдвинула: " + refusal.lowercasedFirst, .attention) }
         let windows = applyWindows(report, autoRestore: autoRestore)
         if windows.tone == .good || windows.tone == .neutral { return (head, .good) }
         return (head + ": " + windows.text.lowercasedFirst, windows.tone)
     }
 
-    /// Итог нажатия на капсулу ДРУГОЙ расстановки по шагам «Вернуть» (`AppModel.restoreSteps`): мониторы не встали — выбор остаётся, окна
-    /// не тронуты, и текст так и говорит («Включила расстановку «Вторая», но мониторы не встали: …»); окна не тронуты по другой причине —
+    /// Итог нажатия на карточку ДРУГОГО профиля по шагам «Вернуть» (`AppModel.restoreSteps`): мониторы не встали — выбор остаётся, окна
+    /// не тронуты, и текст так и говорит («Включила профиль «Вечер», но мониторы не встали: …»); окна не тронуты по другой причине —
     /// почему.
     static func switched(
         layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String?, name: String, autoRestore: Bool
     ) -> (text: String, tone: StatusTone) {
-        let head = "Включила расстановку «\(name)»"
+        let head = "Включила профиль «\(name)»"
         guard layout.isSuccess else { return (head + ", но мониторы не встали: " + monitorsReason(layout), layout.kind == .failed ? .bad : .attention) }
         guard let windows else {
             return (head + ", но окна не сдвинула: " + (windowsSkipped ?? "доступ к окнам ещё не проверен").lowercasedFirst, .attention)
@@ -174,66 +175,28 @@ enum ActionMessages {
         return layout.kind == .refused ? "сейчас нельзя" : "macOS не дала"
     }
 
-    // MARK: Перенос расстановок с прежних мониторов
+    // MARK: Профили прежних мониторов
 
-    /// Что перенесено: две — по именам («Первая» и «Вторая»), одна — «расстановку «Первая»», три и больше — числом («3 расстановки»).
-    /// Имён нет (их не прочитали) — числом.
+    /// Что перенесено: один — «профиль «Первая»», два — «профили «Первая» и «Вторая»», три и больше — числом («3 профиля»). Имён нет
+    /// (их не прочитали) — числом.
     static func carried(_ names: [String], count: Int? = nil) -> String {
-        if names.count == 1 { return "расстановку «\(names[0])»" }
-        if names.count == 2 { return RussianText.quotedNames(names) }
-        return RussianText.arrangements(names.isEmpty ? count ?? 0 : names.count)
+        if names.count == 1 { return "профиль «\(names[0])»" }
+        if names.count == 2 { return "профили " + RussianText.quotedNames(names) }
+        return RussianText.profiles(names.isEmpty ? count ?? 0 : names.count)
     }
 
-    /// Итог «Перенести»: «Перенесла «Первая» и «Вторая»».
+    /// Итог «Взять»: «Перенесла профили «Первая» и «Вторая»».
     static func carriedOver(names: [String], count: Int? = nil) -> (text: String, tone: StatusTone) {
         ("Перенесла " + carried(names, count: count), .good)
     }
 
-    /// «Перенести» не вышло: «Не перенесла — у этих мониторов уже есть свои расстановки».
+    /// «Взять» не вышло: «Не перенесла — у этих мониторов уже есть свои профили».
     static func notCarriedOver(_ result: ActionResult) -> (text: String, tone: StatusTone) {
         switch result.kind {
         case .done, .nothingToDo: ("Переносить нечего", .neutral)
         case .refused: ("Не перенесла — " + (result.message?.lowercasedFirst ?? "сейчас нельзя"), .attention)
         case .failed: ("Не перенесла — " + (result.message?.lowercasedFirst ?? "не вышло"), .bad)
         }
-    }
-
-    /// Итог серой капсулы — перенести и сразу включить её: «Перенесла и включила «Вторая»». Расстановки перенесены в любом случае;
-    /// мониторы не встали или окна не тронуты — так и сказано.
-    static func carriedOverAndApplied(
-        name: String, layout: ActionResult, windows: WindowRestoreReport?, windowsSkipped: String?, autoRestore: Bool
-    ) -> (text: String, tone: StatusTone) {
-        guard layout.isSuccess else { return ("Перенесла, но мониторы не встали: " + monitorsReason(layout), layout.kind == .failed ? .bad : .attention) }
-        guard let windows else {
-            return ("Перенесла, а окна не сдвинула: " + (windowsSkipped ?? "доступ к окнам ещё не проверен").lowercasedFirst, .attention)
-        }
-        if let refusal = windows.refusal { return ("Перенесла, а окна не сдвинула: " + refusal.lowercasedFirst, .attention) }
-        let head = "Перенесла и включила «\(name)»"
-        let moved = applyWindows(windows, autoRestore: autoRestore)
-        if moved.tone == .good || moved.tone == .neutral { return (head, .good) }
-        return (head + ": " + moved.text.lowercasedFirst, moved.tone)
-    }
-
-    /// Итог «Запомнить», когда у прежних мониторов есть расстановки: мониторы, перенос, затем окна сейчас — новой расстановкой
-    /// («Запомнила и перенесла «Первая» и «Вторая»»). Окна сейчас не запомнились — главное в начале.
-    static func rememberedCarryingOver(names: [String], windows: ActionResult?, permission: PermissionState) -> (text: String, tone: StatusTone) {
-        let carried = carried(names)
-        guard let windows else {
-            let reason = permission == .granted ? "" : ": нужен доступ"
-            return ("Запомнила мониторы и перенесла \(carried), а окна — нет\(reason)", .attention)
-        }
-        guard windows.isSuccess else {
-            let reason = windows.message.map { ": " + StatusPresenter.capitalized($0).lowercasedFirst } ?? ""
-            return ("Запомнила мониторы и перенесла \(carried), а окна — нет\(reason)", .attention)
-        }
-        return ("Запомнила и перенесла \(carried)", .good)
-    }
-
-    /// «Запомнить» запомнило мониторы, а расстановки прежних мониторов не перенеслись: окна тогда не запоминаются (иначе перенос был бы
-    /// уже невозможен) — следующее «Запомнить» или «Перенести» повторит.
-    static func rememberedWithoutCarryOver(_ adoption: ActionResult) -> (text: String, tone: StatusTone) {
-        let reason = adoption.message.map { ": " + StatusPresenter.capitalized($0).lowercasedFirst } ?? ""
-        return ("Запомнила мониторы, а расстановки не перенесла" + reason, adoption.kind == .failed ? .bad : .attention)
     }
 
     // MARK: Второй вход монитора
@@ -311,9 +274,9 @@ enum ActionMessages {
         case (.undo, .done): return ("Отменила", tone)
         case (.undo, .nothingToDo): return ("Отменять нечего", tone)
         case (.undo, .refused): return ("Сейчас не отменить", tone)
-        case (.profile, .done): return ("Удалила набор мониторов", tone)
-        case (.profile, .nothingToDo): return ("Такого набора уже нет", tone)
-        case (.profile, .refused): return ("Набор сейчас не удалить", tone)
+        case (.profile, .done): return ("Забыла эти мониторы", tone)
+        case (.profile, .nothingToDo): return ("Эти мониторы уже забыты", tone)
+        case (.profile, .refused): return ("Сейчас не забыть", tone)
         case (.arrangement, .done): return ("Готово", tone)
         case (.arrangement, .nothingToDo): return ("Менять нечего", tone)
         case (.arrangement, .refused): return ("Сейчас не получится", tone)
@@ -323,15 +286,18 @@ enum ActionMessages {
             case .layout: return ("Не вышло запомнить мониторы\(reason)", tone)
             case .windows: return ("Не вышло с окнами\(reason)", tone)
             case .undo: return ("Не вышло отменить\(reason)", tone)
-            case .profile: return ("Не вышло удалить набор\(reason)", tone)
-            case .arrangement: return ("Не вышло с расстановкой\(reason)", tone)
+            case .profile: return ("Не вышло забыть мониторы\(reason)", tone)
+            case .arrangement: return ("Не вышло с профилем\(reason)", tone)
             }
         }
     }
 
-    /// Итог «Запомнить»: мониторы и окна одним словом — «Запомнила». Окна не запомнились — главное в начале: «Запомнила мониторы, а
-    /// окна — нет: …».
-    static func remembered(layout: ActionResult, windows: ActionResult?, permission: PermissionState) -> (text: String, tone: StatusTone) {
+    /// Итог «Запомнить»: мониторы и окна — в выбранный профиль, «Запомнила в «Работа»»; профилей не было и появился первый — «Создала
+    /// профиль «Первый»»; имени нет — «Запомнила». Окна не запомнились — главное в начале: «Запомнила мониторы, а окна — нет: …».
+    /// - Parameter profile: имя профиля, в который легли окна (после записи); `created` — его создало это «Запомнить».
+    static func remembered(
+        layout: ActionResult, windows: ActionResult?, permission: PermissionState, profile: String? = nil, created: Bool = false
+    ) -> (text: String, tone: StatusTone) {
         guard layout.isSuccess else { return text(for: layout, subject: .layout) }
         guard let windows else {
             // Окна не запоминались: нет права (самое частое) — сказать прямо, чтобы владелец знал, что окна не запомнены.
@@ -339,7 +305,8 @@ enum ActionMessages {
         }
         switch windows.kind {
         case .done, .nothingToDo:
-            return ("Запомнила", .good)
+            guard let profile else { return ("Запомнила", .good) }
+            return (created ? "Создала профиль «\(profile)»" : "Запомнила в «\(profile)»", .good)
         case .refused, .failed:
             let reason = windows.message.map { ": " + StatusPresenter.capitalized($0).lowercasedFirst } ?? ""
             return ("Запомнила мониторы, а окна — нет" + reason, .attention)

@@ -34,7 +34,7 @@ struct ToolbarArrangementsTests {
         return infos
     }
 
-    /// Новые мониторы уже запомнены, слой окон подтвердил их набор, а расстановок у него нет: в шапке — капсулы прежних.
+    /// Новые мониторы уже запомнены, слой окон подтвердил их набор, а расстановок у него нет (у прежних — «Первая» и «Вторая»).
     private func knownRig() -> ModelRig {
         let rig = ModelRig(
             display: DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true),
@@ -48,7 +48,7 @@ struct ToolbarArrangementsTests {
 
     // MARK: Нажатия
 
-    @Test("Нажатие на выбранную — «Вернуть» («Вернула на места»), на другую — включить её («Включила расстановку «Монтаж»»): каждое — одно обращение к службе")
+    @Test("Нажатие на выбранную — «Вернуть» («Вернула на места»), на другую — включить её («Включила профиль «Монтаж»»): каждое — одно обращение к службе")
     func chipsReapplyAndSwitch() async {
         let rig = ModelRig()
         await rig.start()
@@ -68,7 +68,7 @@ struct ToolbarArrangementsTests {
         #expect(restores(rig) == 2, "включить — значит сразу поставить окна")
         #expect(rig.windows.calls.filter { $0 == .selectArrangement("arr-edit") }.count == 1)
         #expect(rig.model.activeArrangement?.id == "arr-edit")
-        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила профиль «Монтаж»", "\(rig.model.banner as Any)")
     }
 
     @Test("«+N»: открывает панель «Расстановки» (там все); повторное нажатие её не закрывает и ничего не ставит")
@@ -92,30 +92,19 @@ struct ToolbarArrangementsTests {
         #expect(rig.windows.calls.isEmpty, "«+N» ничего не ставит")
     }
 
-    @Test("Новые мониторы: капсулы прежних — без «+»; нажатие переносит все и включает нажатую — один перенос и один возврат окон, дальше капсулы свои")
-    func predecessorChipCarriesOverAndApplies() async throws {
+    @Test("Новые мониторы: профилей прежних в шапке нет (ни капсулами, ни пунктиром) — их один раз предлагает блок «Профили»; «+» на месте, нажатий по прежним нет")
+    func predecessorProfilesAreNotChips() async throws {
         let rig = knownRig()
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        let strip = try #require(rig.model.toolbarSpec.arrangements)
-        #expect(strip.source == .predecessor(setID: F.oldSetID) && !strip.offersNew)
-        #expect(await window.frame("toolbar.arrangement.arr-first") != nil)
-        #expect(window.frames.frame("toolbar.arrangement.new") == nil, "перенос — без «+»")
-        #expect(await window.click("toolbar.arrangement.arr-second"))
-        #expect(await eventually { !adopts(rig).isEmpty })
+        #expect(rig.model.toolbarSpec.arrangements == nil)
+        #expect(rig.model.carryOverSource?.setID == F.oldSetID, "предложение — у модели, не в шапке")
+        #expect(window.frames.frame("toolbar.arrangement.arr-first") == nil && window.frames.frame("toolbar.arrangement.arr-second") == nil)
+        #expect(await window.frame("toolbar.arrangement.new") != nil, "свой профиль завести можно")
         await rig.model.waitForActions()
-        #expect(adopts(rig) == [.adoptArrangements(F.oldSetID, "arr-second")])
-        #expect(restores(rig) == 1, "и окна сразу встали по «Второй»")
-        #expect(rig.model.banner?.text == "Перенесла и включила «Вторая»", "\(rig.model.banner as Any)")
-        await window.settle(400)
-        #expect(rig.model.toolbarSpec.arrangements?.source == .current)
-        let active = try #require(rig.model.activeArrangement)
-        #expect(active.name == "Вторая")
-        #expect(await window.frame("toolbar.arrangement.\(active.id)") != nil, "капсулы теперь свои")
-        #expect(await window.frame("toolbar.arrangement.new") != nil, "и «+» на месте")
-        #expect(await window.gone("toolbar.arrangement.arr-first"), "серых капсул прежних больше нет")
+        #expect(adopts(rig).isEmpty && restores(rig) == 0)
     }
 
     @Test("Пока капсула ставит расстановку, на ней «…», остальные и «+» погашены, и повторные нажатия до служб не доходят")
@@ -146,11 +135,11 @@ struct ToolbarArrangementsTests {
         await gate.open()
         await rig.model.waitForActions()
         #expect(restores(rig) == 1, "одно нажатие — один возврат окон")
-        #expect(rig.model.banner?.text == "Включила расстановку «Монтаж»", "\(rig.model.banner as Any)")
+        #expect(rig.model.banner?.text == "Включила профиль «Монтаж»", "\(rig.model.banner as Any)")
         #expect(await window.gone("toolbar.arrangement.arr-edit.busy"), "закончила — «…» нет")
     }
 
-    @Test("Расстановок нет ни у этих мониторов, ни у прежних: в шапке «+ Новая расстановка» с подписью — она запоминает первую, и появляется её капсула")
+    @Test("Профилей нет: в шапке «+ Новая расстановка» с подписью — она запоминает первый («Первый»), и появляется его капсула")
     func emptyStateOffersNewArrangement() async throws {
         let rig = ModelRig()
         var infos = F.windowProfiles()
@@ -164,12 +153,12 @@ struct ToolbarArrangementsTests {
         let new = try #require(await window.frame("toolbar.arrangement.new"))
         #expect(abs(new.width - Fit.newWidth(labelled: true)) < 1, "с подписью «Новая расстановка»: \(new.width)")
         #expect(await window.click("toolbar.arrangement.new"))
-        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Первая")) })
+        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Первый")) })
         await rig.model.waitForActions()
-        #expect(rig.model.arrangements.map(\.name) == ["Первая"])
+        #expect(rig.model.arrangements.map(\.name) == ["Первый"])
         await window.settle(400)
         let id = try #require(rig.model.arrangements.first?.id)
-        #expect(await window.frame("toolbar.arrangement.\(id)") != nil, "появилась капсула «Первая»")
+        #expect(await window.frame("toolbar.arrangement.\(id)") != nil, "появилась капсула «Первый»")
         let plus = try #require(await window.frame("toolbar.arrangement.new"))
         #expect(abs(plus.width - Fit.plusWidth) < 1, "а «+» — уже без подписи")
     }

@@ -275,10 +275,8 @@ struct ViewSnapshotTests {
             ("пусто", AppModel.showcase { $0.noArrangements() }),
             ("нужен доступ и новая сборка", crowded),
         ]
-        // Лист показывает то, что написано в подписях его ячеек.
-        let undecided = try #require(cases[3].1.arrangementStrip)
-        #expect(undecided.source == .predecessor(setID: MonitorFixtures.oldSetID) && !undecided.enabled)
-        #expect(undecided.hint == "Сначала решите про второй вход TriFold-M", "\(undecided.hint as Any)")
+        // Лист показывает то, что написано в подписях его ячеек. Прежние профили капсулами больше не идут (их предлагает блок «Профили»).
+        #expect(cases[2].1.arrangementStrip == nil && cases[3].1.arrangementStrip == nil)
         let applying = try #require(busy.arrangementStrip)
         #expect(applying.chips.map(\.name) == ["Первая", "Вторая"] && !applying.enabled)
         let marks = applying.chips.map { ArrangementChipLook.make(chip: $0, strip: applying, applying: busy.applyingArrangement, activity: busy.activity).mark }
@@ -315,10 +313,10 @@ struct ViewSnapshotTests {
             switch step {
             case .duplicate:
                 #expect(model.presentation.title == "TriFold-M подключён дважды" && model.presentation.callToAction?.title == "Спрятать")
-                #expect(model.arrangementStrip?.enabled == false, "капсулы прежних погашены до решения")
+                #expect(model.arrangementStrip == nil && model.carryOverSource == nil, "до решения о втором входе прежние не предлагаются")
             case .carry:
-                #expect(model.presentation.title == "Новые мониторы" && model.presentation.callToAction?.title == "Перенести")
-                #expect(model.arrangementStrip?.source == .predecessor(setID: MonitorFixtures.oldSetID) && model.arrangementStrip?.enabled == true)
+                #expect(model.presentation.title == "Новые мониторы" && model.presentation.callToAction?.title == "Взять")
+                #expect(model.arrangementStrip == nil && model.carryOverSource?.setID == MonitorFixtures.oldSetID)
             case .carried:
                 #expect(model.presentation.title == "Всё на месте", "\(model.presentation.title)")
                 #expect(model.arrangementStrip?.source == .current && model.arrangementStrip?.chips.map(\.name) == ["Первая", "Вторая"])

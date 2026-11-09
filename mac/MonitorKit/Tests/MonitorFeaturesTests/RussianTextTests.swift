@@ -26,15 +26,15 @@ struct RussianTextTests {
         #expect(RussianText.outOf(3, 4) == "3 из 4")
     }
 
-    @Test("«1 окно ждёт», «4 окна ждут», «5 окон ждут», «21 окно ждёт»; расстановки числом и именами в кавычках")
+    @Test("«1 окно ждёт», «4 окна ждут», «5 окон ждут», «21 окно ждёт»; профили числом и именами в кавычках")
     func waitingAndArrangements() {
         #expect(RussianText.windowsWaiting(1) == "1 окно ждёт")
         #expect(RussianText.windowsWaiting(4) == "4 окна ждут")
         #expect(RussianText.windowsWaiting(5) == "5 окон ждут")
         #expect(RussianText.windowsWaiting(11) == "11 окон ждут")
         #expect(RussianText.windowsWaiting(21) == "21 окно ждёт")
-        #expect(RussianText.arrangements(1) == "1 расстановка" && RussianText.arrangements(2) == "2 расстановки")
-        #expect(RussianText.arrangements(5) == "5 расстановок" && RussianText.arrangements(21) == "21 расстановка")
+        #expect(RussianText.profiles(1) == "1 профиль" && RussianText.profiles(2) == "2 профиля")
+        #expect(RussianText.profiles(5) == "5 профилей" && RussianText.profiles(21) == "21 профиль" && RussianText.profiles(12) == "12 профилей")
         #expect(RussianText.quotedNames([]) == "")
         #expect(RussianText.quotedNames(["Первая"]) == "«Первая»")
         #expect(RussianText.quotedNames(["Первая", "Вторая"]) == "«Первая» и «Вторая»")

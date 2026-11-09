@@ -24,9 +24,10 @@ extension AppModel {
         case .setAutoRestore(let on): setAutoRestore(on)
         case .openScreenRecordingSettings: openScreenRecordingSettings()
         case .openMenuBarSettings: openMenuBarSettings()
+        case .declineCarryOver(let setID): declineCarryOver(setID)
         case .remember, .restore, .saveLayout, .previewChanges, .applyLayout, .saveWindows, .applyWindows, .undo, .recheckPermission,
-             .saveNewArrangement, .applyArrangement, .carryOverArrangements, .hideDuplicate, .notDuplicate, .showDuplicate, .setMode,
-             .startDisplayLink, .installDisplayLink:
+             .createProfile, .rememberInto, .applyArrangement, .carryOverArrangements, .hideDuplicate, .notDuplicate, .showDuplicate,
+             .setMode, .startDisplayLink, .installDisplayLink:
             spawn { await $0.run(command) }
         }
     }
@@ -52,12 +53,14 @@ extension AppModel {
             await exclusive(.undoing, if: availability.undo) { await self.undo() }
         case .recheckPermission:
             await recheckPermission(showsProgress: true)
-        case .saveNewArrangement:
-            await exclusive(.savingArrangement, if: canSaveNewArrangement) { await self.saveNewArrangement() }
+        case .createProfile(let name):
+            await exclusive(.savingArrangement, if: canSaveNewArrangement) { await self.createProfile(named: name) }
+        case .rememberInto(let id):
+            await exclusive(.remembering, if: canSaveNewArrangement) { await self.rememberInto(id) }
         case .applyArrangement(let id):
             await exclusive(.applyingArrangement, if: canApplyArrangement) { await self.applyArrangement(id) }
-        case .carryOverArrangements(let setID, let apply):
-            await exclusive(.carryingOver, if: availability.carryOver) { await self.carryOver(from: setID, apply: apply) }
+        case .carryOverArrangements(let setID):
+            await exclusive(.carryingOver, if: availability.carryOver) { await self.carryOver(from: setID) }
         case .hideDuplicate(let slot):
             await exclusive(.hidingDuplicate, if: availability.decideDuplicate) { await self.hideDuplicate(slot) }
         case .notDuplicate(let slot):
@@ -73,7 +76,7 @@ extension AppModel {
                 await self.installDisplayLink()
             }
         case .openWindow, .quit, .relaunch, .requestPermission, .openAccessibilitySettings, .setAutoRestore, .openScreenRecordingSettings,
-             .openMenuBarSettings:
+             .openMenuBarSettings, .declineCarryOver:
             perform(command)
         }
     }
@@ -136,11 +139,13 @@ extension AppModel {
     }
 
     /// Выполняет действие, если оно доступно и ничего другого сейчас не идёт; пока идёт — `activity` не `nil`,
-    /// и второе нажатие ничего не запускает.
+    /// и второе нажатие ничего не запускает. Сухой прогон «куда встанут окна» (мышь над «Вернуть») сначала дожидается: слой окон держит
+    /// его до конца, и «Вернуть» сразу за наведением получило бы «возврат уже идёт».
     func exclusive(_ activity: Activity, if allowed: Bool, _ body: @MainActor () async -> Void) async {
         guard allowed, self.activity == nil else { return }
         self.activity = activity
         defer { self.activity = nil }
+        await settleReturnPreview()
         await body()
     }
 
@@ -172,63 +177,38 @@ extension AppModel {
         }
     }
 
-    /// «Запомнить»: раскладка экранов, затем окна набора (если есть право) — в выбранную расстановку. Одно сообщение об итоге обоих.
-    /// У прежних мониторов есть расстановки, а у этих своих нет (`carryOverSource`) — сначала перенос, затем окна сейчас — новой
-    /// расстановкой (решение владельца 07.11.2026: ничего не теряется; иначе «Запомнить» молча отменил бы перенос).
+    /// «Запомнить»: раскладка экранов, затем окна набора (если есть право) — в выбранный профиль. Одно сообщение об итоге обоих. Профилей
+    /// у этих мониторов не было — окна ложатся первым («Первый»), и предложение взять профили прежних мониторов, если было, решено: свой
+    /// профиль у мониторов уже есть.
     func remember() async {
-        if let source = carryOverSource {
-            await rememberCarryingOver(source)
-            return
-        }
+        let offer = carryOverSource
+        let firstTime = !displayState.hasProfile
+        lastMissing = []
         let layout = await displays.saveCurrentLayout()
         var windowsResult: ActionResult?
+        var hadProfiles = true
         if layout.isSuccess, permission == .granted {
             await waitUntilDisplaysCalm()
+            // Мониторы запомнены впервые (новый набор): окна идут в подтверждённый набор, а подтверждение приходит через мгновение.
+            if firstTime { await waitUntilWindowsConfirmed() }
+            // Были ли у набора профили — по набору, который подтвердил слой окон (до подтверждения его профилей могло быть не видно).
+            await reloadProfiles()
+            hadProfiles = !arrangements.isEmpty
             windowsResult = await windows.saveWindows(pinned: true)
         }
-        show(ActionMessages.remembered(layout: layout, windows: windowsResult, permission: permission))
         if layout.isSuccess { preview = nil }
         await reloadProfiles()
+        let created = !hadProfiles && windowsResult?.kind == .done && !arrangements.isEmpty
+        if created, let offer { markCarryOverHandled(offer.setID) }
+        show(ActionMessages.remembered(
+            layout: layout, windows: windowsResult, permission: permission, profile: activeArrangement?.name, created: created))
         await reloadCanvas()
     }
 
-    /// «Запомнить» при прежних мониторах с расстановками: мониторы → покой и подтверждение набора → перенос (выбранная — как у прежних) →
-    /// окна сейчас — новой расстановкой («Третья», она и выбрана). Перенос не удался — окна не запоминаются: иначе у набора появилась бы
-    /// своя расстановка, и перенести было бы уже нельзя; следующее «Запомнить» или «Перенести» повторит.
-    private func rememberCarryingOver(_ source: CarryOverSource) async {
-        let layout = await displays.saveCurrentLayout()
-        guard layout.isSuccess else {
-            show(ActionMessages.text(for: layout, subject: .layout))
-            await reloadProfiles()
-            await reloadCanvas()
-            return
-        }
-        preview = nil
-        await waitUntilDisplaysCalm()
-        await waitUntilWindowsConfirmed()
-        let adopted = await windows.adoptArrangements(from: source.setID, selecting: nil)
-        await reloadProfiles()
-        guard adopted.kind == .done else {
-            show(ActionMessages.rememberedWithoutCarryOver(adopted))
-            await reloadCanvas()
-            return
-        }
-        let names = source.arrangements.map(\.name)
-        var windowsResult: ActionResult?
-        if permission == .granted {
-            windowsResult = await windows.saveNewArrangement(named: ArrangementNames.next(taken: names))
-            await reloadProfiles()
-        }
-        show(ActionMessages.rememberedCarryingOver(names: names, windows: windowsResult, permission: permission))
-        await reloadCanvas()
-    }
-
-    /// Шаги «Вернуть» без итога словами (их зовут «Вернуть», капсула расстановки и серая капсула переноса): раскладка экранов (если
-    /// стоят не так), затем окна. Раскладка не получилась — окна не трогаем: они привязаны к экранам.
-    /// - Parameter windowsKnown: окна набора точно есть (их только что перенесли), а состояние слоя окон, которое скажет «окна есть», может
-    ///   прийти позже: тогда условие — как у записи окон (`saveWindows`), без «окна набора записаны».
+    /// Шаги «Вернуть» без итога словами (их зовут «Вернуть» и карточка профиля): раскладка экранов (если стоят не так), затем окна.
+    /// Раскладка не получилась — окна не трогаем: они привязаны к экранам.
     /// - Returns: итог мониторов, отчёт окон (`nil` — окна не трогали) и почему окна не тронуты.
-    func restoreSteps(windowsKnown: Bool = false) async -> (layout: ActionResult, windows: WindowRestoreReport?, skipped: String?) {
+    func restoreSteps() async -> (layout: ActionResult, windows: WindowRestoreReport?, skipped: String?) {
         var layout = ActionResult.nothingToDo
         // Экраны трогаем, только когда слой сам говорит, что они стоят не так (или прежняя запись не удалась): «Применить сейчас» —
         // полный цикл с паузой на тишину, и тратить её, когда всё и так на месте, незачем.
@@ -244,7 +224,7 @@ extension AppModel {
         var windowsSkipped: String?
         if layout.isSuccess {
             await waitUntilDisplaysCalm()
-            if windowsKnown ? availability.saveWindows : availability.applyWindows {
+            if availability.applyWindows {
                 report = await windows.restoreNow(dryRun: false)
             } else {
                 // Подсказки нет, когда право ещё не проверено (`.unknown`): окна всё равно не тронуты.
@@ -254,13 +234,24 @@ extension AppModel {
         return (layout, report, windowsSkipped)
     }
 
-    /// «Вернуть»: раскладка экранов (если стоят не так), затем окна.
+    /// «Вернуть»: раскладка экранов (если стоят не так), затем окна. Вернулись не все — список «Не вернула N окон» под профилями, а
+    /// всплывающим сообщением итог не повторяется.
     func restoreAll() async {
+        lastMissing = []
         let steps = await restoreSteps()
+        let missing = Self.missing(in: steps.windows)
+        lastMissing = missing
         show(ActionMessages.restored(
-            layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, autoRestore: settings.autoRestore))
+            layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, autoRestore: settings.autoRestore),
+             toast: missing.isEmpty)
         preview = nil
         await reloadCanvas()
+    }
+
+    /// Окна, которые возврат не вернул (только у настоящего прогона, который состоялся).
+    static func missing(in report: WindowRestoreReport?) -> [MissingWindow] {
+        guard let report, !report.dryRun, report.refusal == nil else { return [] }
+        return report.missing
     }
 
     // MARK: Раскладка экранов
@@ -276,12 +267,19 @@ extension AppModel {
 
     /// «Показать, что изменится»: разница раскладки и сухой прогон окон (если есть право и записанные окна).
     func previewChanges() async {
+        let fresh = await computePreview()
+        previewFromHover = false
+        preview = fresh
+    }
+
+    /// Разница раскладки и сухой прогон окон — без показа.
+    func computePreview() async -> ChangePreview {
         let layout = await displays.previewDiff()
         var report: WindowRestoreReport?
         if permission == .granted, windowState.hasProfile {
             report = await windows.restoreNow(dryRun: true)
         }
-        preview = ChangePreview(layout: layout, windows: report, createdAt: time.now(), screens: connectedScreens)
+        return ChangePreview(layout: layout, windows: report, createdAt: time.now(), screens: connectedScreens)
     }
 
     /// Какие экраны подключены и включены прямо сейчас (по местам). Сменился набор — «Что изменится» устарело.
@@ -313,14 +311,19 @@ extension AppModel {
     }
 
     func applyWindows() async {
+        lastMissing = []
         let report = await windows.restoreNow(dryRun: false)
-        show(ActionMessages.applyWindows(report, autoRestore: settings.autoRestore))
+        let missing = Self.missing(in: report)
+        lastMissing = missing
+        show(ActionMessages.applyWindows(report, autoRestore: settings.autoRestore), toast: missing.isEmpty)
         preview = nil
         await reloadCanvas()
     }
 
     func undo() async {
         let result = await windows.undo()
+        // Окна вернулись, как стояли до «Вернуть»: список того, что «Вернуть» не вернуло, больше не про них.
+        if result.isSuccess { lastMissing = [] }
         show(ActionMessages.text(for: result, subject: .undo))
         if result.isSuccess { preview = nil }
         await reloadCanvas()

@@ -36,8 +36,8 @@ public struct WindowArrangement: Codable, Sendable, Equatable, Identifiable {
         return name.count > maximumNameLength ? .tooLong : .valid(name)
     }
 
-    /// Имя расстановки, которой владелец не дал своего: по порядку («Первая», «Вторая», …), занятое — следующее свободное
-    /// (`ArrangementNames.next`): третья по счёту — «Третья», даже если у первых двух свои имена.
+    /// Имя расстановки (в окне — профиля), которой владелец не дал своего: по порядку («Первый», «Второй», …), занятое без учёта
+    /// регистра — следующее свободное (`ArrangementNames.next`): третий по счёту — «Третий», даже если у первых двух свои имена.
     public static func defaultName(among existing: [WindowArrangement]) -> String {
         ArrangementNames.next(taken: existing.map(\.name))
     }
@@ -119,7 +119,7 @@ public struct WindowProfile: Codable, Sendable, Equatable {
         pinned ?? lastGood
     }
 
-    /// «Запомнить»: записи ВЫБРАННОЙ расстановки заменяются этими; расстановок нет — создаётся первая («Первая») и
+    /// «Запомнить»: записи ВЫБРАННОЙ расстановки заменяются этими; расстановок нет — создаётся первая («Первый») и
     /// становится выбранной. Пустой список не запоминается.
     public mutating func pin(_ records: [WindowRecord], at date: Date) {
         guard !records.isEmpty else { return }
@@ -275,9 +275,9 @@ public struct WindowProfile: Codable, Sendable, Equatable {
             let active = try container.decodeIfPresent(String.self, forKey: .activeArrangement)
             activeArrangementID = arrangements.contains { $0.id == active } ? active : arrangements.first?.id
         } else if let pinned = try container.decodeIfPresent([WindowRecord].self, forKey: .pinned), !pinned.isEmpty {
-            // Файл прежней сборки: закреплённое — одна расстановка «Первая», выбранная.
+            // Файл прежней сборки: закреплённое — одна расстановка «Первая», выбранная (имя — как читалось до профилей).
             let migrated = WindowArrangement(
-                id: Self.migratedArrangementID(fingerprint), name: WindowArrangement.defaultName(among: []), records: pinned,
+                id: Self.migratedArrangementID(fingerprint), name: ArrangementNames.legacyOrdinal(1), records: pinned,
                 savedAt: try container.decodeIfPresent(Date.self, forKey: .pinnedAt))
             arrangements = [migrated]
             activeArrangementID = migrated.id
