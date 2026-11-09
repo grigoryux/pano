@@ -102,6 +102,17 @@ public final class AppModel {
     }
     @ObservationIgnored var renamingArrangementSince: Date?
     public var arrangementDraft = ""
+    /// Чья карточка профиля открыла меню «···» (`nil` — меню закрыто): «Запомнить сюда», «Переименовать…», «Удалить профиль» с вопросом.
+    /// Меню рисует сама страница поверх себя, а не системный поповер: тот — отдельное окно (у невидимого окна тестов он вышел бы на экран
+    /// владельца, и его пункты не нажать настоящим нажатием).
+    public internal(set) var profileMenu: String?
+    /// Когда меню «···» закрылось (по часам модели): второй щелчок двойного по пункту попал бы в карточку под меню и включил бы чужой
+    /// профиль — нажатия на карточки раньше `confirmationDelay` после этого не принимаются.
+    @ObservationIgnored var profileMenuClosedAt: Date?
+    /// Карточка «Новый профиль» открыла поле имени.
+    public internal(set) var newProfileOpen = false
+    /// Набираемое имя нового профиля (пустое — имя по порядку: «Третий»).
+    public var newProfileDraft = ""
     /// С каким профилем сейчас что-то делают по нажатию и что (его карточка говорит «Включаю…», «Возвращаю…», «Запоминаю…»).
     public internal(set) var applyingArrangement: ArrangementApply?
     /// Какая карточка только что стала выбранной нажатием и когда: второй щелчок двойного по ней же (раньше `confirmationDelay`) «Вернуть»
@@ -115,8 +126,8 @@ public final class AppModel {
     @ObservationIgnored var returnPreviewInFlight: Task<Void, Never>?
     /// Показанное «куда встанут окна» — от наведения на «Вернуть» (его снимает уход мыши), а не от кнопки «Что изменится».
     @ObservationIgnored var previewFromHover = false
-    /// Окна по наборам мониторов, как их отдал слой окон (у набора, по которому он работает сейчас, — `isCurrent`): из них — капсулы
-    /// текущего набора и расстановки прежних мониторов для «Перенести».
+    /// Окна по наборам мониторов, как их отдал слой окон (у набора, по которому он работает сейчас, — `isCurrent`): из них — карточки
+    /// профилей текущего набора и профили прежних мониторов для «Взять».
     public internal(set) var windowProfiles: [WindowProfileInfo] = []
     /// Разрешения подключённых экранов по местам: перечитываются при открытии окна, после смены разрешения и когда экраны сменились.
     public internal(set) var modeOptions: [SlotID: [DisplayModeOption]] = [:]
@@ -294,14 +305,9 @@ public final class AppModel {
         ActionHints.windows(status: status, context: actionContext)
     }
 
-    /// Чек-лист прав для панели «Права».
+    /// Строка «Доступ к окнам» в «Настройках».
     public var checklist: [PermissionRow] {
         PermissionChecklist.rows(for: permission, isChecking: isProbingPermission, appName: appName)
-    }
-
-    /// Нужно ли внимание на панели «Права» (точка у значка панели).
-    public var permissionNeedsAttention: Bool {
-        permission == .notGranted || permission == .grantedToEarlierBuild
     }
 
     /// Профиль, ждущий подтверждения удаления.
@@ -516,18 +522,22 @@ public final class AppModel {
 
     func paneChanged() {
         refreshClock()
-        // Ушли с панели — вопрос, заданный на ней, снимается: вернувшись, владелец не должен найти «Начать» ждущей с прошлого раза.
-        dropQuestions()
+        // Ушли с панели — вопрос, заданный на ней, снимается: вернувшись, владелец не должен найти «Начать» или «Забыть» ждущими с прошлого
+        // раза. Страница при этом остаётся на месте: поле имени профиля на карточке не пропадает, а меню «···» закрывается (нажатие ушло
+        // мимо него).
+        pendingDeletion = nil
+        pendingWriteCheck = nil
+        if profileMenu != nil { closeProfileMenu() }
         switch selectedPane {
-        case .profiles: background { await $0.reloadProfiles() }
-        case .permissions: background { await $0.recheckPermission() }
-        case .now, .settings: break
+        // Строка «Доступ к окнам» в «Настройках» — свежая: право могли выдать или сбросить, пока окно было закрыто.
+        case .settings: background { await $0.recheckPermission() }
+        case .now: break
         }
         updatePolling()
     }
 
     /// Запускает фоновую работу, которую `stop()` отменит. Остановленная (не запущенная) модель фоновых задач не заводит.
-    /// Прежние задачи не отменяются: проба права, начатая на панели «Права», должна закончиться, даже если владелец уже ушёл с неё.
+    /// Прежние задачи не отменяются: проба права, начатая в «Настройках», должна закончиться, даже если владелец уже закрыл их.
     func background(_ body: @escaping @MainActor (AppModel) async -> Void) {
         guard started else { return }
         let id = UUID()
@@ -538,8 +548,9 @@ public final class AppModel {
         }
     }
 
-    /// Опросы живут, только пока открыто окно: стол (экраны, окна, рабочие столы) и тихая проверка права — раз в 4 с, право на панели
-    /// «Права» — раз в 2 с до 2 минут. Остановленная модель опросов не заводит (иначе они пережили бы `stop()` и никто их не отменил бы).
+    /// Опросы живут, только пока открыто окно: стол (экраны, окна, рабочие столы) и тихая проверка права — раз в 4 с, право, пока открыты
+    /// «Настройки» со строкой «Доступ к окнам», — раз в 2 с до 2 минут. Остановленная модель опросов не заводит (иначе они пережили бы
+    /// `stop()` и никто их не отменил бы).
     func updatePolling() {
         guard started else { return }
         // Владелец переключает рабочие столы и двигает окна, а слои сообщают об этом не событием, а при следующем своём опросе:
@@ -552,8 +563,8 @@ public final class AppModel {
                     do { try await sleep(.seconds(4)) } catch { return }
                     guard let self, !Task.isCancelled else { return }
                     await self.reloadCanvas()
-                    // Право могли выдать прямо в «Системных настройках», не открывая «Права»: пока окно открыто и доступа нет,
-                    // оно перепроверяется тихо (без системного запроса), и «Нужен доступ» в шапке гаснет само.
+                    // Право могли выдать прямо в «Системных настройках», не открывая «Настройки» PANO: пока окно открыто и доступа нет,
+                    // оно перепроверяется тихо (без системного запроса), и полоса «Нужен доступ к окнам» уходит сама.
                     if self.permission != .granted, !Task.isCancelled { await self.recheckPermission() }
                 }
             }
@@ -561,7 +572,7 @@ public final class AppModel {
             windowWatch?.cancel()
             windowWatch = nil
         }
-        if isWindowVisible, selectedPane == .permissions, permission != .granted, permissionWatch == nil {
+        if isWindowVisible, selectedPane == .settings, permission == .notGranted || permission == .grantedToEarlierBuild, permissionWatch == nil {
             startPermissionWatch()
         }
     }

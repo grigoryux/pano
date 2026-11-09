@@ -7,8 +7,8 @@ import Testing
 @testable import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Расстановки и разрешение по независимой проверке окна (21.10.2026): какой набор мониторов «текущий», когда список разрешений и
-// капсулы погашены, что снимается при смене набора, правила имени, тексты итогов. Нажатия — настоящими событиями мыши в невидимом
+// Профили и разрешение по независимой проверке окна (21.10.2026): какой набор мониторов «текущий», когда список разрешений и
+// карточки профилей погашены, что снимается при смене набора, правила имени, тексты итогов. Нажатия — настоящими событиями мыши в невидимом
 // окне (системный список — его средствами, см. `HiddenWindow.nativeControl`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -71,7 +71,6 @@ struct ArrangementsReviewTests {
         #expect(rig.model.currentProfile?.id == "9f3ac01b27d4", "подходящий набор слоя экранов есть")
         #expect(rig.model.currentWindows == nil && rig.model.arrangements.isEmpty, "но слой окон работает по другому — его капсул нет")
         #expect(rig.model.hasCurrentSet)
-        #expect(rig.model.toolbarSpec.arrangements == nil, "чужих капсул нет — ни своими, ни пунктиром")
         #expect(rig.model.carryOverSource?.setID == "9f3ac01b27d4", "профили подходящего набора — только предложением «Взять» / «Не нужно»")
     }
 
@@ -112,20 +111,13 @@ struct ArrangementsReviewTests {
         #expect(none.allSatisfy { !$0.isCurrent }, "ни один не подходит — текущего нет")
     }
 
-    @Test("Мониторы набора в «Расстановках» — слева направо, ноутбук последним: по холсту, а без него — по месту из имени")
+    @Test("Мониторы набора в «Запомненных мониторах» — слева направо по запомненному месту, ноутбук последним")
     func setScreensOrder() throws {
         let screens = try #require(MonitorFixtures.profiles().first).screens
         #expect(screens.first?.name == "Экран ноутбука", "слой экранов отдаёт ноутбук первым")
-        let expected = ["TriFold-L", "TriFold-M", "TriFold-R", "Экран ноутбука"]
-        #expect(ProfilesPane.ordered(screens, on: MonitorFixtures.monitors()).map(\.name) == expected, "по холсту")
-        #expect(ProfilesPane.ordered(screens, on: []).map(\.name) == expected, "без холста — по месту из имени")
-        var swapped = MonitorFixtures.monitors()
-        swapped[0].bounds.origin.x = 8
-        swapped[1].bounds.origin.x = -2040
-        #expect(ProfilesPane.ordered(screens, on: swapped).map(\.name) == ["TriFold-M", "TriFold-L", "TriFold-R", "Экран ноутбука"],
-                "средняя стоит левее левой — так и показано")
+        #expect(RememberedMonitors.title(screens) == "TriFold-L, TriFold-M, TriFold-R и экран ноутбука")
         let trio = MonitorFixtures.profiles()[1].screens
-        #expect(ProfilesPane.ordered(trio, on: MonitorFixtures.monitors()).map(\.name) == ["TriFold-L", "TriFold-M", "Экран ноутбука"])
+        #expect(RememberedMonitors.title(trio) == "TriFold-L, TriFold-M и экран ноутбука")
     }
 
     // MARK: Когда погашено
@@ -170,19 +162,21 @@ struct ArrangementsReviewTests {
         }
     }
 
-    @Test("Капсулу не нажать без доступа к окнам, пока слой окон сам возвращает окна и пока мониторы меняются: погашены и выбранная, и другая, нажатие ничего не делает")
+    @Test("Карточку профиля не нажать без доступа к окнам, пока слой окон сам возвращает окна и пока мониторы меняются: погашены и выбранная, и другая, нажатие ничего не делает")
     func applyGating() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
         #expect(!rig.model.canApplyArrangement)
         #expect(rig.model.applyArrangementHint == "Сначала выдайте доступ к окнам", "\(rig.model.applyArrangementHint as Any)")
-        #expect(rig.model.toolbarSpec.arrangements?.enabled == false && rig.model.toolbarSpec.arrangements?.hint == rig.model.applyArrangementHint)
+        let look = ProfileLook.make(
+            item: rig.model.arrangements[1], canApply: rig.model.canApplyArrangement, hint: rig.model.applyArrangementHint, applying: nil, activity: nil)
+        #expect(!look.enabled && look.dimmed && look.help == rig.model.applyArrangementHint, "погашена надолго — бледная, почему — при наведении")
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.frame("toolbar.arrangement.arr-edit") != nil, "капсула есть")
-        _ = await window.click("toolbar.arrangement.arr-edit")
-        _ = await window.click("toolbar.arrangement.arr-work")
+        #expect(await window.frame("profile.arr-edit") != nil, "карточка есть")
+        _ = await window.click("profile.arr-edit")
+        _ = await window.click("profile.arr-work")
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains(.selectArrangement("arr-edit")))
         #expect(!rig.windows.calls.contains(.restoreNow(dryRun: false)), "и выбранная не «возвращает»")
@@ -235,8 +229,8 @@ struct ArrangementsReviewTests {
         rig.model.stop()
     }
 
-    @Test("Имя длиннее 40 знаков или как у другой расстановки: поле остаётся с набранным и объяснением; Esc закрывает поле, а не панель")
-    func renameRulesAndEscape() async {
+    @Test("Имя длиннее 40 знаков или как у другого профиля: поле остаётся с набранным и объяснением; ничего не уходит в службу")
+    func renameRules() async {
         let rig = ModelRig()
         await rig.start()
         rig.model.beginRename("arr-edit")
@@ -250,96 +244,7 @@ struct ArrangementsReviewTests {
         #expect(rig.model.banner?.text == "«работа» уже есть — нужно другое имя", "\(rig.model.banner as Any)")
         await rig.model.waitForActions()
         #expect(!rig.windows.calls.contains { if case .renameArrangement = $0 { true } else { false } })
-        rig.model.cancelRename()
-
-        rig.model.selectedPane = .profiles
-        let window = stage(rig)
-        defer { window.close(); rig.model.stop() }
-        await window.settle(500)
-        rig.model.beginRename("arr-work")
-        await window.settle(300)
-        #expect(rig.model.hasInlineQuestion)
-        #expect(window.pressEscape(), "Esc нашёл «Отмену» поля имени")
-        #expect(await eventually { rig.model.renamingArrangement == nil }, "Esc закрыл поле имени")
-        #expect(rig.model.selectedPane == .profiles, "а панель осталась открытой")
-        await window.settle(200)
-        #expect(window.pressEscape())
-        #expect(await eventually { rig.model.selectedPane == .now }, "второй Esc закрывает панель")
-    }
-
-    @Test("Двойной щелчок по «Переименовать» не закрывает поле: «Сохранить» на её месте первые мгновения не нажимается")
-    func renameDoubleClick() async throws {
-        let rig = ModelRig()
-        await rig.start()
-        rig.model.selectedPane = .profiles
-        let window = stage(rig)
-        defer { window.close(); rig.model.stop() }
-        await window.settle(500)
-        let rename = try #require(await window.frame("arrangement.rename.arr-edit"))
-        let spot = CGPoint(x: rename.midX, y: rename.midY)
-        window.click(at: spot)
-        #expect(await eventually { rig.model.renamingArrangement == "arr-edit" })
-        await window.settle(300)
-        let save = try #require(await window.frame("arrangement.saveName"))
-        #expect(save.contains(spot), "в точке первого щелчка теперь «Сохранить»: \(save) против \(rename)")
-        window.click(at: spot)  // второй щелчок того же двойного
-        await window.settle(200)
-        await rig.model.waitForActions()
-        #expect(rig.model.renamingArrangement == "arr-edit", "поле осталось — можно набирать")
-    }
-
-    @Test("Удаление расстановки: «Отмена» встаёт на место корзины и покрывает её, «Удалить» левее — двойной щелчок не удаляет")
-    func deleteDoubleClickHitsCancel() async throws {
-        let rig = ModelRig()
-        await rig.start()
-        rig.model.selectedPane = .profiles
-        let window = stage(rig)
-        defer { window.close(); rig.model.stop() }
-        await window.settle(500)
-        let trash = try #require(await window.frame("arrangement.delete.arr-edit"))
-        let spot = CGPoint(x: trash.midX, y: trash.midY)
-        window.click(at: spot)
-        #expect(await eventually { rig.model.pendingArrangementDeletion == "arr-edit" })
-        await window.settle(300)
-        let cancel = try #require(await window.frame("arrangement.cancelDelete"))
-        let confirm = try #require(await window.frame("arrangement.confirmDelete"))
-        #expect(cancel.minX <= trash.minX + 1 && cancel.maxX >= trash.maxX - 1, "«Отмена» покрывает корзину по ширине: \(cancel) против \(trash)")
-        #expect(abs(cancel.midY - trash.midY) < 2, "и по высоте")
-        #expect(cancel.contains(spot) && !confirm.contains(spot), "в точке первого щелчка теперь «Отмена»")
-        #expect(confirm.maxX <= cancel.minX, "«Удалить» левее «Отмены»")
-        let question = try #require(await window.frame("arrangement.question"), "вопрос встал вместо строки подробностей")
-        #expect(question.maxY <= cancel.minY, "вопрос — над кнопками, а не втиснут в их строку: \(question) против \(cancel)")
-        #expect(question.height >= 14, "вопрос обычного размера, не сжат: \(question.height)")
-        window.click(at: spot)
-        #expect(await eventually { rig.model.pendingArrangementDeletion == nil }, "двойной щелчок отменил вопрос")
-        await rig.model.waitForActions()
-        #expect(!rig.windows.calls.contains { if case .deleteArrangement = $0 { true } else { false } })
-    }
-
-    @Test("Панель «Расстановки»: «Запомнить как новую», «Отмена» вопроса удаления и «Отмена» поля имени — настоящими нажатиями")
-    func paneButtons() async {
-        let rig = ModelRig()
-        await rig.start()
-        rig.model.selectedPane = .profiles
-        let window = stage(rig)
-        defer { window.close(); rig.model.stop() }
-        await window.settle(500)
-        #expect(await window.click("arrangement.delete.arr-edit"))
-        #expect(rig.model.pendingArrangementDeletion == "arr-edit")
-        await window.settle(200)
-        #expect(await window.click("arrangement.cancelDelete"))
-        #expect(rig.model.pendingArrangementDeletion == nil)
-        #expect(await window.click("arrangement.rename.arr-edit"))
-        #expect(rig.model.renamingArrangement == "arr-edit")
-        await window.settle(200)
-        #expect(await window.click("arrangement.cancelName"))
-        #expect(rig.model.renamingArrangement == nil)
-        await window.settle(200)
-        #expect(await window.click("arrangements.new"))
-        #expect(await eventually { rig.windows.calls.contains(.saveNewArrangement("Третий")) })
-        await rig.model.waitForActions()
-        #expect(!rig.windows.calls.contains { if case .deleteArrangement = $0 { true } else { false } })
-        #expect(!rig.windows.calls.contains { if case .renameArrangement = $0 { true } else { false } })
+        rig.model.stop()
     }
 
     // MARK: Итоги

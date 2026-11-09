@@ -3,9 +3,9 @@ import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Блок «Профили» на странице (решение владельца 09.11.2026): строка состояния выбранного профиля, полоса системного вопроса над ним,
-// список «Не вернула N окон» после «Вернуть», «куда встанут окна», пока мышь над «Вернуть», и «Запомненные мониторы» для «Настроек».
-// Всё — производное от состояния модели или короткие задачи без собственных решений: решают чистые функции рядом (`ProfileStatusLine`,
-// `SystemBanner`, `MissingWindowsPresenter`, `RememberedMonitors`).
+// список «Не вернула N окон» после «Вернуть», «куда встанут окна», пока мышь над «Вернуть», нажатие на карточку, её меню «···», поле
+// «Новый профиль» и «Запомненные мониторы» для «Настроек». Всё — производное от состояния модели или короткие задачи без собственных
+// решений: решают чистые функции рядом (`ProfileStatusLine`, `SystemBanner`, `MissingWindowsPresenter`, `RememberedMonitors`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 extension AppModel {
@@ -32,6 +32,88 @@ extension AppModel {
     /// Свернуть список «Не вернула N окон» («Скрыть»).
     public func dismissLastMissing() {
         lastMissing = []
+    }
+
+    // MARK: Карточка профиля
+
+    /// Нажатие на карточку профиля: открыто меню «···» — закрыть его (нажатие мимо меню); только что закрылось — второй щелчок двойного
+    /// по его пункту ничего не включает; иначе — профиль целиком (`.applyArrangement`).
+    public func tapProfileCard(_ id: String) {
+        if profileMenu != nil {
+            closeProfileMenu()
+            return
+        }
+        if profileMenuClosedAt != nil, !isAnswerable(since: profileMenuClosedAt) { return }
+        perform(.applyArrangement(id))
+    }
+
+    /// «···» на карточке: открыть меню этого профиля (повторное нажатие — закрыть). Поле «Новый профиль» и поле имени закрываются: на
+    /// странице что-то одно (и Esc достаётся одному).
+    public func toggleProfileMenu(_ id: String) {
+        if profileMenu == id {
+            closeProfileMenu()
+            return
+        }
+        guard arrangements.contains(where: { $0.id == id }) else { return }
+        pendingArrangementDeletion = nil
+        newProfileOpen = false
+        renamingArrangement = nil
+        profileMenu = id
+    }
+
+    /// Закрыть меню «···»: недоспрошенное «Удалить профиль?» снимается вместе с ним.
+    public func closeProfileMenu() {
+        guard let id = profileMenu else { return }
+        if pendingArrangementDeletion == id { pendingArrangementDeletion = nil }
+        profileMenu = nil
+        profileMenuClosedAt = time.now()
+    }
+
+    /// «Запомнить сюда, как всё стоит сейчас» из меню.
+    public func rememberIntoFromMenu(_ id: String) {
+        closeProfileMenu()
+        perform(.rememberInto(id))
+    }
+
+    /// «Переименовать…» из меню: поле имени — прямо на карточке.
+    public func renameFromMenu(_ id: String) {
+        closeProfileMenu()
+        beginRename(id)
+    }
+
+    // MARK: «Новый профиль»
+
+    /// Почему «Новый профиль» сейчас не создать (подпись на его карточке и подсказка); `nil` — можно. Без доступа к окнам профиль был бы
+    /// пустым; иначе — то же, что мешает «Запомнить» (второй вход не решён, мониторы меняются, …).
+    public var newProfileHint: String? {
+        guard !canSaveNewArrangement else { return nil }
+        if permission != .granted { return "Нужен доступ к окнам — без него профиль был бы пустым" }
+        return layoutHint ?? "Подождите пару секунд"
+    }
+
+    /// Нажатие на карточку «Новый профиль»: поле имени прямо в ней. Меню «···» и поле имени другой карточки закрываются.
+    public func beginNewProfile() {
+        guard canSaveNewArrangement, activity == nil else { return }
+        if profileMenu != nil { closeProfileMenu() }
+        renamingArrangement = nil
+        pendingArrangementDeletion = nil
+        newProfileDraft = ""
+        newProfileOpen = true
+    }
+
+    public func cancelNewProfile() {
+        newProfileOpen = false
+        newProfileDraft = ""
+    }
+
+    /// «Создать» (или Return в поле): имя годится (пустое — по порядку) — создать профиль из того, как всё стоит сейчас; нет — поле
+    /// остаётся, а почему — сказано под ним (`newProfileNameProblem`).
+    public func commitNewProfile() {
+        guard newProfileOpen, newProfileNameProblem(newProfileDraft) == nil else { return }
+        let name = newProfileDraft
+        newProfileOpen = false
+        newProfileDraft = ""
+        perform(.createProfile(name: name))
     }
 
     // MARK: «Запомненные мониторы»

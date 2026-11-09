@@ -91,33 +91,11 @@ private func desktopSheets() -> [Sheet] {
 
 @MainActor
 private func headerSheet() -> Sheet {
-    // «Вторая» нового набора (после переноса) ставится нажатием: на ней «…», остальные капсулы и «+» погашены.
-    let busy = AppModel.showcase {
-        $0.newMonitors(.carried)
-        $0.activity = .applyingArrangement
-        $0.applyingArrangement = ArrangementApply(id: MonitorFixtures.carriedArrangements()[1].id, kind: .switching)
-    }
-    let crowded = AppModel.showcase {
-        $0.permission = .notGranted
-        $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)")
-    }
     let cases: [(String, AppModel, CGFloat)] = [
-        ("1 · обычный день: «pano», капсулы расстановок, значок прав, капсула «Расстановки · Настройки»", AppModel.showcase { _ in }, 1100),
-        ("2 · нужен доступ: оранжевая кнопка с подписью", AppModel.showcase { $0.permission = .notGranted }, 1100),
-        ("3 · поставлена новая сборка: «Перезапустить»", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }, 1100),
-        ("4 · открыты настройки: значок отмечен", AppModel.showcase { $0.pane = .settings }, 1100),
-        ("5 · шесть расстановок, выбранная — с длинным именем", AppModel.showcase { $0.manyArrangements() }, 1100),
-        ("6 · новые мониторы: расстановки прежних — пунктиром, без «+»", AppModel.showcase { $0.newMonitors(.carry) }, 1100),
-        ("7 · узкое окно 660 pt", AppModel.showcase { _ in }, 660),
-        ("8 · узкое окно 660 pt, шесть расстановок: выбранная и «+N»", AppModel.showcase { $0.manyArrangements() }, 660),
-        ("9 · узкое окно 660 pt, новые мониторы", AppModel.showcase { $0.newMonitors(.carry) }, 660),
-        ("10 · второй вход TriFold-M не решён: расстановки прежних — пунктиром и погашены («Сначала решите про второй вход TriFold-M»)",
-         AppModel.showcase { $0.newMonitors(.duplicate) }, 1100),
-        ("11 · расстановки перенесены, ставится «Вторая»: на ней «…», остальные и «+» погашены", busy, 1100),
-        ("12 · расстановок нет ни у этих мониторов, ни у прежних: «+ Новая расстановка»", AppModel.showcase { $0.noArrangements() }, 1100),
-        ("13 · узкое окно 660 pt, «Нужен доступ» и «Перезапустить»: капсулам места нет — полосы нет, значок «Расстановки» справа остаётся",
-         crowded, 660),
-        ("14 · узкое окно 660 pt, ставится «Вторая»", busy, 660),
+        ("1 · обычный день: «pano» и «⚙» — больше в шапке ничего нет", AppModel.showcase { _ in }, 1100),
+        ("2 · поставлена новая сборка: «Перезапустить» слева от «⚙»", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }, 1100),
+        ("3 · открыты настройки: «⚙» отмечен", AppModel.showcase { $0.pane = .settings }, 1100),
+        ("4 · узкое окно 660 pt, новая сборка", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }, 660),
     ]
     return Sheet(
         name: "header-states", width: 1180,
@@ -192,8 +170,8 @@ private func brandSheet() -> Sheet {
 private func iconSheet() -> Sheet {
     let entries: [(String, String)] = [
         ("Запомнить", PanoIcon.remember), ("Вернуть", PanoIcon.restore), ("Отменить", PanoIcon.undo),
-        ("Что изменится", PanoIcon.preview), ("Расстановки", PanoIcon.profiles),
-        ("Настройки", PanoIcon.settings), ("Права", PanoIcon.access), ("Открыть окно", PanoIcon.openWindow),
+        ("Профили", PanoIcon.profiles),
+        ("Настройки", PanoIcon.settings), ("Доступ к окнам", PanoIcon.access), ("Открыть окно", PanoIcon.openWindow),
         ("Выйти", PanoIcon.quit), ("Яркость", PanoIcon.brightnessHigh), ("Встроенный экран", PanoIcon.builtInDisplay),
         ("Внешний монитор", PanoIcon.externalDisplay), ("Во весь экран", PanoIcon.fullScreen), ("Перезапустить", PanoIcon.relaunch),
         ("Разрешение", PanoIcon.resolution), ("DisplayLink", PanoIcon.displayLink), ("Второй вход", PanoIcon.duplicate),
@@ -201,7 +179,7 @@ private func iconSheet() -> Sheet {
     return Sheet(
         name: "icons", width: 1180,
         view: AnyView(
-            SheetFrame(title: "Словарь значков", subtitle: "Один знак — одно значение; «Вернуть» и «Отменить» — разные стрелки; «Права» — знак Универсального доступа") {
+            SheetFrame(title: "Словарь значков", subtitle: "Один знак — одно значение; «Вернуть» и «Отменить» — разные стрелки; доступ к окнам — знак Универсального доступа") {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(200), spacing: 16, alignment: .leading), count: 5), alignment: .leading, spacing: 18) {
                     ForEach(entries, id: \.0) { entry in
                         HStack(spacing: 12) {

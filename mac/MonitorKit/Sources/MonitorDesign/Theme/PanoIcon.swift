@@ -2,10 +2,9 @@ import Foundation
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Значки программы — одним словарём, по СМЫСЛУ действия, а не по картинке. Один знак — одно значение: у «Вернуть» и
-// «Отменить» разные стрелки (раньше это была одна и та же стрелка под двумя именами), «Права» — знак Универсального доступа,
-// как в Системных настройках, «Расстановки» — сгруппированные окна. `display.2` — два монитора: значок в строке меню, состояние
-// «ждём экраны» и наборы мониторов в «Расстановках» (у наборов был тот же знак, что у расстановок окон). Что каждый знак есть в
-// системе, проверяет тест.
+// «Отменить» разные стрелки (раньше это была одна и та же стрелка под двумя именами), доступ к окнам — знак Универсального доступа,
+// как в Системных настройках, профили — сгруппированные окна. `display.2` — два монитора: значок в строке меню и состояние
+// «ждём мониторы». Что каждый знак есть в системе, проверяет тест.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public enum PanoIcon {
@@ -15,16 +14,11 @@ public enum PanoIcon {
     public static let restore = "arrow.counterclockwise"
     /// «Отменить»: отменить последний возврат окон (обычная стрелка отмены).
     public static let undo = "arrow.uturn.backward"
-    /// «Что изменится»: показать разницу, ничего не меняя.
-    public static let preview = "eye"
-    public static let previewHide = "eye.slash"
-    /// «Расстановки»: где какие окна стоят (правая панель и пустое состояние).
+    /// Профили: где какие окна стоят (взять профили прежних мониторов).
     public static let profiles = "rectangle.3.group"
-    /// Набор мониторов (строка «Наборов мониторов» в «Расстановках»): два монитора.
-    public static let monitorSet = "display.2"
     /// «Настройки».
     public static let settings = "gearshape"
-    /// «Права»: Универсальный доступ (знак Системных настроек).
+    /// Доступ к окнам: Универсальный доступ (знак Системных настроек).
     public static let access = "accessibility"
     /// «Открыть окно».
     public static let openWindow = "macwindow"
@@ -55,7 +49,7 @@ public enum PanoIcon {
 
     /// Все значки словаря — для проверки, что каждый есть в системе.
     public static let all: [String] = [
-        remember, restore, undo, preview, previewHide, profiles, monitorSet, settings, access, openWindow, quit,
+        remember, restore, undo, profiles, settings, access, openWindow, quit,
         brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy, resolution, displayLink,
         duplicate,
     ]

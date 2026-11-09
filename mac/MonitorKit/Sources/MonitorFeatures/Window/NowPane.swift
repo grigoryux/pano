@@ -3,8 +3,7 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Карточки главной страницы, которые живут отдельно от неё: «Экраны» (холст с легендой, нужен листам состояний и тестам)
-// и «Что изменится» (разница экранов и окон, способ записи; места окон при этом видны на столе). Сама страница — `Desk/`.
+// Карточка «Мониторы» — холст с легендой, отдельно от страницы: её рисуют листы состояний и тесты. Сама страница — `Desk/`.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // MARK: - Холст
@@ -102,78 +101,4 @@ private struct CanvasLegend: View {
                 .foregroundStyle(.secondary)
         }
     }
-}
-
-// MARK: - Что изменится
-
-struct PreviewCard: View {
-    let preview: ChangePreview
-    let model: AppModel
-
-    var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Что изменится")
-                        .font(Typo.title)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    Button {
-                        model.dismissPreview()
-                    } label: {
-                        Image(systemName: PanoIcon.close)
-                            .font(.system(size: 15))
-                    }
-                    .buttonStyle(QuietIconButtonStyle(size: 24))
-                    .accessibilityLabel("Закрыть")
-                    .registerFrame("preview.close")
-                }
-                if preview.layout == nil && preview.windows == nil {
-                    HintLine(text: "Сравнивать не с чем: мониторы ещё не запомнены.")
-                } else {
-                    if let layout = preview.layout {
-                        section("Мониторы") {
-                            // Что сказать, решает `PreviewPresenter`: пара, поменявшаяся местами, — одной строкой, без координат;
-                            // причина «только до выхода из системы» — по имени монитора.
-                            ForEach(PreviewPresenter.layoutLines(layout)) { row in
-                                line(row.text, symbol: row.symbol, tone: row.tone.palette)
-                            }
-                        }
-                    }
-                    if let windows = preview.windows {
-                        section("Окна") {
-                            // Что сказать, решает `PreviewPresenter`: отказ слоя — жёлтым, с причиной; «уже на местах» — только
-                            // когда сдвигать нечего и причин нет.
-                            ForEach(PreviewPresenter.windowLines(windows, autoRestore: model.settings.autoRestore)) { row in
-                                line(row.text, symbol: row.symbol, tone: row.tone.palette)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .font(Typo.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            content()
-        }
-    }
-
-    private func line(_ text: String, symbol: String, tone: Tone) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(tone)
-                .frame(width: 16)
-            Text(text)
-                .font(Typo.row.weight(.regular))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
 }

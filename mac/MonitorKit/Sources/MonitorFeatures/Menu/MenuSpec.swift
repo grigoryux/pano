@@ -222,7 +222,7 @@ public struct MenuSpec: Equatable, Sendable {
     public enum Item: Equatable, Sendable, Identifiable {
         /// Состояние: значок, заголовок, пояснение, смысл цвета.
         case status(title: String, subtitle: String?, symbol: String, tone: StatusTone)
-        /// Что сделать, когда это не «Запомнить» и не «Вернуть»: открыть «Права», перезапустить, повторить.
+        /// Что сделать, когда это не «Запомнить» и не «Вернуть»: выдать доступ, перезапустить, повторить.
         case callToAction(MenuCommand)
         /// Второй выход из состояния — тихой ссылкой рядом с призывом: «Это другой монитор».
         case secondaryAction(MenuCommand)
@@ -265,7 +265,7 @@ public struct MenuSpec: Equatable, Sendable {
         return nil
     }
 
-    /// Призыв, не закрытый главными кнопками (открыть «Права», перезапустить, повторить).
+    /// Призыв, не закрытый главными кнопками (выдать доступ, перезапустить, повторить).
     public var callToAction: MenuCommand? {
         for case .callToAction(let command) in items { return command }
         return nil
@@ -334,7 +334,7 @@ public struct MenuSpec: Equatable, Sendable {
 
     private static func callToActionSymbol(_ command: AppCommand) -> String {
         switch command {
-        case .openWindow(.permissions), .openAccessibilitySettings, .recheckPermission: PanoIcon.access
+        case .openAccessibilitySettings, .recheckPermission: PanoIcon.access
         case .relaunch: PanoIcon.relaunch
         case .restore: PanoIcon.restore
         case .startDisplayLink, .installDisplayLink: PanoIcon.displayLink

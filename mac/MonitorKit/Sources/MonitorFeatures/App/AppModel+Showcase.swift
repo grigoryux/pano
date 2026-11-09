@@ -18,7 +18,7 @@ extension AppModel {
         package var isProbingPermission = false
         package var canvas = MonitorFixtures.withWindows
         package var profiles: [ProfileRow] = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: MonitorFixtures.windowProfiles())
-        /// Окна по наборам, как их отдал бы слой окон; `nil` — те, что у строк `profiles` (лист без строк — без капсул).
+        /// Окна по наборам, как их отдал бы слой окон; `nil` — те, что у строк `profiles` (лист без строк — без профилей).
         package var windowProfiles: [WindowProfileInfo]?
         package var login = LoginItemState(enabled: true)
         package var settings = AppSettingsValues(autoRestore: true)
@@ -49,6 +49,10 @@ extension AppModel {
         package var applyingArrangement: ArrangementApply?
         /// Окна, которые не вернул последний «Вернуть» (список «Не вернула N окон»).
         package var lastMissing: [MissingWindow] = []
+        /// Открыто меню «···» этого профиля.
+        package var profileMenu: String?
+        /// Открыто поле «Новый профиль» с этим именем.
+        package var newProfileDraft: String?
 
         package init() {}
 
@@ -88,8 +92,7 @@ extension AppModel {
 
         /// Новый тройной монитор вместо прежнего — что владелец видит по шагам (07.11.2026).
         package enum NewMonitorsStep: String, CaseIterable, Sendable {
-            /// «TriFold-M подключён дважды»: второй вход средней через DisplayLink не решён — «Запомнить» и перенос ждут решения,
-            /// капсулы прежних погашены.
+            /// «TriFold-M подключён дважды»: второй вход средней через DisplayLink не решён — «Новый профиль» и перенос ждут решения.
             case duplicate
             /// Второй вход спрятан, мониторы не запомнены: «Новые мониторы · Взять профили «Первая» и «Вторая»?».
             case carry
@@ -116,15 +119,14 @@ extension AppModel {
             }
         }
 
-        /// Шесть расстановок у подключённого набора (тесная шапка: «+N», выбранная — с именем в 40 знаков).
-        package mutating func manyArrangements() {
-            var infos = MonitorFixtures.windowProfiles()
-            infos[0].arrangements = MonitorFixtures.manyArrangements()
+        /// Три профиля у подключённого набора, как в макете владельца: «Работа» (выбран), «Вечер», «Монтаж».
+        package mutating func threeProfiles() {
+            let infos = MonitorFixtures.threeProfileWindowProfiles()
             windowProfiles = infos
             profiles = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: infos)
         }
 
-        /// Расстановок нет ни у этих мониторов, ни у прежних: в шапке — «+ Новая расстановка».
+        /// Профилей у этих мониторов нет (и прежних, чьи можно взять, тоже): в блоке — только «Новый профиль».
         package mutating func noArrangements() {
             var infos = MonitorFixtures.windowProfiles()
             infos[0].arrangements = []
@@ -188,6 +190,9 @@ extension AppModel {
         applyingArrangement = values.applyingArrangement
         lastMissing = values.lastMissing
         viewedDesktops = values.viewedDesktops
+        profileMenu = values.profileMenu
+        newProfileOpen = values.newProfileDraft != nil
+        newProfileDraft = values.newProfileDraft ?? ""
     }
 }
 

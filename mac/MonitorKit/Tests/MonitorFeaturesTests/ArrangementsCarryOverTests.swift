@@ -74,7 +74,7 @@ struct ArrangementsCarryOverTests {
 
     // MARK: Предложение
 
-    @Test("Новые мониторы: предложены «Первая» и «Вторая» прежних — один раз, вопросом («Взять» / «Не нужно»); пунктирных капсул в шапке нет")
+    @Test("Новые мониторы: предложены «Первая» и «Вторая» прежних — один раз, вопросом в блоке «Профили» («Взять» / «Не нужно»); пунктирных карточек и капсул нет")
     func offersTheCarryOver() async throws {
         let rig = replacedRig()
         await rig.start()
@@ -83,8 +83,7 @@ struct ArrangementsCarryOverTests {
         let source = try #require(rig.model.carryOverSource)
         #expect(source.setID == F.oldSetID && source.arrangements.map(\.name) == ["Первая", "Вторая"])
         #expect(rig.model.canCarryOver)
-        #expect(rig.model.toolbarSpec.arrangements == nil, "прежние профили — не капсулами (их «пунктир» возвращал удалённое)")
-        #expect(rig.model.arrangementStrip == nil)
+        #expect(rig.model.carryOverPrompt?.title == "От прежних мониторов остались «Первая» и «Вторая»", "прежние профили — вопросом, а не пунктиром (он возвращал удалённое)")
         #expect(rig.model.hasCurrentSet)
         #expect(rig.model.profileStatus == ProfileStatusLine.noProfiles)
     }
@@ -104,7 +103,7 @@ struct ArrangementsCarryOverTests {
         #expect(duplicate.model.carryOverSource == nil)
         #expect(!duplicate.model.availability.carryOver)
         #expect(duplicate.model.carryOverHint == "Сначала решите про второй вход TriFold-M")
-        #expect(duplicate.model.toolbarSpec.arrangements == nil, "до решения — ни своих, ни прежних капсул")
+        #expect(duplicate.model.arrangements.isEmpty && duplicate.model.carryOverPrompt == nil, "до решения — ни своих профилей, ни прежних")
         duplicate.model.stop()
 
         let own = knownRig()
@@ -117,7 +116,7 @@ struct ArrangementsCarryOverTests {
         await own.start()
         #expect(own.model.arrangements.map(\.id) == ["own"])
         #expect(own.model.carryOverSource == nil)
-        #expect(own.model.toolbarSpec.arrangements?.source == .current)
+        #expect(own.model.carryOverPrompt == nil, "свой профиль есть — предложения нет")
         own.model.stop()
 
         let laptopOnly = replacedRig()

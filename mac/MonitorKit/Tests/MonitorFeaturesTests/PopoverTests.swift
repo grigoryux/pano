@@ -46,7 +46,7 @@ struct PopoverTests {
         #expect(await eventually { quits.value == 1 })
     }
 
-    @Test("Капсулы расстановок в панели — те же, что в шапке: другая выбирается и окна встают по ней, выбранная — «Вернуть»; «+», «+N» и числа окон здесь нет")
+    @Test("«Профили» в панели — капсулами с именами: другой выбирается и окна встают по нему, выбранный — «Вернуть»; «Нового профиля», меню «···» и числа окон здесь нет")
     func arrangementChips() async {
         let rig = ModelRig()
         await rig.start()
@@ -86,7 +86,7 @@ struct PopoverTests {
         let window = popover(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        #expect(rig.model.arrangementStrip == nil)
+        #expect(rig.model.arrangements.isEmpty, "своих профилей у новых мониторов нет — и капсул нет")
         for id in ["arr-first", "arr-second"] {
             #expect(window.frames.frame("popover.arrangement.\(id)") == nil, "капсулы прежнего «\(id)» нет")
         }

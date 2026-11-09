@@ -6,46 +6,40 @@ import Testing
 @testable import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Вид окна без экрана: что стоит в шапке, «Стекло окна» в файле настроек, логотип и словарь значков.
+// Вид окна без экрана: что стоит в шапке («pano» и «⚙»), «Стекло окна» в файле настроек, логотип и словарь значков.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @Suite("Шапка окна: что в ней стоит")
 struct WindowToolbarSpecTests {
-    @Test("Права выданы: тихий значок; справа «Профили · Настройки»; «Перезапустить» нет")
+    @Test("Обычный день: в шапке только «⚙» (владелец 09.11.2026: «тут только настройки вообще оставить можно»); «Перезапустить» нет")
     func calmDay() {
-        let spec = WindowToolbarSpec.make(permission: .granted, installedUpdate: nil, selectedPane: .now)
-        #expect(spec.access == .granted)
-        #expect(spec.panes == [.profiles, .settings], "журнала в окне нет")
+        let spec = WindowToolbarSpec.make(installedUpdate: nil, selectedPane: .now)
+        #expect(spec.panes == [.settings], "ни «Права», ни «Профили», ни журнала")
+        #expect(WindowToolbarSpec.paneOrder == [.settings])
         #expect(spec.relaunch == nil)
         #expect(spec.selected == nil)
-    }
-
-    @Test("Доступ не выдан или выдан прежней сборке — заметная кнопка «Нужен доступ»; не проверено — тихий значок")
-    func accessStates() {
-        #expect(WindowToolbarSpec.make(permission: .notGranted, installedUpdate: nil, selectedPane: .now).access == .needsAttention)
-        #expect(WindowToolbarSpec.make(permission: .grantedToEarlierBuild, installedUpdate: nil, selectedPane: .now).access == .needsAttention)
-        #expect(WindowToolbarSpec.make(permission: .unknown, installedUpdate: nil, selectedPane: .now).access == .unknown)
+        #expect(Pane.allCases == [.now, .settings], "правая панель — одни «Настройки»")
     }
 
     @Test("«Перезапустить» — только когда поверх открытой программы поставили новую сборку; открытая панель отмечена")
     func relaunchAndSelection() {
-        let spec = WindowToolbarSpec.make(permission: .granted, installedUpdate: InstalledUpdate(version: "0.1.0 (75)"), selectedPane: .settings)
+        let spec = WindowToolbarSpec.make(installedUpdate: InstalledUpdate(version: "0.1.0 (75)"), selectedPane: .settings)
         #expect(spec.relaunch == "Перезапустить")
         #expect(spec.selected == .settings)
+        #expect(spec.panes == [.settings])
     }
 
     @MainActor
-    @Test("Капсулы своих расстановок: по порядку создания, выбранная отмечена, нажатие — «включить» её; в конце «+»")
-    func currentArrangements() throws {
-        let strip = try #require(AppModel.showcase { _ in }.toolbarSpec.arrangements)
-        #expect(strip.source == .current && strip.offersNew && strip.enabled && strip.hint == nil)
-        #expect(strip.chips.map(\.name) == ["Работа", "Монтаж"] && strip.chips.map(\.isActive) == [true, false])
-        #expect(strip.chips.map(\.command) == [.applyArrangement("arr-work"), .applyArrangement("arr-edit")])
-        #expect(strip.chips.first?.summary == "9 окон на 4 столах")
+    @Test("Доступ к окнам в шапке не виден ни в каком состоянии: он — полосой над профилями и строкой в «Настройках»")
+    func accessIsNotInTheHeader() {
+        for permission in PermissionState.allCases {
+            let model = AppModel.showcase { $0.permission = permission }
+            #expect(model.toolbarSpec == WindowToolbarSpec(relaunch: nil, panes: [.settings], selected: nil), "\(permission)")
+        }
     }
 
     @MainActor
-    @Test("Новые мониторы, у прежних есть профили: капсул нет (прежние — не капсулами); их предлагают один раз — «Взять» / «Не нужно»")
+    @Test("Новые мониторы, у прежних есть профили: своих у этих мониторов нет; прежние предлагают один раз — «Взять» / «Не нужно»")
     func predecessorArrangements() throws {
         let model = AppModel.showcase {
             $0.display = MonitorFixtures.replacedSetDisplay
@@ -54,7 +48,7 @@ struct WindowToolbarSpecTests {
             $0.windowProfiles = MonitorFixtures.replacedSetWindowProfiles()
             $0.profiles = ProfileRow.merge(display: MonitorFixtures.replacedSetProfiles(), windows: MonitorFixtures.replacedSetWindowProfiles())
         }
-        #expect(model.toolbarSpec.arrangements == nil)
+        #expect(model.arrangements.isEmpty)
         let source = try #require(model.carryOverSource)
         #expect(source.setID == MonitorFixtures.oldSetID && source.arrangements.map(\.name) == ["Первая", "Вторая"])
         let decided = AppModel.showcase {
@@ -65,20 +59,6 @@ struct WindowToolbarSpecTests {
             $0.settings.carryOverHandled = [MonitorFixtures.oldSetID]
         }
         #expect(decided.carryOverSource == nil, "решено — не предлагаем")
-    }
-
-    @MainActor
-    @Test("Расстановок нет ни у этих мониторов, ни у прежних — капсул нет (в шапке тогда «+ Новая расстановка»)")
-    func noArrangements() {
-        var infos = MonitorFixtures.windowProfiles()
-        infos[0].arrangements = []
-        let model = AppModel.showcase {
-            $0.windowProfiles = infos
-            $0.profiles = ProfileRow.merge(display: MonitorFixtures.profiles(), windows: infos)
-        }
-        #expect(model.toolbarSpec.arrangements == nil)
-        let fit = ArrangementStripFit.layout(strip: nil, windowWidth: 1120, pageWidth: 1120, spec: model.toolbarSpec)
-        #expect(fit.showsNew && fit.newIsLabelled && fit.visible.isEmpty)
     }
 }
 
@@ -165,8 +145,7 @@ struct BrandAndIconsTests {
         let meaningful = PanoIcon.all.filter { $0 != PanoIcon.window }
         #expect(Set(meaningful).count == meaningful.count, "повторы: \(meaningful)")
         #expect(PanoIcon.restore != PanoIcon.undo, "«Вернуть» и «Отменить» — разные стрелки")
-        #expect(Pane.profiles.symbol != "display.2", "«Профили» не путаются со значком строки меню")
-        #expect(PanoIcon.monitorSet != PanoIcon.profiles, "у наборов мониторов свой знак, не как у расстановок окон")
+        #expect(Pane.settings.symbol != "display.2", "«Настройки» не путаются со значком строки меню")
         for symbol in PanoIcon.all {
             #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "нет в SF Symbols: \(symbol)")
         }

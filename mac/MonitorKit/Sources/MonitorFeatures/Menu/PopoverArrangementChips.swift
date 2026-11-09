@@ -2,25 +2,99 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Расстановки в панели из строки меню — те же капсулы, что в шапке окна (`ArrangementChipButton`): нажатие ставит всё, как в ней, по
-// выбранной — то же, что «Вернуть»; у новых мониторов — капсулы прежних пунктиром (перенести и включить). Строкой с переносом, у каждой
-// своя мягкая подложка (общей полосы-стекла здесь нет). Без «+» и «+N»: запомнить новую и переименовать — в окне.
+// «Профили» в панели из строки меню — компактными капсулами с именами (владелец 09.11.2026): нажатие — профиль целиком (как карточка в
+// окне), по выбранному — то же, что «Вернуть». Строкой с переносом, у каждой своя мягкая подложка. Без «Новый профиль», меню «···» и
+// предложения взять профили прежних мониторов: это — в окне. Что сказать при наведении и озвучке — то же решение, что у карточки
+// (`ProfileLook`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct PopoverArrangementChips: View {
     let model: AppModel
 
     var body: some View {
-        if let strip = model.arrangementStrip, !strip.chips.isEmpty {
-            FlowLayout(spacing: 6, lineSpacing: 6) {
-                ForEach(strip.chips) { chip in
-                    ArrangementChipButton(
-                        model: model, chip: chip, strip: strip, place: .popover, width: ArrangementStripFit.chipWidth(chip.name),
-                        frameID: "popover.arrangement.\(chip.id)")
+        let items = model.arrangements
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Профили")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                FlowLayout(spacing: 6, lineSpacing: 6) {
+                    ForEach(items) { item in
+                        PopoverProfileChip(model: model, item: item)
+                    }
                 }
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Расстановки")
+            .accessibilityLabel("Профили")
         }
+    }
+}
+
+/// Капсула профиля: «✓» у выбранного, «…» у занятого, имя (длинное — с многоточием, капсула не шире 150 pt).
+private struct PopoverProfileChip: View {
+    let model: AppModel
+    let item: ArrangementInfo
+
+    static let maximumWidth: CGFloat = 150
+
+    var body: some View {
+        let look = ProfileLook.make(
+            item: item, canApply: model.canApplyArrangement, hint: model.applyArrangementHint, applying: model.applyingArrangement,
+            activity: model.activity)
+        Button {
+            model.perform(.applyArrangement(item.id))
+        } label: {
+            HStack(spacing: 4) {
+                if look.busy {
+                    Image(systemName: PanoIcon.busy).font(.system(size: 10, weight: .bold))
+                } else if look.selected {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                }
+                Text(item.name)
+                    .font(.system(size: 12, weight: look.selected ? .semibold : .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .foregroundStyle(look.selected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.primary))
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .frame(maxWidth: Self.maximumWidth)
+            .fixedSize()
+        }
+        .buttonStyle(ChipStyle(selected: look.selected, busy: look.busy))
+        .disabled(!look.enabled)
+        .help(look.help)
+        .accessibilityLabel(look.accessibilityLabel)
+        .accessibilityAddTraits(look.selected ? .isSelected : [])
+        .registerFrame("popover.arrangement.\(item.id)")
+    }
+}
+
+/// Капсула: мягкая заливка (у выбранной — цветом акцента), при наведении и нажатии — плотнее; недоступная — полупрозрачная, занятая —
+/// нет: она работает.
+private struct ChipStyle: ButtonStyle {
+    let selected: Bool
+    let busy: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        ChipBody(configuration: configuration, selected: selected, busy: busy)
+    }
+}
+
+private struct ChipBody: View {
+    let configuration: ButtonStyleConfiguration
+    let selected: Bool
+    let busy: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        let lift = configuration.isPressed ? 0.08 : (hovering && isEnabled ? 0.04 : 0)
+        configuration.label
+            .background(Capsule().fill(selected ? Color.accentColor.opacity(0.14 + lift) : Color.primary.opacity(0.06 + lift)))
+            .contentShape(Capsule())
+            .opacity(isEnabled || busy ? 1 : 0.45)
+            .onHover { hovering = $0 }
     }
 }

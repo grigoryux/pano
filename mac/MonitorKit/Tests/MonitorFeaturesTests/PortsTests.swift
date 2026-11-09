@@ -6,39 +6,40 @@ import Synchronization
 import Testing
 @testable import MonitorFeatures
 
-@Suite("Чек-лист прав: тексты и кнопки по состояниям")
+@Suite("Строка «Доступ к окнам»: тексты и кнопки по состояниям")
 struct PermissionChecklistTests {
-    @Test("Четыре состояния «Универсального доступа»: слово состояния, отметка, кнопки, главная кнопка")
+    @Test("Четыре состояния доступа к окнам: слово состояния, отметка, кнопки, главная кнопка; «Проверить» — только когда доступа нет")
     func fourStates() {
         func row(_ state: PermissionState, checking: Bool = false) -> PermissionRow {
             PermissionChecklist.rows(for: state, isChecking: checking)[0]
         }
         let unknown = row(.unknown)
-        #expect(unknown.value == "Не проверено" && unknown.mark == .checking)
+        #expect(unknown.title == "Доступ к окнам")
+        #expect(unknown.value == "не проверен" && unknown.mark == .checking)
         #expect(unknown.actions == [.recheck] && unknown.primary == .recheck)
 
         let granted = row(.granted)
-        #expect(granted.value == "Выдано" && granted.mark == .granted)
-        #expect(granted.actions == [.recheck] && granted.primary == nil)
-        #expect(granted.detail == "Всё в порядке.")
+        #expect(granted.value == "выдан" && granted.mark == .granted)
+        #expect(granted.actions.isEmpty && granted.primary == nil, "выдан — «выдан ✓», и всё")
+        #expect(granted.detail.isEmpty)
 
         let missing = row(.notGranted)
-        #expect(missing.value == "Не выдано" && missing.mark == .missing)
-        #expect(missing.actions == [.request, .openSettings] && missing.primary == .request)
+        #expect(missing.value == "не выдан" && missing.mark == .missing)
+        #expect(missing.actions == [.request, .recheck] && missing.primary == .request)
         #expect(missing.detail.contains("«Выдать доступ…»"))
 
         let earlier = row(.grantedToEarlierBuild)
-        #expect(earlier.value == "Нужно включить заново" && earlier.mark == .earlierBuild)
+        #expect(earlier.value == "включите заново" && earlier.mark == .earlierBuild, "«выдан прежней сборке» не пишем: «сборка» — не слово для человека")
         #expect(earlier.actions == [.openSettings, .recheck] && earlier.primary == .openSettings)
         #expect(!earlier.actions.contains(.request), "залипшее право запросом не лечится: запрос не появится")
         #expect(earlier.detail == "macOS сбросила его после обновления. Выключите и снова включите PANO в списке.",
                 "совет для залипшего права — без слов разработчика («сборка», «подпись»), годится и для включённого, и для выключенного переключателя")
 
         let checking = row(.notGranted, checking: true)
-        #expect(checking.value == "Проверяю…" && checking.mark == .checking && checking.actions.isEmpty)
+        #expect(checking.value == "проверяю…" && checking.mark == .checking && checking.actions.isEmpty)
     }
 
-    @Test("В чек-листе только то, что нужно, — «Универсальный доступ»; строки «Запись экрана — Не нужна» нет ни в одном состоянии")
+    @Test("Строка одна — доступ к окнам («Универсальный доступ»); строки «Запись экрана — Не нужна» нет ни в одном состоянии")
     func onlyNeededRows() {
         for state in PermissionState.allCases {
             for checking in [false, true] {

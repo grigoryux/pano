@@ -2,12 +2,11 @@ import Foundation
 import MonitorCore
 import MonitorDesign
 
-/// Панели единственного окна программы: главная страница и три панели справа. Отдельной сцены `Settings` нет. Журнала в окне нет
-/// (владелец 21.10.2026: смотреть журнал ему незачем) — файл журнала остаётся для разбора неполадок.
+/// Панели единственного окна программы: главная страница и «Настройки» справа (владелец 09.11.2026: «тут только настройки вообще оставить
+/// можно» — профили живут блоком на странице, доступ к окнам — строкой в «Настройках»). Отдельной сцены `Settings` нет. Журнала в окне
+/// нет (владелец 21.10.2026: смотреть журнал ему незачем) — файл журнала остаётся для разбора неполадок.
 public enum Pane: String, CaseIterable, Sendable, Identifiable {
     case now
-    case profiles
-    case permissions
     case settings
 
     public var id: String { rawValue }
@@ -15,8 +14,6 @@ public enum Pane: String, CaseIterable, Sendable, Identifiable {
     public var title: String {
         switch self {
         case .now: "Сейчас"
-        case .profiles: "Профили"
-        case .permissions: "Права"
         case .settings: "Настройки"
         }
     }
@@ -25,8 +22,6 @@ public enum Pane: String, CaseIterable, Sendable, Identifiable {
     public var symbol: String {
         switch self {
         case .now: "display.2"
-        case .profiles: PanoIcon.profiles
-        case .permissions: PanoIcon.access
         case .settings: PanoIcon.settings
         }
     }

@@ -96,7 +96,7 @@ struct AppModelTests {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
         #expect(rig.model.status == .needsPermission(.notGranted))
-        #expect(rig.model.permissionNeedsAttention)
+        #expect(rig.model.systemBanner?.primary?.command == .requestPermission, "полоса над профилями: «Выдать доступ…»")
 
         rig.model.perform(.openAccessibilitySettings)
         #expect(rig.permissions.settingsOpenCount == 1)
@@ -110,11 +110,11 @@ struct AppModelTests {
         rig.model.stop()
     }
 
-    @Test("Единственный путь к системному запросу — нажатие «Выдать доступ…»: запуск, панель «Права», окно, проба и опрос его не вызывают")
+    @Test("Единственный путь к системному запросу — нажатие «Выдать доступ…»: запуск, «Настройки» со строкой доступа, окно, проба и опрос его не вызывают")
     func requestOnlyFromTheButton() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
-        rig.model.selectedPane = .permissions
+        rig.model.selectedPane = .settings
         rig.model.windowAppeared()
         rig.model.perform(.recheckPermission)
         await rig.model.waitForActions()
@@ -146,7 +146,7 @@ struct AppModelTests {
         await rig.time.advance(2)
         #expect(await eventually { rig.permissions.probeStartCount > started }, "фоновая проба началась и ждёт ворота")
         #expect(!rig.model.isProbingPermission, "фоновая проба строку не трогает")
-        #expect(rig.model.checklist.first?.actions == [.request, .openSettings], "кнопки на месте")
+        #expect(rig.model.checklist.first?.actions == [.request, .recheck], "кнопки на месте")
 
         // Владелец нажал «Проверить»: на время пробы — «Проверяю…».
         rig.model.perform(.recheckPermission)
@@ -539,12 +539,12 @@ struct AppModelTests {
         await rig.time.advance(10)
         #expect(opened == 0 && activated == 0, "ни запуск, ни события служб, ни опросы окно не открывают")
 
-        rig.model.perform(.openWindow(.permissions))
+        rig.model.perform(.openWindow(.settings))
         #expect(opened == 1 && activated == 1)
-        #expect(rig.model.selectedPane == .permissions)
+        #expect(rig.model.selectedPane == .settings)
         rig.model.perform(.openWindow(nil))
         #expect(opened == 2 && activated == 2)
-        #expect(rig.model.selectedPane == .permissions, "без панели остаётся прежняя")
+        #expect(rig.model.selectedPane == .settings, "без панели остаётся прежняя")
         rig.model.stop()
     }
 
@@ -625,20 +625,20 @@ struct AppModelTests {
         rig.model.stop()
     }
 
-    @Test("Право выдали прямо в «Системных настройках», а окно открыто на главной: «Нужен доступ» в шапке гаснет само")
+    @Test("Право выдали прямо в «Системных настройках», а окно открыто на главной: полоса «Нужен доступ к окнам» уходит сама")
     func permissionRecheckedWhileWindowIsOpen() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
         rig.model.windowAppeared()
         #expect(await eventually { rig.model.backgroundTasks.isEmpty })
         await rig.waitForSleepers()
-        #expect(rig.model.toolbarSpec.access == .needsAttention)
+        #expect(rig.model.systemBanner?.title == "Нужен доступ к окнам")
         rig.permissions.state = .granted
         await rig.time.advance(2)
         await rig.waitForSleepers()
         await rig.time.advance(2)
         #expect(await eventually { rig.model.permission == .granted }, "тихая проба вместе с перечитыванием стола раз в 4 с")
-        #expect(rig.model.toolbarSpec.access == .granted)
+        #expect(rig.model.systemBanner == nil, "доступ выдан — вопроса нет")
         rig.model.stop()
     }
 

@@ -196,13 +196,13 @@ struct HousekeepingTests {
         var activated = 0
         var opened = 0
         rig.model.activateApp = { activated += 1 }
-        rig.model.perform(.openWindow(.permissions))
+        rig.model.perform(.openWindow(.settings))
         rig.model.perform(.openWindow(nil))
         #expect(activated == 0 && opened == 0 && rig.model.selectedPane == .now)
 
         rig.model.windowOpener = { opened += 1 }
-        rig.model.perform(.openWindow(.permissions))
-        #expect(opened == 1 && activated == 1 && rig.model.selectedPane == .permissions, "с открывателем — как раньше")
+        rig.model.perform(.openWindow(.settings))
+        #expect(opened == 1 && activated == 1 && rig.model.selectedPane == .settings, "с открывателем — как раньше")
     }
 
     // MARK: Фоновые задачи
@@ -218,8 +218,8 @@ struct HousekeepingTests {
         let tasks = Array(rig.model.backgroundTasks.values)
         #expect(tasks.count == 1, "задача окна записана, а не потеряна")
 
-        rig.model.selectedPane = .permissions
-        #expect(await eventually { rig.model.backgroundTasks.count == 2 }, "задача панели тоже; прежняя не отменена")
+        rig.model.selectedPane = .settings
+        #expect(await eventually { rig.model.backgroundTasks.count == 2 }, "задача панели (проба для строки «Доступ к окнам») тоже; прежняя не отменена")
         let all = Array(rig.model.backgroundTasks.values)
 
         rig.model.stop()
@@ -232,7 +232,7 @@ struct HousekeepingTests {
     func pollingNeedsStart() async {
         let rig = ModelRig()
         rig.model.windowAppeared()
-        rig.model.selectedPane = .profiles
+        rig.model.selectedPane = .settings
         for _ in 0..<30 { await Task.yield() }
         #expect(rig.time.clock.sleeperCount == 0, "модель не запущена: опроса стола нет")
         #expect(rig.model.backgroundTasks.isEmpty, "и фоновых задач тоже")

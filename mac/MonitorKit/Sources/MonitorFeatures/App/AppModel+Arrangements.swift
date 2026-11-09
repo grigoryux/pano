@@ -19,10 +19,10 @@ extension AppModel {
     /// наборов (все их экраны подключены) бывает несколько: меньший набор на большом.
     public var currentProfile: ProfileRow? { profiles.first(where: \.isCurrent) }
 
-    /// Окна набора мониторов, по которому слой окон работает сейчас (его капсулы): отмеченный слоем окон — даже если у слоя экранов строки
-    /// этого набора нет (лишний монитор: раскладка и окна лежат под разными ключами). Набор подтверждён, а окон для него нет — `nil`:
-    /// чужих капсул не показываем. Набор не подтверждён — окна подходящего набора, только если у него есть все подключённые мониторы:
-    /// меньший набор на большом своих капсул не одалживает.
+    /// Окна набора мониторов, по которому слой окон работает сейчас (его карточки профилей): отмеченный слоем окон — даже если у слоя
+    /// экранов строки этого набора нет (лишний монитор: раскладка и окна лежат под разными ключами). Набор подтверждён, а окон для него нет —
+    /// `nil`: чужих профилей не показываем. Набор не подтверждён — окна подходящего набора, только если у него есть все подключённые
+    /// мониторы: меньший набор на большом своих профилей не одалживает.
     public var currentWindows: WindowProfileInfo? {
         if let marked = windowProfiles.first(where: \.isCurrent) { return marked }
         if windowState.confirmedSetID != nil { return nil }
@@ -31,8 +31,8 @@ extension AppModel {
         return Set(row.screens.map(\.slot)).isSuperset(of: connected) ? windows : nil
     }
 
-    /// Есть набор мониторов, к которому относятся расстановки: слой окон его подтвердил или для подключённых мониторов есть запомненный
-    /// набор. Панель «Расстановки» показывает раздел «Для этих мониторов».
+    /// Есть набор мониторов, к которому относятся профили: слой окон его подтвердил или для подключённых мониторов есть запомненный
+    /// набор.
     public var hasCurrentSet: Bool {
         windowState.confirmedSetID != nil || currentProfile != nil || currentWindows != nil
     }
@@ -50,11 +50,11 @@ extension AppModel {
     /// «Новый профиль» и «Запомнить сюда»: как «Запомнить», но окна нужны обязательно (без доступа профиль был бы пустым).
     public var canSaveNewArrangement: Bool { availability.remember && permission == .granted }
 
-    /// Капсулу расстановки можно нажать (`ActionAvailability.applyArrangement`): доступ к окнам, полный набор, окна набора записаны, слой
+    /// Карточку профиля можно нажать (`ActionAvailability.applyArrangement`): доступ к окнам, полный набор, окна набора записаны, слой
     /// окон не занят (пока он сам возвращает окна после сна, нажатие подождёт).
     public var canApplyArrangement: Bool { availability.applyArrangement }
 
-    /// Почему капсулу сейчас не нажать (подсказка у капсул); `nil` — можно.
+    /// Почему карточку профиля сейчас не нажать (подсказка у карточек и капсул в панели из строки меню); `nil` — можно.
     public var applyArrangementHint: String? {
         guard !canApplyArrangement else { return nil }
         return windowsHint ?? layoutHint ?? "Подождите пару секунд"
@@ -63,21 +63,6 @@ extension AppModel {
     /// Имя нового профиля без имени: по порядку («Третий»), первое свободное без учёта регистра — так же считает слой окон.
     func nextArrangementName() -> String {
         ArrangementNames.next(taken: arrangements.map(\.name))
-    }
-
-    // MARK: Капсулы в шапке окна
-
-    /// Капсулы профилей этого набора для шапки окна и панели из строки меню (нажатие ставит всё, как в профиле). Профилей нет — `nil`:
-    /// чужих (прежних мониторов) капсулами больше не показываем — их предлагает блок «Профили» один раз («Взять» / «Не нужно»).
-    public var arrangementStrip: ArrangementStrip? {
-        guard !arrangements.isEmpty else { return nil }
-        let chips = arrangements.map { item in
-            ArrangementStrip.Chip(
-                id: item.id, name: item.name, isActive: item.isActive, windows: item.windowCount, desktops: item.desktops,
-                command: .applyArrangement(item.id))
-        }
-        return ArrangementStrip(
-            source: .current, chips: chips, offersNew: true, enabled: canApplyArrangement && activity == nil, hint: applyArrangementHint)
     }
 
     // MARK: Нажатие на карточку профиля
@@ -254,10 +239,12 @@ extension AppModel {
         return name.isEmpty ? nil : Self.renameProblem(name, id: "", among: arrangements)
     }
 
-    /// Начать переименование профиля `id` (с его карточки или из панели): поле с нынешним именем. Панель при этом не открывается.
+    /// Начать переименование профиля `id` (с его карточки): поле с нынешним именем прямо на карточке. Поле «Новый профиль» при этом
+    /// закрывается: поле имени на странице одно.
     public func beginRename(_ id: String) {
         guard let item = arrangements.first(where: { $0.id == id }), activity == nil else { return }
         pendingArrangementDeletion = nil
+        newProfileOpen = false
         renamingArrangement = id
         arrangementDraft = item.name
     }
@@ -266,24 +253,9 @@ extension AppModel {
         renamingArrangement = nil
     }
 
-    /// «Переименовать…» из капсулы в шапке окна: поле имени живёт в правой панели «Расстановки». Сначала открыть панель, потом начать:
-    /// смена панели снимает все вопросы (`paneChanged` → `dropQuestions`), и начатое раньше поле тут же пропало бы.
-    public func openArrangementRename(_ id: String) {
-        guard arrangements.contains(where: { $0.id == id }), activity == nil else { return }
-        selectedPane = .profiles
-        beginRename(id)
-    }
-
-    /// «Удалить…» из капсулы в шапке окна: вопрос «Удалить?» — в строке расстановки правой панели (тот же порядок, что у имени).
-    public func openArrangementDeletion(_ id: String) {
-        guard arrangements.contains(where: { $0.id == id }), activity == nil else { return }
-        selectedPane = .profiles
-        requestArrangementDeletion(id)
-    }
-
-    /// В правой панели открыт вопрос в строке («Удалить?») или поле имени: Esc достаётся их «Отмена», а не закрытию панели.
+    /// Открыт вопрос («Удалить?», «Забыть?»), поле имени или меню «···»: Esc достаётся их «Отмена», а не закрытию правой панели.
     public var hasInlineQuestion: Bool {
-        renamingArrangement != nil || pendingArrangementDeletion != nil || pendingDeletion != nil
+        renamingArrangement != nil || pendingArrangementDeletion != nil || pendingDeletion != nil || profileMenu != nil || newProfileOpen
     }
 
     /// Сохранить новое имя. Пустое, длиннее 40 знаков или как у другой расстановки — поле остаётся с объяснением, набранное не
@@ -377,6 +349,13 @@ extension AppModel {
         }
         if let id = renamingArrangement, setChanged || !arrangements.contains(where: { $0.id == id }) {
             renamingArrangement = nil
+        }
+        if let id = profileMenu, setChanged || !arrangements.contains(where: { $0.id == id }) {
+            closeProfileMenu()
+        }
+        if setChanged, newProfileOpen {
+            newProfileOpen = false
+            newProfileDraft = ""
         }
     }
 

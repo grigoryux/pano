@@ -117,8 +117,8 @@ struct DisplayLinkWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        #expect(rig.model.presentation.callToAction?.command == .startDisplayLink, "\(rig.model.presentation)")
-        #expect(await window.click("status.callToAction"))
+        #expect(rig.model.systemBanner?.primary?.command == .startDisplayLink, "\(rig.model.systemBanner as Any)")
+        #expect(await window.click("banner.primary"), "кнопка — в полосе над профилями")
         #expect(await eventually { rig.displays.calls.contains(.startDisplayLink) })
         await rig.model.waitForActions()
         #expect(rig.displays.calls.filter { $0 == .startDisplayLink }.count == 1)

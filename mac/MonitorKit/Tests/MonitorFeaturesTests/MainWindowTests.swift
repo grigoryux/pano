@@ -7,8 +7,8 @@ import Testing
 @testable import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Окно целиком — одна страница: состояние с «Запомнить» и «Вернуть», стол с окнами открытого стола, карточки экранов с рабочими
-// столами, справа — системная боковая панель (профили, журнал, настройки, права). Всё, что проверено по отдельности (модель,
+// Окно целиком — одна страница: полоса системного вопроса, блок «Профили» с «Запомнить» и «Вернуть», схема с окнами открытого стола,
+// карточки мониторов с рабочими столами, справа — системная боковая панель «Настройки». Всё, что проверено по отдельности (модель,
 // панель из строки меню, подписи), здесь проверяется ещё раз «как человек»: настоящее окно программы поднимается в невидимом окне
 // за экраном, и в него нажимают настоящими событиями мыши. Нажатие должно дойти до нужной службы — и ровно один раз.
 //
@@ -46,10 +46,10 @@ struct HiddenWindowTests {
         #expect(!onScreen(window.window.frame), "окно за экраном: \(window.window.frame)")
         #expect(window.window.alphaValue == 0 && window.window.ignoresMouseEvents)
         #expect(window.window.styleMask == [.borderless], "стиль окна тестов не меняют: с заголовком система тянет окно на экран")
-        // Нажатия (значки шапки, капсула расстановки) и открытие правой панели окно с места не двигают.
-        await window.click("toolbar.pane.profiles")
+        // Нажатия («⚙», карточка профиля, «···») и открытие правой панели окно с места не двигают.
         await window.click("toolbar.pane.settings")
-        #expect(await window.click("toolbar.arrangement.arr-edit"), "капсула расстановки в шапке нажимается")
+        await window.click("toolbar.pane.settings")
+        #expect(await window.click("profile.arr-edit"), "карточка профиля нажимается")
         #expect(await eventually { rig.windows.calls.contains(.selectArrangement("arr-edit")) })
         await rig.model.waitForActions()
         await window.settle(200)
@@ -75,7 +75,7 @@ struct HiddenWindowTests {
 struct MainWindowTests {
     // MARK: Шапка и правая панель
 
-    @Test("Значок шапки открывает правую панель с нужным разделом, повторное нажатие закрывает; «Права» — своя кнопка; крестик и Esc закрывают")
+    @Test("«⚙» открывает «Настройки» справа, повторное нажатие закрывает; крестик и Esc закрывают; значка «Права» в шапке нет даже без доступа")
     func headerOpensInspector() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
@@ -83,19 +83,17 @@ struct MainWindowTests {
         defer { window.close(); rig.model.stop() }
         await window.settle()
         #expect(rig.model.selectedPane == .now)
-        for pane in WindowToolbarSpec.paneOrder {
-            #expect(await window.click("toolbar.pane.\(pane.rawValue)"), "значок «\(pane.title)» есть в шапке")
-            await window.settle(150)
-            #expect(rig.model.selectedPane == pane)
-            #expect(await window.frame("inspector.close") != nil, "правая панель открыта")
-            #expect(await window.click("toolbar.pane.\(pane.rawValue)"))
-            await window.settle(150)
-            #expect(rig.model.selectedPane == .now, "второе нажатие на тот же значок закрывает панель")
-        }
-        #expect(await window.click("toolbar.access"))
+        #expect(window.frames.frame("toolbar.access") == nil && window.frames.frame("toolbar.pane.profiles") == nil, "в шапке — только «⚙»")
+        #expect(await window.click("toolbar.pane.settings"), "«⚙» есть в шапке")
         await window.settle(150)
-        #expect(rig.model.selectedPane == .permissions)
-        #expect(rig.model.permissionNeedsAttention)
+        #expect(rig.model.selectedPane == .settings)
+        #expect(await window.frame("inspector.close") != nil, "правая панель открыта")
+        #expect(await window.click("toolbar.pane.settings"))
+        await window.settle(150)
+        #expect(rig.model.selectedPane == .now, "второе нажатие на «⚙» закрывает панель")
+
+        #expect(await window.click("toolbar.pane.settings"))
+        await window.settle(150)
         #expect(await window.click("inspector.close"))
         await window.settle(150)
         #expect(rig.model.selectedPane == .now, "крестик правой панели закрывает её")
@@ -135,8 +133,10 @@ struct MainWindowTests {
         rig.model.closeInspector()
         #expect(rig.model.selectedPane == .now)
         #expect(rig.model.inspectorPane == .settings, "закрытие доигрывает настройки")
-        rig.model.togglePane(.profiles)
-        #expect(rig.model.selectedPane == .profiles && rig.model.inspectorPane == .profiles)
+        rig.model.togglePane(.settings)
+        #expect(rig.model.selectedPane == .settings && rig.model.inspectorPane == .settings)
+        rig.model.togglePane(.settings)
+        #expect(rig.model.selectedPane == .now && rig.model.inspectorPane == .settings)
         rig.model.stop()
     }
 
@@ -166,35 +166,47 @@ struct MainWindowTests {
 
     // MARK: Права
 
-    @Test("Права: «Выдать доступ…» — единственная кнопка, что показывает системный запрос; «Открыть настройки» открывает панель; «Проверить» только проверяет")
+    @Test("«Доступ к окнам» в «Настройках», не выдан: «Выдать доступ…» — единственная кнопка, что показывает системный запрос; «Проверить» только проверяет; выдан — кнопок нет")
     func permissionButtonsRoute() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
-        let window = stage(rig)
+        let window = stage(rig, size: NSSize(width: 1320, height: 1600))
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        #expect(await window.click("toolbar.access"))
+        #expect(await window.click("toolbar.pane.settings"))
         await window.settle(300)
-        #expect(rig.permissions.requestCount == 0, "панель «Права» открылась — запроса нет")
+        #expect(rig.permissions.requestCount == 0, "«Настройки» открылись — запроса нет")
+        #expect(await window.frame("settings.access") != nil, "строка «Доступ к окнам» — в «Настройках»")
+        #expect(window.frames.frame("permission.openAccessibilitySettings") == nil, "у невыданного — запрос, а не «Открыть настройки»")
 
-        #expect(await window.click("permission.openAccessibilitySettings"))
-        #expect(rig.permissions.settingsOpenCount == 1)
-        #expect(rig.permissions.requestCount == 0, "открытие настроек запроса не показывает")
+        let probes = rig.permissions.probeCount
+        #expect(await window.click("permission.recheckPermission"))
+        #expect(await eventually { rig.permissions.probeCount > probes }, "«Проверить» перепроверяет тихо")
+        #expect(rig.permissions.requestCount == 0)
 
         #expect(await window.click("permission.requestPermission"))
         #expect(rig.permissions.requestCount == 1, "нажатие «Выдать доступ…» показало запрос ровно один раз")
-        #expect(rig.permissions.settingsOpenCount == 1)
+        #expect(rig.permissions.settingsOpenCount == 0)
+
+        rig.permissions.state = .granted
+        await rig.model.recheckPermission()
+        await window.settle(300)
+        #expect(window.frames.frame("permission.requestPermission") == nil && window.frames.frame("permission.recheckPermission") == nil,
+                "выдан — «выдан ✓» без кнопок («Проверить» — только когда доступа нет)")
+        #expect(await window.frame("settings.access.value") != nil)
     }
 
-    @Test("Выдано прежней сборке: запроса нет вовсе, есть «Открыть настройки» и «Проверить»; «Проверить» перепроверяет право тихо")
+    @Test("Доступ сброшен после обновления: запроса нет вовсе, есть «Открыть настройки» и «Проверить»; «Открыть настройки» открывает «Системные настройки», «Проверить» перепроверяет тихо")
     func earlierBuildButtons() async {
         let rig = ModelRig(permission: .grantedToEarlierBuild)
         await rig.start()
-        let window = stage(rig)
+        let window = stage(rig, size: NSSize(width: 1320, height: 1600))
         defer { window.close(); rig.model.stop() }
-        rig.model.selectedPane = .permissions
+        rig.model.selectedPane = .settings
         await window.settle(300)
         #expect(window.frames.frame("permission.requestPermission") == nil, "кнопки запроса у залипшего права нет")
+        #expect(await window.click("permission.openAccessibilitySettings"))
+        #expect(await eventually { rig.permissions.settingsOpenCount == 1 })
         let before = rig.permissions.probeCount
         rig.permissions.state = .granted
         #expect(await window.click("permission.recheckPermission"))
@@ -203,13 +215,13 @@ struct MainWindowTests {
         #expect(rig.permissions.requestCount == 0)
     }
 
-    @Test("Выдали право в настройках — чек-лист сам переходит в «Выдано», нажимать ничего не нужно")
+    @Test("Выдали право в «Системных настройках» — строка «Доступ к окнам» сама переходит в «выдан», нажимать ничего не нужно")
     func checklistFollowsGrant() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
-        let window = stage(rig)
+        let window = stage(rig, size: NSSize(width: 1320, height: 1600))
         defer { window.close(); rig.model.stop() }
-        rig.model.selectedPane = .permissions
+        rig.model.selectedPane = .settings
         await window.settle(300)
         #expect(window.frames.frame("permission.requestPermission") != nil)
         rig.permissions.state = .granted
@@ -221,7 +233,7 @@ struct MainWindowTests {
         #expect(rig.permissions.requestCount == 0)
     }
 
-    @Test("«Нужен доступ к окнам»: призыв под состоянием «Выдать доступ…» сразу показывает системный запрос — в окне и в панели из меню, ровно один раз")
+    @Test("«Нужен доступ к окнам»: «Выдать доступ…» в полосе над профилями сразу показывает системный запрос — в окне и в панели из меню, ровно один раз")
     func statusCallToActionRequestsPermission() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
@@ -230,9 +242,10 @@ struct MainWindowTests {
         await window.settle()
         #expect(rig.model.presentation.callToAction == StatusCallToAction(title: "Выдать доступ…", command: .requestPermission))
         #expect(rig.permissions.requestCount == 0, "окно открылось — запроса нет")
-        #expect(await window.click("status.callToAction"))
+        #expect(rig.model.systemBanner?.primary == StatusCallToAction(title: "Выдать доступ…", command: .requestPermission))
+        #expect(await window.click("banner.primary"))
         #expect(await eventually { rig.permissions.requestCount == 1 }, "нажатие показало запрос")
-        #expect(rig.model.selectedPane == .now, "без захода в «Права»")
+        #expect(rig.model.selectedPane == .now, "без захода в «Настройки»")
 
         let popover = HiddenWindow(
             MenuPopover(model: rig.model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
@@ -293,60 +306,7 @@ struct MainWindowTests {
         abs(a.minX - b.minX) < 0.5 && abs(a.minY - b.minY) < 0.5 && abs(a.width - b.width) < 0.5 && abs(a.height - b.height) < 0.5
     }
 
-    @Test("«Запомнить» и «Вернуть» всегда в правом верхнем углу: длинное пояснение переносится слева; «Отменить» — словом в строке «Вернула …», а не третьей кнопкой; главные кнопки не сдвигаются, «Отменить» доходит до службы")
-    func mainButtonsStayTopRight() async throws {
-        let rig = ModelRig()
-        await rig.start()
-        // Узкая страница (как при открытой правой панели): длинное пояснение здесь переносится на несколько строк.
-        let window = stage(rig, size: NSSize(width: 760, height: 1300))
-        defer { window.close(); rig.model.stop() }
-        await window.settle()
-        let short = try #require(await window.frame("status.text"))
-        let remember = try #require(await window.frame("action.remember"))
-        let restore = try #require(await window.frame("action.restore"))
-        #expect(restore.maxX > window.host.bounds.width - 40, "«Вернуть» у правого края страницы: \(restore)")
-        #expect(remember.maxX <= restore.minX && abs(remember.midY - restore.midY) < 1, "обе кнопки в одной строке")
-        #expect(abs(remember.minY - short.minY) < 1, "кнопки наверху, на уровне заголовка: \(remember) против \(short)")
-        #expect(window.frames.frame("action.undo") == nil, "отменять нечего — строки «Отменить» нет")
-
-        // Длинное пояснение и призыв под ним: DisplayLink Manager выключен, а правую ждут.
-        rig.displays.monitors = MonitorFixtures.rightWithDisplayLinkOff()
-        rig.displays.emit(DisplayLayerState(status: .assembling(have: 3, want: 4, since: rig.time.now), hasProfile: true, setIsComplete: false))
-        #expect(await eventually { rig.model.presentation.callToAction?.command == .startDisplayLink })
-        await window.settle(400)
-        let long = try #require(await window.frame("status.text"))
-        #expect(long.height > short.height + 20, "пояснение выросло: \(short.height) → \(long.height)")
-        #expect(long.maxX <= remember.minX, "пояснение переносится в левой колонке и не заходит под кнопки: \(long) против \(remember)")
-        let rememberLong = try #require(await window.frame("action.remember"))
-        let restoreLong = try #require(await window.frame("action.restore"))
-        #expect(same(rememberLong, remember), "«Запомнить» на месте: \(remember) → \(rememberLong)")
-        #expect(same(restoreLong, restore), "«Вернуть» на месте: \(restore) → \(restoreLong)")
-
-        // Набор собрался, окна вернули (и все на своих местах) — в строке «Вернула …» появилось «Отменить».
-        rig.windows.desksSnapshot = desksInPlace()
-        rig.displays.monitors = MonitorFixtures.completeSet
-        rig.displays.emit(DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true))
-        rig.windows.emit(WindowLayerState(
-            status: .restored(placed: 9, total: 9, reasons: [], at: rig.time.now), counts: WindowCounts(seen: 9, known: 29, saved: 9),
-            hasProfile: true, canUndo: true))
-        #expect(await eventually { rig.model.availability.undo && rig.model.presentation.offersUndo })
-        await window.settle(400)
-        let undo = try #require(await window.frame("action.undo"))
-        let statusUndo = try #require(await window.frame("status.text"))
-        let rememberUndo = try #require(await window.frame("action.remember"))
-        let restoreUndo = try #require(await window.frame("action.restore"))
-        #expect(same(rememberUndo, remember), "«Запомнить» на месте и с «Отменить»: \(remember) → \(rememberUndo)")
-        #expect(same(restoreUndo, restore), "«Вернуть» на месте и с «Отменить»: \(restore) → \(restoreUndo)")
-        #expect(statusUndo.insetBy(dx: -1, dy: -1).contains(undo), "«Отменить» — в строке состояния, а не у кнопок: \(undo) против \(statusUndo)")
-        #expect(undo.maxX <= remember.minX, "не третья кнопка рядом с «Вернуть»: \(undo) против \(remember)")
-
-        #expect(await window.click("action.undo"))
-        #expect(await eventually { rig.windows.calls.contains(.undo) })
-        await rig.model.waitForActions()
-        #expect(rig.windows.calls.filter { $0 == .undo }.count == 1, "одно нажатие — одна отмена")
-    }
-
-    @Test("Призыв под заголовком — синей кнопкой: доступ, который macOS сбросила, — «Открыть настройки» открывает «Системные настройки» сразу (панели «Права» не нужно); системного запроса нет")
+    @Test("Полоса над профилями, доступ сброшен после обновления: «Открыть настройки» открывает «Системные настройки» сразу (заходить в «Настройки» PANO не нужно); системного запроса нет")
     func callToActionOpensSystemSettings() async {
         // У невыданного призыв — «Выдать доступ…» (системный запрос); у сброшенного после обновления запрос не поможет — нужен переключатель.
         let rig = ModelRig(permission: .grantedToEarlierBuild)
@@ -355,16 +315,16 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        #expect(rig.model.presentation.callToAction == StatusCallToAction(title: "Открыть настройки", command: .openAccessibilitySettings))
-        #expect(await window.click("status.callToAction"))
+        #expect(rig.model.systemBanner?.primary == StatusCallToAction(title: "Открыть настройки", command: .openAccessibilitySettings))
+        #expect(await window.click("banner.primary"))
         #expect(await eventually { rig.permissions.settingsOpenCount == 1 }, "открыты «Системные настройки → Универсальный доступ»")
         #expect(rig.permissions.requestCount == 0, "системный запрос тут не поможет — его нет")
         #expect(rig.model.selectedPane == .now, "правая панель не открывалась")
         await window.settle(300)
-        #expect(await window.frame("status.callToAction") != nil, "призыв на месте, пока доступ не включат заново")
+        #expect(await window.frame("banner.primary") != nil, "полоса на месте, пока доступ не включат заново")
     }
 
-    @Test("Пока ждём монитор или набор неполный, под столом нет «3 из 4 экранов» и подсказки о погашенных кнопках — это уже в заголовке; в остальных состояниях они на месте")
+    @Test("Пока ждём монитор или набор неполный, «Подключено 3 из 4 мониторов» у схемы не повторяется — это говорит полоса над профилями; в остальных состояниях счёт на месте")
     func footerDoesNotRepeatWaiting() async {
         let rig = ModelRig(display: DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.referenceNow), hasProfile: true, setIsComplete: false))
         rig.displays.monitors = MonitorFixtures.lateRight()
@@ -372,25 +332,19 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.frame("status.text") != nil)
+        #expect(await window.frame("banner") != nil, "о мониторе говорит полоса")
         #expect(rig.model.canvas.connectedCount == 3 && !rig.model.availability.remember, "монитора нет, кнопки погашены")
-        #expect(window.frames.frame("desk.screensCount") == nil, "«3 из 4 экранов» не повторяется")
-        #expect(window.frames.frame("desk.hint") == nil, "«Ждём остальные экраны» не повторяется")
+        #expect(window.frames.frame("desk.screensCount") == nil, "«3 из 4» не повторяется")
 
         rig.displays.emit(DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: true, setIsComplete: false))
         #expect(await eventually { rig.model.status == .incompleteSet(have: 3, want: 4) })
         await window.settle(300)
-        #expect(window.frames.frame("desk.screensCount") == nil && window.frames.frame("desk.hint") == nil, "неполный набор — тоже")
-
-        rig.displays.emit(DisplayLayerState(status: .settling(since: rig.time.now), hasProfile: true, setIsComplete: true))
-        #expect(await eventually { rig.model.status == .settling })
-        await window.settle(300)
-        #expect(await window.frame("desk.hint") != nil, "экраны меняются — почему кнопки погашены, сказано под столом")
+        #expect(window.frames.frame("desk.screensCount") == nil, "неполный набор — тоже")
 
         rig.displays.emit(DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
         #expect(await eventually { rig.model.status == .noProfile })
         await window.settle(300)
-        #expect(await window.frame("desk.screensCount") != nil, "монитора нет, а заголовок о другом — «3 из 4 экранов» на месте")
+        #expect(await window.frame("desk.screensCount") != nil, "монитора нет, а полоса о другом — «Подключено 3 из 4 мониторов» у схемы на месте")
     }
 
     @Test("Отдельные шаги живут в настройках под «Дополнительно» («Только мониторы», «Только окна»): пока блок свёрнут, их нет, раскрыли — каждая кнопка доходит до своей службы")
@@ -460,7 +414,7 @@ struct MainWindowTests {
         #expect(rig.model.banner?.text == "Запомнила мониторы, а окна — нет: нужен доступ", "\(rig.model.banner as Any)")
     }
 
-    @Test("Нет раскладки: «Запомнить» — главная кнопка страницы и сохраняет раскладку")
+    @Test("Нет раскладки, а профиль выбран: «Запомнить» в блоке «Профили» сохраняет раскладку")
     func rememberIsMainWithoutProfile() async {
         let rig = ModelRig(display: DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
         await rig.start()
@@ -472,7 +426,7 @@ struct MainWindowTests {
         #expect(await eventually { rig.displays.calls.contains(.saveCurrentLayout) })
     }
 
-    @Test("Отказ слоя: у состояния есть призыв «Перезапустить PANO», он перезапускает программу; без отказа призыва нет")
+    @Test("Отказ слоя: в полосе над профилями «Перезапустить PANO», она перезапускает программу; без отказа полосы нет")
     func callToActionRelaunches() async {
         final class Counter: @unchecked Sendable { var value = 0 }
         let relaunches = Counter()
@@ -483,7 +437,8 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        #expect(await window.click("status.callToAction"))
+        #expect(await window.frame("banner") != nil, "сбой — красной полосой над профилями")
+        #expect(await window.click("banner.primary"))
         #expect(await eventually { relaunches.value == 1 })
 
         let calm = ModelRig()
@@ -491,49 +446,42 @@ struct MainWindowTests {
         let calmWindow = stage(calm)
         defer { calmWindow.close(); calm.model.stop() }
         await calmWindow.settle()
-        #expect(calmWindow.frames.frame("status.callToAction") == nil, "когда всё в порядке, ссылки нет")
+        #expect(calmWindow.frames.frame("banner") == nil && calmWindow.frames.frame("banner.primary") == nil, "когда всё в порядке, полосы нет вовсе")
     }
 
     // MARK: «Что изменится» и места окон
 
-    @Test("«Что изменится» открывает карточку с разницей и места окон на столе; «Скрыть изменения» и крестик закрывают")
-    func previewCardAndGhosts() async {
+    @Test("Мышь над «Вернуть»: через мгновение на схеме — пунктир, куда встанут окна, и подсказка о нём; мышь ушла — пунктира нет; отдельной кнопки «Что изменится» на странице нет")
+    func hoverShowsGhostsOnTheCanvas() async {
         let rig = ModelRig()
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        #expect(window.frames.frame("ghost.w6") == nil, "пока «Что изменится» закрыто, сохранённых мест окон на столе нет")
-        #expect(await window.click("action.previewChanges"))
+        #expect(window.frames.frame("action.previewChanges") == nil && window.frames.frame("preview.close") == nil, "ни кнопки, ни карточки «Что изменится»")
+        #expect(window.frames.frame("ghost.w6") == nil, "пока мышь не над «Вернуть», сохранённых мест окон на схеме нет")
+        #expect(await window.frame("desk.misplacedHint") != nil, "оранжевые рамки есть — подсказка о них тоже")
+        let sleepers = rig.time.clock.sleeperCount  // опрос окна (оно открыто) уже спит на ручных часах
+        rig.model.beginReturnPreview()
+        #expect(await eventually { rig.time.clock.sleeperCount > sleepers }, "прогон ждёт паузу наведения")
+        await rig.time.advance(milliseconds: 300)
         #expect(await eventually { rig.model.preview != nil })
-        await rig.model.waitForActions()
         await window.settle(400)
-        #expect(window.frames.frame("preview.close") != nil, "карточка «Что изменится» появилась")
-        #expect(window.frames.frame("ghost.w6") != nil, "место окна, которое сдвинется, видно на столе")
+        #expect(await window.frame("ghost.w6") != nil, "место окна, которое сдвинется, видно на схеме")
         #expect(window.frames.frame("ghost.w1") == nil, "окно на своём месте пунктиром не рисуется")
-        #expect(await window.click("preview.close"))
-        #expect(await eventually { rig.model.preview == nil })
-        // Места окон уходят анимацией (до полсекунды): ждём, пока рамка правда исчезнет, а не фиксированную паузу.
-        #expect(await window.gone("ghost.w6"), "закрыли — места окон ушли со стола")
-
-        #expect(await window.click("action.previewChanges"))
-        #expect(await eventually { rig.model.preview != nil })
-        await rig.model.waitForActions()
-        await window.settle(300)
-        #expect(await window.click("action.previewChanges"), "та же кнопка теперь «Скрыть изменения»")
-        #expect(await eventually { rig.model.preview == nil })
+        rig.model.endReturnPreview()
+        #expect(await window.gone("ghost.w6"), "мышь ушла — места окон ушли со схемы")
     }
 
-    @Test("Перенос места окна: в «Что изменится» пунктир Календаря брошен на левую — служба получает новое место в долях экрана, «Что изменится» пересчитано")
+    @Test("Перенос места окна: пунктир Календаря брошен на левую — служба получает новое место в долях экрана, «куда встанут окна» пересчитано")
     func dragGhostInPreview() async throws {
         let rig = ModelRig()
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        #expect(await window.click("action.previewChanges"))
-        #expect(await eventually { rig.model.preview != nil })
-        await rig.model.waitForActions()
+        await rig.model.run(.previewChanges)
+        #expect(rig.model.preview != nil)
         await window.settle(400)
         let ghost = try #require(await window.frame("ghost.w6"), "место Календаря нарисовано")
         let left = try #require(await window.frame("monitor.левая"), "левый экран нарисован")
@@ -571,16 +519,15 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        // Окно на столе (не место) не тянется: «Что изменится» закрыто — переносить нечего.
+        // Окно на схеме (не место) не тянется: мест окон не видно — переносить нечего.
         let right = try #require(await window.frame("monitor.правая"))
         window.drag(from: CGPoint(x: right.minX + right.width * 0.25, y: right.minY + right.height * 0.25), to: CGPoint(x: right.midX, y: right.maxY - 10))
         await window.settle(200)
         await rig.model.waitForActions()
         #expect(rig.windows.calls.allSatisfy { if case .moveGhost = $0 { false } else { true } }, "живое окно перетаскиванием не переносится")
 
-        #expect(await window.click("action.previewChanges"))
-        #expect(await eventually { rig.model.preview != nil })
-        await rig.model.waitForActions()
+        await rig.model.run(.previewChanges)
+        #expect(rig.model.preview != nil)
         await window.settle(400)
         let ghost = try #require(await window.frame("ghost.w6"))
         let center = CGPoint(x: ghost.midX, y: ghost.midY)
@@ -658,32 +605,34 @@ struct MainWindowTests {
 
     // MARK: Профили
 
-    @Test("Удаление профиля: «Удалить» только спрашивает, «Отмена» ничего не стирает, подтверждение стирает раскладку и окна")
+    @Test("«Запомненные мониторы»: «Забыть…» только спрашивает, «Отмена» ничего не стирает, подтверждение стирает положение и окна набора; у подключённых «Забыть» нет")
     func deleteProfileConfirmation() async {
         let rig = ModelRig()
         await rig.start()
-        let window = stage(rig)
+        let window = stage(rig, size: NSSize(width: 1320, height: 1600))
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        #expect(await window.click("toolbar.pane.profiles"))
+        #expect(await window.click("toolbar.pane.settings"))
         await window.settle(300)
         let target = "2be8d5a90c11"
+        #expect(await window.frame("monitors.row.9f3ac01b27d4") != nil && window.frames.frame("monitors.forget.9f3ac01b27d4") == nil,
+                "подключённые сейчас забыть нельзя — их профили в работе")
 
-        #expect(await window.click("profile.delete.\(target)"))
+        #expect(await window.click("monitors.forget.\(target)"))
         #expect(await eventually { rig.model.pendingDeletion == target })
         await window.settle(300)
         #expect(rig.displays.calls.allSatisfy { if case .deleteProfile = $0 { false } else { true } }, "первое нажатие ничего не стёрло")
 
-        #expect(await window.click("profile.cancel"))
+        #expect(await window.click("monitors.forget.cancel"))
         #expect(await eventually { rig.model.pendingDeletion == nil })
         #expect(rig.windows.calls.isEmpty)
         await window.settle(300)
 
-        #expect(await window.click("profile.delete.\(target)"))
+        #expect(await window.click("monitors.forget.\(target)"))
         #expect(await eventually { rig.model.pendingDeletion == target })
         await window.settle(300)
-        await rig.time.advance(milliseconds: 800)  // часы модели ручные: «Удалить» принимается не раньше 0,7 с после вопроса
-        #expect(await window.click("profile.confirm"))
+        await rig.time.advance(milliseconds: 800)  // часы модели ручные: «Забыть» принимается не раньше 0,7 с после вопроса
+        #expect(await window.click("monitors.forget.confirm"))
         #expect(await eventually { rig.displays.calls.contains(.deleteProfile(target)) })
         await rig.model.waitForActions()
         #expect(rig.windows.calls.contains(.deleteWindows(target)))
@@ -691,37 +640,36 @@ struct MainWindowTests {
         #expect(rig.model.banner?.text == "Забыла эти мониторы")
     }
 
-    @Test("Удаление профиля: «Отмена» встаёт на место корзины и покрывает её целиком, «Удалить» левее — двойной щелчок по корзине профиль не удаляет")
+    @Test("«Забыть»: «Отмена» встаёт на место «Забыть…» и покрывает её целиком, «Забыть» вопроса левее — двойной щелчок набор не стирает")
     func deleteDoubleClickHitsCancel() async throws {
         let rig = ModelRig()
         await rig.start()
-        let window = stage(rig)
+        let window = stage(rig, size: NSSize(width: 1320, height: 1600))
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        #expect(await window.click("toolbar.pane.profiles"))
+        #expect(await window.click("toolbar.pane.settings"))
         await window.settle(300)
         let target = "2be8d5a90c11"
-        let trash = try #require(await window.frame("profile.delete.\(target)"))
-        let spot = CGPoint(x: trash.midX, y: trash.midY)
+        let forget = try #require(await window.frame("monitors.forget.\(target)"))
+        let spot = CGPoint(x: forget.midX, y: forget.midY)
 
-        window.click(at: spot)  // первый щелчок: «Удалить профиль?»
+        window.click(at: spot)  // первый щелчок: «Забыть эти мониторы?»
         #expect(await eventually { rig.model.pendingDeletion == target })
         await window.settle(300)
-        let cancel = try #require(await window.frame("profile.cancel"))
-        let confirm = try #require(await window.frame("profile.confirm"))
-        #expect(cancel.minX <= trash.minX + 1 && cancel.maxX >= trash.maxX - 1, "«Отмена» покрывает корзину по ширине: \(cancel) против \(trash)")
-        #expect(abs(cancel.midY - trash.midY) < 2, "и по высоте: кнопки не сдвинулись вниз")
-        #expect(cancel.contains(spot) && !confirm.contains(spot), "в точке первого щелчка теперь «Отмена», а не «Удалить»")
-        #expect(cancel.contains(CGPoint(x: trash.minX + 2, y: trash.midY)) && !confirm.contains(CGPoint(x: trash.minX + 2, y: trash.midY)), "и у левого края прежней кнопки")
-        #expect(confirm.maxX <= cancel.minX, "«Удалить» левее «Отмены»")
-        let question = try #require(await window.frame("profile.question"), "вопрос встал вместо строк подробностей")
+        let cancel = try #require(await window.frame("monitors.forget.cancel"))
+        let confirm = try #require(await window.frame("monitors.forget.confirm"))
+        #expect(cancel.minX <= forget.minX + 1 && cancel.maxX >= forget.maxX - 1, "«Отмена» покрывает «Забыть…» по ширине: \(cancel) против \(forget)")
+        #expect(abs(cancel.midY - forget.midY) < 2, "и по высоте: кнопки не сдвинулись вниз")
+        #expect(cancel.contains(spot) && !confirm.contains(spot), "в точке первого щелчка теперь «Отмена», а не «Забыть»")
+        #expect(confirm.maxX <= cancel.minX, "«Забыть» левее «Отмены»")
+        let question = try #require(await window.frame("monitors.forget.question"), "вопрос встал вместо строки подробностей")
         #expect(question.maxY <= cancel.minY, "вопрос — над кнопками, а не втиснут в их строку: \(question) против \(cancel)")
         #expect(question.height >= 14, "вопрос обычного размера, не сжат: \(question.height)")
 
         window.click(at: spot)  // второй щелчок того же двойного
         #expect(await eventually { rig.model.pendingDeletion == nil }, "двойной щелчок отменил вопрос")
         await rig.model.waitForActions()
-        #expect(rig.displays.calls.allSatisfy { if case .deleteProfile = $0 { false } else { true } } && rig.windows.calls.isEmpty, "профиль не удалён")
+        #expect(rig.displays.calls.allSatisfy { if case .deleteProfile = $0 { false } else { true } } && rig.windows.calls.isEmpty, "набор не стёрт")
     }
 
     // MARK: Настройки

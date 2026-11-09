@@ -192,6 +192,28 @@ final class HiddenWindow {
         return window.performKeyEquivalent(with: event)
     }
 
+    /// Набрать текст в системное поле ввода с этим именем рамки — так же, как печатает человек: поле становится первым в окне, текст идёт
+    /// через его редактор (`insertText`), и поле сообщает о правке своему виду (привязка SwiftUI обновляется). Клавиатура владельца не
+    /// затрагивается: ни одно событие не уходит в систему. Прежний текст поля заменяется. `false` — поля нет или оно не взяло ввод.
+    @discardableResult
+    func type(_ text: String, into id: String) async -> Bool {
+        guard let field = await nativeControl(NSTextField.self, in: id) else { return false }
+        guard window.makeFirstResponder(field), let editor = field.currentEditor() as? NSTextView else { return false }
+        editor.selectAll(nil)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        await settle(100)
+        return true
+    }
+
+    /// Return в поле, где стоит ввод: так же, как клавиша, — поле заканчивает правку и отдаёт своё действие (`onSubmit`). `false` — ввода
+    /// ни в каком поле нет.
+    @discardableResult
+    func pressReturn() -> Bool {
+        guard let editor = window.firstResponder as? NSTextView else { return false }
+        editor.insertNewline(nil)
+        return true
+    }
+
     func close() {
         window.orderOut(nil)
         window.contentView = nil

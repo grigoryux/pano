@@ -378,12 +378,15 @@ extension AppModel {
         return time.now().timeIntervalSince(since) >= Self.confirmationDelay
     }
 
-    /// Все вопросы снимаются: смена панели, закрытие окна.
+    /// Все вопросы, поля имени и меню «···» снимаются: окно закрыли — открыв его снова, владелец не должен найти их ждущими.
     func dropQuestions() {
         pendingDeletion = nil
         pendingWriteCheck = nil
         pendingArrangementDeletion = nil
         renamingArrangement = nil
+        profileMenu = nil
+        newProfileOpen = false
+        newProfileDraft = ""
     }
 
     /// Вопросы, на которые уже нельзя ответить «да» (действие стало недоступно), снимаются. Кнопка подтверждения, которая молча

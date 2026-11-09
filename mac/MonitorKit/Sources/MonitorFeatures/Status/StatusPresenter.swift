@@ -220,7 +220,7 @@ public enum StatusPresenter {
                 symbol: "accessibility",
                 tone: .attention,
                 glyph: permissionGlyph,
-                // Сразу системный запрос, без захода в «Права»: показывает его только нажатие владельца (`requestPermission`).
+                // Сразу системный запрос, без захода в «Настройки»: показывает его только нажатие владельца (`requestPermission`).
                 callToAction: StatusCallToAction(title: "Выдать доступ…", command: .requestPermission)
             )
         case .needsPermission(.grantedToEarlierBuild):

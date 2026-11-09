@@ -197,13 +197,16 @@ struct ViewSnapshotTests {
         }
     }
 
-    @Test("Четыре состояния чек-листа прав рисуются по-разному")
+    @Test("Четыре состояния строки «Доступ к окнам» в «Настройках» рисуются по-разному")
     func checklistStatesDiffer() async throws {
         var images: [Pixels] = []
         for state in PermissionState.allCases {
             await Task.yield()
-            let model = AppModel.showcase { $0.permission = state }
-            let output = try #require(render(PaneView(pane: .permissions, model: model), width: 640, scheme: .light, height: 520))
+            let model = AppModel.showcase {
+                $0.pane = .settings
+                $0.permission = state
+            }
+            let output = try #require(render(PaneView(pane: .settings, model: model), width: 640, scheme: .light, height: 520))
             images.append(try #require(Pixels(output.image)))
         }
         for first in 0..<images.count {
@@ -215,77 +218,17 @@ struct ViewSnapshotTests {
 
     // MARK: Шапка
 
-    @Test("«Нужен доступ» в шапке: оранжевые значок и текст на подложке кнопки (а не белое на оранжевом) — контраст не ниже 4,5:1 в обеих темах")
-    func accessButtonContrast() throws {
-        func luminance(_ color: (r: Int, g: Int, b: Int)) -> Double {
-            func channel(_ value: Int) -> Double {
-                let x = Double(value) / 255
-                return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
-            }
-            return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b)
-        }
-        for scheme in [ColorScheme.light, .dark] {
-            let model = AppModel.showcase { $0.permission = .notGranted }
-            let view = ZStack(alignment: .leading) {
-                StaticWindowGlass(amount: WindowGlassRule.standard)
-                ToolbarAccessButton(model: model, chrome: .drawn)
-                    .fixedSize()
-                    .padding(.leading, 20)
-            }
-            let output = try #require(SnapshotRenderer.render(view, width: 240, height: 60, scale: 2, colorScheme: scheme))
-            let pixels = try #require(Pixels(output.image))
-            // Подложка кнопки — в её левом поле до значка, посередине по высоте.
-            let background = pixels.rgb(2 * 26, 2 * 30)
-            // Цвет надписи — самый «оранжевый» пиксель (края букв смешаны с подложкой и бледнее).
-            var text = background
-            var best = Int.min
-            for y in 0..<pixels.height {
-                for x in 0..<pixels.width {
-                    let color = pixels.rgb(x, y)
-                    if color.r - color.b > best {
-                        best = color.r - color.b
-                        text = color
-                    }
-                }
-            }
-            #expect(best > 120, "\(scheme): надпись оранжевая: \(text)")
-            let (first, second) = (luminance(text), luminance(background))
-            let ratio = (max(first, second) + 0.05) / (min(first, second) + 0.05)
-            #expect(ratio >= 4.5, "\(scheme): контраст \(ratio) — текст \(text), подложка \(background)")
-        }
-    }
-
-    @Test("Шапка с капсулами расстановок на 1100 и 660 pt рисуется в обеих темах без «запрещающего знака» — в тех состояниях, что на листе: шесть, прежние мониторы, второй вход не решён, «занято», пусто, полоса свёрнута")
+    @Test("Шапка на 1100 и 660 pt рисуется в обеих темах без «запрещающего знака»: обычный день, новая сборка («Перезапустить»), открыты настройки; кроме «pano», «⚙» и «Перезапустить» в ней ничего нет")
     func headerStatesRender() async throws {
-        let busy = AppModel.showcase {
-            $0.newMonitors(.carried)
-            $0.activity = .applyingArrangement
-            $0.applyingArrangement = ArrangementApply(id: MonitorFixtures.carriedArrangements()[1].id, kind: .switching)
-        }
-        let crowded = AppModel.showcase {
-            $0.permission = .notGranted
-            $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)")
-        }
         let cases: [(String, AppModel)] = [
             ("обычный день", AppModel.showcase { _ in }),
-            ("шесть расстановок", AppModel.showcase { $0.manyArrangements() }),
-            ("прежние мониторы", AppModel.showcase { $0.newMonitors(.carry) }),
-            ("второй вход не решён", AppModel.showcase { $0.newMonitors(.duplicate) }),
-            ("занято", busy),
-            ("пусто", AppModel.showcase { $0.noArrangements() }),
-            ("нужен доступ и новая сборка", crowded),
+            ("новая сборка", AppModel.showcase { $0.installedUpdate = InstalledUpdate(version: "0.1.0 (75)") }),
+            ("открыты настройки", AppModel.showcase { $0.pane = .settings }),
+            ("нужен доступ", AppModel.showcase { $0.permission = .notGranted }),
         ]
-        // Лист показывает то, что написано в подписях его ячеек. Прежние профили капсулами больше не идут (их предлагает блок «Профили»).
-        #expect(cases[2].1.arrangementStrip == nil && cases[3].1.arrangementStrip == nil)
-        let applying = try #require(busy.arrangementStrip)
-        #expect(applying.chips.map(\.name) == ["Первая", "Вторая"] && !applying.enabled)
-        let marks = applying.chips.map { ArrangementChipLook.make(chip: $0, strip: applying, applying: busy.applyingArrangement, activity: busy.activity).mark }
-        #expect(marks == [.check, .busy], "«…» — на «Вторая», «✓» — на «Первая»: \(marks)")
-        #expect(cases[5].1.arrangementStrip == nil, "пусто: в шапке только «+ Новая расстановка»")
-        let narrow = crowded.toolbarSpec
-        #expect(ArrangementStripFit.layout(strip: narrow.arrangements, windowWidth: 660, pageWidth: 660, spec: narrow).collapsed,
-                "660 pt с «Нужен доступ» и «Перезапустить»: полоса свёрнута")
-
+        #expect(cases[0].1.toolbarSpec == WindowToolbarSpec(relaunch: nil, panes: [.settings], selected: nil))
+        #expect(cases[1].1.toolbarSpec.relaunch == "Перезапустить" && cases[2].1.toolbarSpec.selected == .settings)
+        #expect(cases[3].1.toolbarSpec == cases[0].1.toolbarSpec, "доступ к окнам в шапке не виден: он — полосой над профилями")
         for (name, model) in cases {
             for width in [1100.0, 660.0] {
                 await Task.yield()
@@ -294,7 +237,7 @@ struct ViewSnapshotTests {
                         .frame(width: width)
                         .background(StaticWindowGlass(amount: model.settings.windowGlass))
                     let output = try #require(render(row, width: width, scheme: scheme, height: WindowHeaderRow.height), "\(name), \(width)")
-                    #expect(output.png.count > 3_000, "\(name), \(width) в \(scheme): непустая")
+                    #expect(output.png.count > 2_000, "\(name), \(width) в \(scheme): непустая")
                     let pixels = try #require(Pixels(output.image))
                     #expect(pixels.count(isForbiddenSignYellow) == 0, "\(name), \(width) в \(scheme): нет «запрещающего знака»")
                 }
@@ -304,7 +247,7 @@ struct ViewSnapshotTests {
 
     // MARK: Новые мониторы
 
-    @Test("Новый тройной монитор по шагам (второй вход → перенести → перенесено): окно рисуется в обеих темах без «запрещающего знака», шаги различимы глазами, а заголовок и капсулы — те, что обещает лист")
+    @Test("Новый тройной монитор по шагам (второй вход → взять профили → взяли): окно рисуется в обеих темах без «запрещающего знака», шаги различимы глазами, а полоса, предложение и профили — те, что обещает лист")
     func newMonitorStepsRender() async throws {
         var light: [AppModel.Showcase.NewMonitorsStep: Pixels] = [:]
         for step in AppModel.Showcase.NewMonitorsStep.allCases {
@@ -312,15 +255,14 @@ struct ViewSnapshotTests {
             let model = AppModel.showcase { $0.newMonitors(step) }
             switch step {
             case .duplicate:
-                #expect(model.presentation.title == "TriFold-M подключён дважды" && model.presentation.callToAction?.title == "Спрятать")
-                #expect(model.arrangementStrip == nil && model.carryOverSource == nil, "до решения о втором входе прежние не предлагаются")
+                #expect(model.systemBanner?.title == "TriFold-M подключён дважды" && model.systemBanner?.primary?.title == "Спрятать")
+                #expect(model.arrangements.isEmpty && model.carryOverPrompt == nil, "до решения о втором входе прежние не предлагаются")
             case .carry:
-                #expect(model.presentation.title == "Новые мониторы" && model.presentation.callToAction?.title == "Взять")
-                #expect(model.arrangementStrip == nil && model.carryOverSource?.setID == MonitorFixtures.oldSetID)
+                #expect(model.systemBanner == nil && model.carryOverPrompt?.take.title == "Взять")
+                #expect(model.arrangements.isEmpty && model.carryOverSource?.setID == MonitorFixtures.oldSetID)
             case .carried:
-                #expect(model.presentation.title == "Всё на месте", "\(model.presentation.title)")
-                #expect(model.arrangementStrip?.source == .current && model.arrangementStrip?.chips.map(\.name) == ["Первая", "Вторая"])
-                #expect(model.activeArrangement?.name == "Первая" && model.arrangementStrip?.offersNew == true)
+                #expect(model.systemBanner == nil && model.carryOverPrompt == nil)
+                #expect(model.arrangements.map(\.name) == ["Первая", "Вторая"] && model.activeArrangement?.name == "Первая")
             }
             var themes: [Data] = []
             for scheme in [ColorScheme.light, .dark] {

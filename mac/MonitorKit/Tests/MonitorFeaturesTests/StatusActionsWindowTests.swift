@@ -7,10 +7,9 @@ import Testing
 @testable import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Второй вход монитора и профили прежних мониторов в окне «как человек» (владелец 07.11.2026, слова — 09.11.2026): «TriFold-M подключён
-// дважды» — «Спрятать» синей кнопкой под состоянием и «Это другой монитор» тихой ссылкой рядом; «Новые мониторы · Взять …?» — «Взять» и
-// тихое «Не нужно»; в «Расстановках» — «С прежних мониторов» и «Перенести»; в «Настройках» — «Второй вход TriFold-M спрятан · Показать».
-// Синяя кнопка на странице одна.
+// Второй вход монитора и профили прежних мониторов в окне «как человек» (владелец 07.11.2026, вид — 09.11.2026): «TriFold-M подключён
+// дважды» — полосой над профилями: «Спрятать» синей кнопкой и «Это другой монитор» тихой ссылкой рядом; профили прежних мониторов —
+// предложением в блоке «Профили»: «Взять» и «Не нужно»; в «Настройках» — «Второй вход TriFold-M спрятан · Показать».
 // Нажатия — настоящими событиями мыши в невидимом окне; каждое доходит до службы ровно раз.
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -53,38 +52,40 @@ struct StatusActionsWindowTests {
 
     // MARK: Второй вход
 
-    @Test("«TriFold-M подключён дважды»: «Спрятать» — синей кнопкой, «Это другой монитор» — ссылкой рядом, «Запомнить» и «Вернуть» не синие; «Спрятать» доходит до службы один раз")
+    @Test("«TriFold-M подключён дважды» — полосой над профилями: «Спрятать» — синей кнопкой, «Это другой монитор» — ссылкой рядом; «Спрятать» доходит до службы один раз")
     func hideFromTheStatus() async throws {
         let rig = await duplicateRig()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        let presentation = rig.model.presentation
-        #expect(presentation.title == "TriFold-M подключён дважды" && presentation.subtitle == "Второй вход через DisplayLink — его не видно")
-        let main = HeroButtons.prominent(status: rig.model.status, presentation: presentation)
-        #expect(!main.remember && !main.restore, "синяя на странице одна — «Спрятать»")
-        let primary = try #require(await window.frame("status.callToAction"))
-        let secondary = try #require(await window.frame("status.secondaryAction"))
+        let banner = try #require(rig.model.systemBanner)
+        #expect(banner.title == "TriFold-M подключён дважды" && banner.subtitle == "Второй вход через DisplayLink — его не видно")
+        #expect(banner.tone == .attention, "внимание — оранжевая полоса")
+        let restore = try #require(await window.frame("action.restore"))
+        #expect(restore.width > 0 && rig.model.systemBanner?.primary != nil, "у полосы своя главная кнопка — «Вернуть» обычная: синяя на странице одна")
+        let primary = try #require(await window.frame("banner.primary"))
+        let secondary = try #require(await window.frame("banner.secondary"))
         #expect(secondary.minX >= primary.maxX && abs(primary.midY - secondary.midY) < 2, "ссылка — в строке кнопки, справа: \(primary) · \(secondary)")
-        let remember = try #require(await window.frame("action.remember"))
-        #expect(primary.maxX <= remember.minX, "призыв — под состоянием, не у главных кнопок")
+        let block = try #require(await window.frame("profiles.block"))
+        #expect(primary.maxY <= block.minY, "вопрос — полосой над профилями, а не в блоке: \(primary) против \(block)")
 
-        #expect(await window.click("status.callToAction"))
+        #expect(await window.click("banner.primary"))
         #expect(await eventually { rig.displays.calls.contains(.hideDuplicate(F.middleDuplicate)) })
         await rig.model.waitForActions()
         #expect(calls(rig, .hideDuplicate(F.middleDuplicate)) == 1)
         #expect(calls(rig, .notDuplicate(F.middleDuplicate)) == 0)
         #expect(rig.model.banner?.text == "Спрятала второй вход")
-        #expect(await window.gone("status.secondaryAction"), "решено — вопроса и ссылки больше нет")
+        #expect(await window.gone("banner.secondary"), "решено — вопроса и ссылки больше нет")
+        #expect(await window.gone("banner"), "и полосы нет вовсе")
     }
 
-    @Test("«Это другой монитор» — тихая ссылка на странице: доходит до службы один раз, «Спрятать» при этом не нажимается")
+    @Test("«Это другой монитор» — тихая ссылка в полосе: доходит до службы один раз, «Спрятать» при этом не нажимается")
     func notDuplicateFromTheStatus() async throws {
         let rig = await duplicateRig()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.click("status.secondaryAction"))
+        #expect(await window.click("banner.secondary"))
         #expect(await eventually { rig.displays.calls.contains(.notDuplicate(F.middleDuplicate)) })
         await rig.model.waitForActions()
         #expect(calls(rig, .notDuplicate(F.middleDuplicate)) == 1)
@@ -101,14 +102,14 @@ struct StatusActionsWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.click("status.callToAction"))
+        #expect(await window.click("banner.primary"))
         #expect(await eventually { rig.model.activity == .hidingDuplicate })
-        let action = try #require(rig.model.presentation.callToAction)
+        let action = try #require(rig.model.systemBanner?.primary)
         #expect(rig.model.callToActionTitle(action) == "Прячу…")
-        let secondary = try #require(rig.model.presentation.secondaryAction)
+        let secondary = try #require(rig.model.systemBanner?.secondary)
         #expect(rig.model.callToActionTitle(secondary) == "Это другой монитор", "ссылка своё название не меняет: идёт не её действие")
-        _ = await window.click("status.callToAction")
-        _ = await window.click("status.secondaryAction")
+        _ = await window.click("banner.primary")
+        _ = await window.click("banner.secondary")
         await window.settle(200)
         #expect(calls(rig, .hideDuplicate(F.middleDuplicate)) == 1)
         #expect(calls(rig, .notDuplicate(F.middleDuplicate)) == 0)
@@ -129,7 +130,7 @@ struct StatusActionsWindowTests {
         return rig
     }
 
-    @Test("Карточка второго входа: пока о нём спрашивает строка состояния, у карточки кнопок нет — призыв на странице один")
+    @Test("Карточка второго входа: пока о нём спрашивает полоса над профилями, у карточки кнопок нет — призыв на странице один")
     func cardHasNoButtonsWhileTheStatusAsks() async throws {
         let rig = await duplicateRig()
         let window = stage(rig)
@@ -137,15 +138,15 @@ struct StatusActionsWindowTests {
         await window.settle(400)
         #expect(rig.model.presentation.callToAction?.command == .hideDuplicate(F.middleDuplicate))
         #expect(await window.frame("duplicate.note.\(F.middleDuplicate.rawValue)") != nil, "«Окна на нём не видны»")
-        #expect(await window.frame("status.callToAction") != nil)
+        #expect(await window.frame("banner.primary") != nil)
         #expect(window.frames.frame("duplicate.hide.\(F.middleDuplicate.rawValue)") == nil)
         #expect(window.frames.frame("duplicate.keep.\(F.middleDuplicate.rawValue)") == nil)
     }
 
-    @Test("Строка состояния говорит о другом: «Спрятать» на карточке второго входа — обычной кнопкой, доходит до службы один раз; «Это другой монитор» не нажат")
+    @Test("Полоса говорит о другом: «Спрятать» на карточке второго входа — обычной кнопкой, доходит до службы один раз; «Это другой монитор» не нажат")
     func cardHideWhenTheStatusShowsSomethingElse() async throws {
         let rig = await duplicateBehindSetupRig()
-        let window = stage(rig)
+        let window = stage(rig, size: NSSize(width: 1320, height: 2200))
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
         #expect(rig.model.presentation.callToAction?.command == .startDisplayLink, "\(rig.model.presentation.title)")
@@ -164,10 +165,10 @@ struct StatusActionsWindowTests {
         #expect(await window.gone("screen.card.\(slot)"), "спрятан — карточки второго входа нет")
     }
 
-    @Test("Строка состояния говорит о другом: «Это другой монитор» на карточке второго входа доходит до службы один раз; «Спрятать» не нажата")
+    @Test("Полоса говорит о другом: «Это другой монитор» на карточке второго входа доходит до службы один раз; «Спрятать» не нажата")
     func cardKeepWhenTheStatusShowsSomethingElse() async throws {
         let rig = await duplicateBehindSetupRig()
-        let window = stage(rig)
+        let window = stage(rig, size: NSSize(width: 1320, height: 2200))
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
         let slot = F.middleDuplicate.rawValue
@@ -222,8 +223,8 @@ struct StatusActionsWindowTests {
 
     // MARK: Перенос
 
-    @Test("«Расстановки» у новых мониторов: «С прежних мониторов» и «Перенести» — перенос один раз, окна не двигаются; «Новой расстановки» там нет")
-    func carryOverFromTheInspector() async throws {
+    @Test("Блок «Профили» у новых мониторов (набор подтверждён): «От прежних мониторов остались «Первая» и «Вторая»» — «Взять» переносит один раз, окна не двигаются; потом — свои карточки, а предложения нет")
+    func carryOverFromTheBlockWhenConfirmed() async throws {
         let rig = ModelRig(
             display: DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true),
             windows: WindowLayerState(
@@ -232,24 +233,24 @@ struct StatusActionsWindowTests {
         rig.displays.profileList = F.replacedSetProfiles()
         rig.windows.infoList = F.replacedSetWindowProfiles()
         await rig.start()
-        rig.model.selectedPane = .profiles
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        #expect(window.frames.frame("arrangements.new") == nil, "пока предлагается перенос, новой расстановки нет (как и «+» в шапке)")
-        #expect(await window.click("arrangements.carryOver"))
+        #expect(await window.frame("profiles.offer") != nil, "предложение — в блоке «Профили»")
+        #expect(await window.frame("profiles.new") != nil, "рядом — «Новый профиль»")
+        #expect(await window.click("profiles.offer.take"))
         #expect(await eventually { !adopts(rig).isEmpty })
         await rig.model.waitForActions()
         #expect(adopts(rig) == [.adoptArrangements(F.oldSetID, nil)])
         #expect(!rig.windows.calls.contains(.restoreNow(dryRun: false)), "окна не двигаются")
         #expect(rig.model.banner?.text == "Перенесла профили «Первая» и «Вторая»", "\(rig.model.banner as Any)")
-        #expect(await window.gone("arrangements.carryOver"), "перенесли — блока нет, расстановки свои")
-        #expect(await window.frame("arrangements.new") != nil)
+        #expect(await window.gone("profiles.offer"), "взяли — предложения больше нет")
         #expect(rig.model.arrangements.map(\.name) == ["Первая", "Вторая"])
+        #expect(await window.frame("profile.adopted-1") != nil && window.frames.frame("profile.adopted-2") != nil, "свои карточки")
     }
 
-    @Test("«Новые мониторы · Взять профили «Первая» и «Вторая»?»: «Взять» — единственная синяя; пока переносит — «Переношу…», второе нажатие не доходит; перенос один раз")
-    func carryOverFromTheStatus() async throws {
+    @Test("Новые мониторы не запомнены: «Взять» в блоке «Профили» — пока переносит, «Переношу…», второе нажатие не доходит; мониторы запоминаются, перенос один раз, решение — навсегда")
+    func carryOverFromTheBlock() async throws {
         let rig = ModelRig(display: F.replacedSetDisplay, windows: F.replacedSetWindowState)
         rig.displays.monitors = F.replacedSet
         rig.displays.profileList = F.replacedSetProfiles()
@@ -258,19 +259,16 @@ struct StatusActionsWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        let presentation = rig.model.presentation
-        #expect(presentation.title == "Новые мониторы")
-        #expect(presentation.subtitle == "Взять профили «Первая» и «Вторая»?")
-        #expect(presentation.callToAction == StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: F.oldSetID)))
-        let main = HeroButtons.prominent(status: rig.model.status, presentation: presentation)
-        #expect(!main.remember && !main.restore, "«Запомнить» не синяя: синяя — «Взять»")
+        let prompt = try #require(rig.model.carryOverPrompt)
+        #expect(prompt.title == "От прежних мониторов остались «Первая» и «Вторая»")
+        #expect(prompt.take == StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: F.oldSetID)))
+        #expect(rig.model.systemBanner == nil, "вопроса системы нет — полосы нет; предложение — в блоке")
 
-        #expect(await window.click("status.callToAction"))
+        #expect(await window.click("profiles.offer.take"))
         #expect(await eventually { rig.displays.calls.contains(.saveCurrentLayout) }, "мониторы ещё не запомнены — сначала они")
         #expect(await eventually { rig.model.activity == .carryingOver })
-        let action = try #require(rig.model.presentation.callToAction)
-        #expect(rig.model.callToActionTitle(action) == "Переношу…")
-        _ = await window.click("status.callToAction")
+        #expect(rig.model.callToActionTitle(prompt.take) == "Переношу…")
+        _ = await window.click("profiles.offer.take")
         // Так отвечают настоящие слои, когда мониторы запомнены: положение есть, слой окон подтвердил новый набор.
         rig.displays.emit(DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true))
         rig.windows.emit(WindowLayerState(
@@ -283,8 +281,8 @@ struct StatusActionsWindowTests {
         #expect(rig.store.load().carryOverHandled == [F.oldSetID], "взяли — предложение решено навсегда")
     }
 
-    @Test("«Не нужно» под «Новые мониторы» — настоящим нажатием: предложение уходит и решено навсегда (в настройках), ничего не переносится и не запоминается")
-    func declineCarryOverFromTheStatus() async throws {
+    @Test("«Не нужно» в блоке «Профили» — настоящим нажатием: предложение уходит и решено навсегда (в настройках), ничего не переносится и не запоминается")
+    func declineCarryOverFromTheBlock() async throws {
         let rig = ModelRig(display: F.replacedSetDisplay, windows: F.replacedSetWindowState)
         rig.displays.monitors = F.replacedSet
         rig.displays.profileList = F.replacedSetProfiles()
@@ -293,13 +291,14 @@ struct StatusActionsWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(rig.model.presentation.secondaryAction == StatusCallToAction(title: "Не нужно", command: .declineCarryOver(F.oldSetID)))
-        #expect(await window.click("status.secondaryAction"))
+        #expect(rig.model.carryOverPrompt?.decline == StatusCallToAction(title: "Не нужно", command: .declineCarryOver(F.oldSetID)))
+        #expect(await window.click("profiles.offer.decline"))
         #expect(await eventually { rig.model.carryOverSource == nil })
         await rig.model.waitForActions()
         #expect(rig.store.load().carryOverHandled == [F.oldSetID])
         #expect(adopts(rig).isEmpty && !rig.displays.calls.contains(.saveCurrentLayout), "отказ ничего не переносит и не запоминает")
-        #expect(rig.model.presentation.title == "Мониторы ещё не запомнены", "\(rig.model.presentation.title)")
+        #expect(await window.gone("profiles.offer"), "предложения больше нет")
+        #expect(rig.model.profileStatus == ProfileStatusLine.noProfiles && rig.model.arrangements.isEmpty, "удалённое само не возвращается")
     }
 
     // MARK: Одна синяя кнопка

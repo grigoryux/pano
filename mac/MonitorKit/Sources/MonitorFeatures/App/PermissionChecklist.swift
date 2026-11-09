@@ -1,11 +1,13 @@
 import Foundation
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Чек-лист прав на панели «Права» (по образцу «Защиты» в DeskOS): по строке на право, у каждой — что проверила
-// программа, одно слово состояния, пояснение и кнопки. Чистая функция от состояния права: тексты и набор кнопок
-// проверяются без экрана. Нужно программе одно право — «Универсальный доступ»; строки про то, что не нужно, нет.
+// Строка «Доступ к окнам» в «Настройках» (бывшая панель «Права» — владелец 09.11.2026: права — «единоразовое действие», значка в
+// шапке им не нужно): что проверила программа, слово состояния, пояснение (только когда доступа нет) и кнопки. Чистая функция от
+// состояния права: тексты и набор кнопок проверяются без экрана. Нужно программе одно право — «Универсальный доступ».
+// Выдан — «выдан» и ничего больше; не выдан — «Выдать доступ…» и «Проверить»; сброшен после обновления — «Открыть настройки» и
+// «Проверить» («выдан прежней сборке» словами не пишем: «сборка» — не слово для человека); не проверен — «Проверить».
 //
-// ⛔ Кнопка «Выдать доступ…» (`request` здесь и призыв состояния «Нужен доступ к окнам») — единственный путь к системному
+// ⛔ Кнопка «Выдать доступ…» (`request` здесь и в полосе «Нужен доступ к окнам») — единственный путь к системному
 // запросу. Всё остальное (проверка, открытие настроек, опрос) запроса не вызывает.
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -50,10 +52,10 @@ public struct PermissionRow: Sendable, Equatable, Identifiable {
     public var id: String
     public var symbol: String
     public var title: String
-    /// Слово состояния справа: «Выдано», «Не выдано», «Нужно включить заново».
+    /// Слово состояния справа: «выдан», «не выдан», «включите заново».
     public var value: String
     public var mark: Mark
-    /// Пояснение под строкой.
+    /// Пояснение под строкой; пусто — пояснять нечего (доступ выдан).
     public var detail: String
     public var actions: [PermissionAction]
     /// Какая кнопка — главная (выделена цветом).
@@ -85,38 +87,31 @@ public enum PermissionChecklist {
     }
 
     static func accessibility(_ state: PermissionState, isChecking: Bool, appName: String) -> PermissionRow {
-        let title = "Универсальный доступ"
+        let title = "Доступ к окнам"
         let symbol = "accessibility"
         let basics = "Нужен, чтобы двигать окна."
         if isChecking {
-            return PermissionRow(
-                id: accessibilityID, symbol: symbol, title: title, value: "Проверяю…", mark: .checking,
-                detail: basics
-            )
+            return PermissionRow(id: accessibilityID, symbol: symbol, title: title, value: "проверяю…", mark: .checking, detail: "")
         }
         switch state {
         case .unknown:
             return PermissionRow(
-                id: accessibilityID, symbol: symbol, title: title, value: "Не проверено", mark: .checking,
+                id: accessibilityID, symbol: symbol, title: title, value: "не проверен", mark: .checking,
                 detail: basics,
                 actions: [.recheck], primary: .recheck
             )
         case .granted:
-            return PermissionRow(
-                id: accessibilityID, symbol: symbol, title: title, value: "Выдано", mark: .granted,
-                detail: "Всё в порядке.",
-                actions: [.recheck]
-            )
+            return PermissionRow(id: accessibilityID, symbol: symbol, title: title, value: "выдан", mark: .granted, detail: "")
         case .notGranted:
             return PermissionRow(
-                id: accessibilityID, symbol: symbol, title: title, value: "Не выдано", mark: .missing,
+                id: accessibilityID, symbol: symbol, title: title, value: "не выдан", mark: .missing,
                 detail: "\(basics) Нажмите «Выдать доступ…» и включите \(appName) в списке.",
-                actions: [.request, .openSettings], primary: .request
+                actions: [.request, .recheck], primary: .request
             )
         case .grantedToEarlierBuild:
             // Переключатель в настройках может быть и включён, и выключен: совет годится для обоих.
             return PermissionRow(
-                id: accessibilityID, symbol: symbol, title: title, value: "Нужно включить заново", mark: .earlierBuild,
+                id: accessibilityID, symbol: symbol, title: title, value: "включите заново", mark: .earlierBuild,
                 detail: "macOS сбросила его после обновления. Выключите и снова включите \(appName) в списке.",
                 actions: [.openSettings, .recheck], primary: .openSettings
             )

@@ -9,6 +9,9 @@ import SwiftUI
 extension EnvironmentValues {
     /// Панель стоит справа (боковая панель окна): заголовок рисует сама боковая панель, панель свой не повторяет.
     @Entry var inDrawer: Bool = false
+    /// Карточки лежат внутри раздела страницы, на его подложке (карточки мониторов в «Мониторах»): они — мягкие серые вкладыши, а не
+    /// вторая подложка поверх первой.
+    @Entry var insetCards: Bool = false
 }
 
 public extension StatusTone {
@@ -71,19 +74,119 @@ struct PaneContainer<Content: View>: View {
     }
 }
 
-/// Карточка на стеклянном окне: ровная полупрозрачная подложка с тонким краем (не стекло, без градиентов).
+/// Карточка на стеклянном окне: ровная полупрозрачная подложка с тонким краем (не стекло, без градиентов). Внутри раздела страницы
+/// (`insetCards`) — мягкий серый вкладыш на его подложке.
 struct Card<Content: View>: View {
     var padding: CGFloat = 16
     var radius: CGFloat = Metrics.plateRadius
     /// Растянуться на предложенную высоту (карточки одного ряда сетки — одной высоты).
     var fillsHeight = false
     @ViewBuilder let content: Content
+    @Environment(\.insetCards) private var inset
 
     var body: some View {
-        content
+        let framed = content
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
-            .plate(cornerRadius: radius)
+        if inset {
+            framed.insetSurface(cornerRadius: min(radius, Self.insetRadius))
+        } else {
+            framed.plate(cornerRadius: radius)
+        }
+    }
+
+    /// Скругление вкладыша: меньше, чем у раздела, в котором он лежит.
+    static var insetRadius: CGFloat { 14 }
+}
+
+/// Раздел страницы: подложка-карточка с заголовком внутри («Профили», «Сейчас на мониторах», «Мониторы») — как группы в «Системных
+/// настройках», только крупнее. Справа от заголовка — необязательная тихая подпись.
+struct PageSection<Content: View>: View {
+    let title: String
+    var trailing: String?
+    /// Рамка подписи справа для тестов.
+    var trailingFrameID: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Card(padding: Self.padding) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    SectionTitle(text: title)
+                    Spacer(minLength: 8)
+                    if let trailing {
+                        Text(trailing)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .modifier(OptionalFrame(id: trailingFrameID))
+                    }
+                }
+                content
+            }
+        }
+    }
+
+    /// Поле внутри раздела.
+    static var padding: CGFloat { 18 }
+}
+
+/// Заголовок раздела страницы.
+struct SectionTitle: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 17, weight: .semibold))
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// Мягкий серый вкладыш на подложке раздела: ровная заливка и тонкий край, без тени.
+    func insetSurface(cornerRadius: CGFloat = 14) -> some View {
+        modifier(InsetSurface(cornerRadius: cornerRadius))
+    }
+}
+
+private struct InsetSurface: ViewModifier {
+    let cornerRadius: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .clipShape(shape)
+            .background(shape.fill(scheme == .dark ? Color.white.opacity(0.05) : Color.black.opacity(0.035)))
+            .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1).allowsHitTesting(false))
+    }
+}
+
+/// Рамка для тестов, если имя задано.
+struct OptionalFrame: ViewModifier {
+    let id: String?
+
+    func body(content: Content) -> some View {
+        if let id {
+            content.registerFrame(id)
+        } else {
+            content
+        }
+    }
+}
+
+/// Рамка для тестов — только пока вид на самом деле показан (у вида, который прячут прозрачностью, а не убирают).
+struct RegisterWhen: ViewModifier {
+    let active: Bool
+    let id: String
+
+    func body(content: Content) -> some View {
+        if active {
+            content.registerFrame(id)
+        } else {
+            content
+        }
     }
 }
 
@@ -128,9 +231,9 @@ struct HintLine: View {
     }
 }
 
-/// Призыв под состоянием — синяя системная кнопка обычного размера («Открыть «Права»», «Перезапустить PANO»): в сбое это главное
-/// действие, и маленькая серая кнопка его прятала (проверка дизайна 21.10.2026). Для того, что не решается кнопками «Запомнить» и
-/// «Вернуть»; тогда они не заметные, и синий на странице один.
+/// Призыв под состоянием в панели из строки меню — синяя системная кнопка обычного размера («Выдать доступ…», «Перезапустить PANO»): в
+/// сбое это главное действие, и маленькая серая кнопка его прятала (проверка дизайна 21.10.2026). Для того, что не решается кнопками
+/// «Запомнить» и «Вернуть»; тогда они не заметные, и синий в панели один. В окне то же самое говорит полоса над профилями.
 struct CallToActionLink: View {
     let title: String
     let action: () -> Void

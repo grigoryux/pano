@@ -96,13 +96,13 @@ struct StatusPresenterTests {
         #expect(named.subtitle == "Подключите TriFold-L или нажмите «Запомнить»")
     }
 
-    @Test("Подсказка под столом про оранжевое — коротко; в «Что изменится» — про пунктир, одно окно — в единственном числе")
+    @Test("Подсказка под схемой про оранжевое — коротко; пока мышь над «Вернуть» — про пунктир, одно окно — в единственном числе")
     func misplacedHint() {
         #expect(DeskFooter.misplacedHint(1, preview: false) == "Оранжевая рамка — окно не на месте")
         #expect(DeskFooter.misplacedHint(3, preview: false) == "Оранжевая рамка — окно не на месте")
-        #expect(DeskFooter.misplacedHint(1, preview: true) == "Пунктир — куда встанет окно. Его можно перетащить")
-        #expect(DeskFooter.misplacedHint(21, preview: true) == "Пунктир — куда встанет окно. Его можно перетащить", "21 — как одно")
-        #expect(DeskFooter.misplacedHint(2, preview: true) == "Пунктир — куда встанут окна. Их можно перетащить")
+        #expect(DeskFooter.misplacedHint(1, preview: true) == "Пунктир — куда встанет окно", "перетащить пунктир, пока мышь над «Вернуть», нельзя — не обещаем")
+        #expect(DeskFooter.misplacedHint(21, preview: true) == "Пунктир — куда встанет окно", "21 — как одно")
+        #expect(DeskFooter.misplacedHint(2, preview: true) == "Пунктир — куда встанут окна")
     }
 
     @Test("Не на своих местах считаются только окна открытых столов: до окон неоткрытого «Вернуть» не дотянется")

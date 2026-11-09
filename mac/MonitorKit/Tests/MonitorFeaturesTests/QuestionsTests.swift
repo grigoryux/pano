@@ -108,7 +108,7 @@ struct QuestionTests {
 
     // MARK: Сброс вопросов
 
-    @Test("Смена панели снимает оба вопроса: вернувшись, владелец не находит «Начать» и «Удалить», ждущие с прошлого раза")
+    @Test("Закрыли «Настройки» — оба вопроса сняты: открыв их снова, владелец не находит «Начать» и «Забыть», ждущие с прошлого раза; поле имени на карточке профиля (страница на месте) остаётся, меню «···» закрывается")
     func paneChangeDropsQuestions() async {
         let rig = ModelRig()
         await rig.start()
@@ -116,12 +116,17 @@ struct QuestionTests {
         rig.model.requestWriteCheck(.swapNeighbors)
         rig.model.requestDeletion(of: rig.model.profiles[1].id)
         #expect(rig.model.pendingWriteCheck != nil && rig.model.pendingDeletion != nil)
-        rig.model.selectedPane = .profiles
+        rig.model.selectedPane = .now
         #expect(rig.model.pendingWriteCheck == nil && rig.model.pendingDeletion == nil)
 
-        rig.model.requestDeletion(of: rig.model.profiles[1].id)
+        rig.model.beginRename("arr-edit")
+        rig.model.selectedPane = .settings
+        #expect(rig.model.renamingArrangement == "arr-edit", "страница не сменилась — поле имени на карточке остаётся")
+        rig.model.cancelRename()
+        rig.model.toggleProfileMenu("arr-edit")
+        #expect(rig.model.profileMenu == "arr-edit")
         rig.model.selectedPane = .now
-        #expect(rig.model.pendingDeletion == nil, "и со вкладки «Профили» тоже")
+        #expect(rig.model.profileMenu == nil, "нажатие ушло мимо меню — меню закрыто")
         rig.model.stop()
     }
 

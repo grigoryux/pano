@@ -5,10 +5,10 @@ import MonitorFeatures
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Листы панелей: четыре состояния чек-листа прав, восемь состояний холста, расстановки (и перенос с прежних мониторов), настройки.
+// Листы панелей: четыре состояния строки «Доступ к окнам» в «Настройках», восемь состояний холста, настройки.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// MARK: - Права
+// MARK: - Доступ к окнам
 
 @MainActor
 func permissionSheets() -> [Sheet] {
@@ -22,7 +22,7 @@ func permissionSheets() -> [Sheet] {
         Sheet(
             name: "permissions", width: 1260,
             view: AnyView(
-                SheetFrame(title: "Права · четыре состояния чек-листа", subtitle: "Системный запрос показывает только кнопка «Выдать доступ…»") {
+                SheetFrame(title: "Доступ к окнам · четыре состояния строки в «Настройках»", subtitle: "Системный запрос показывает только кнопка «Выдать доступ…»; «Проверить» — только когда доступа нет") {
                     VStack(alignment: .leading, spacing: 30) {
                         ForEach(chunked(states, by: 2), id: \.first?.0) { pair in
                             HStack(alignment: .top, spacing: 30) {
@@ -30,7 +30,8 @@ func permissionSheets() -> [Sheet] {
                                     VStack(alignment: .leading, spacing: 8) {
                                         CellLabel(text: item.0)
                                         PanelMock(width: 580) {
-                                            PaneView(pane: .permissions, model: AppModel.showcase {
+                                            PaneView(pane: .settings, model: AppModel.showcase {
+                                                $0.pane = .settings
                                                 $0.permission = item.1
                                                 $0.isProbingPermission = item.2
                                             })
@@ -97,45 +98,15 @@ func canvasSheets() -> [Sheet] {
     ]
 }
 
-// MARK: - Расстановки, настройки
+// MARK: - Настройки
 
 @MainActor
 func paneSheets() -> [Sheet] {
     return permissionSheets() + canvasSheets() + [
         Sheet(
-            name: "profiles", width: 1340,
-            view: AnyView(
-                SheetFrame(title: "Расстановки", subtitle: "Слева — расстановки этих мониторов (выбрана «Работа») и наборы мониторов, под ними — новые мониторы: «С прежних мониторов» и «Перенести»; справа — переименование, вопрос удаления расстановки, вопрос удаления набора, пустой список") {
-                    HStack(alignment: .top, spacing: 30) {
-                        VStack(spacing: 30) {
-                            PanelMock(width: 640) { PaneView(pane: .profiles, model: AppModel.showcase { _ in }) }
-                            PanelMock(width: 640) { PaneView(pane: .profiles, model: AppModel.showcase { $0.newMonitors(.carry) }) }
-                        }
-                        VStack(spacing: 30) {
-                            PanelMock(width: 640) {
-                                PaneView(pane: .profiles, model: AppModel.showcase { values in
-                                    values.renamingArrangement = "arr-work"
-                                    values.arrangementDraft = "Работа · большой экран"
-                                })
-                            }
-                            PanelMock(width: 640) {
-                                PaneView(pane: .profiles, model: AppModel.showcase { $0.pendingArrangementDeletion = "arr-edit" })
-                            }
-                            PanelMock(width: 640) {
-                                PaneView(pane: .profiles, model: AppModel.showcase { $0.pendingDeletion = "2be8d5a90c11" })
-                            }
-                            PanelMock(width: 640) {
-                                PaneView(pane: .profiles, model: AppModel.showcase { $0.profiles = [] })
-                            }
-                        }
-                    }
-                }
-            )
-        ),
-        Sheet(
             name: "settings", width: 1340,
             view: AnyView(
-                SheetFrame(title: "Настройки", subtitle: "Слева — как сейчас; справа — «Возвращать после сна» выключено, вход при загрузке ждёт разрешения в «Объектах входа», паузы изменены, два монитора затемнены") {
+                SheetFrame(title: "Настройки", subtitle: "Слева — как сейчас: доступ выдан, «Запомненные мониторы» («Забыть» — только у неподключённых); справа — «Возвращать после сна» выключено, вход при загрузке ждёт разрешения в «Объектах входа», паузы изменены, два монитора затемнены, у неподключённых мониторов открыт вопрос «Забыть?»") {
                     HStack(alignment: .top, spacing: 30) {
                         PanelMock(width: 640) {
                             PaneView(pane: .settings, model: AppModel.showcase { $0.pane = .settings })
@@ -149,6 +120,7 @@ func paneSheets() -> [Sheet] {
                                     dimming: [MonitorFixtures.left.rawValue: 30, MonitorFixtures.right.rawValue: 60]
                                 )
                                 $0.login = LoginItemState(enabled: false, needsApproval: true)
+                                $0.pendingDeletion = "2be8d5a90c11"
                             })
                         }
                     }
@@ -226,7 +198,7 @@ func paneSheets() -> [Sheet] {
         Sheet(
             name: "settings-writecheck-busy", width: 1340,
             view: AnyView(
-                SheetFrame(title: "Подтверждения · пока идёт другое действие", subtitle: "Вопрос задан, а из меню уже запустили «Применить сейчас»: «Начать» и «Удалить» погасли (нажать нельзя), «Отмена» работает; действие кончится — кнопки оживут") {
+                SheetFrame(title: "Подтверждения · пока идёт другое действие", subtitle: "Вопрос задан, а из меню уже запустили «Применить сейчас»: «Начать» и «Забыть» погасли (нажать нельзя), «Отмена» работает; действие кончится — кнопки оживут") {
                     HStack(alignment: .top, spacing: 30) {
                         PanelMock(width: 640) {
                             PaneView(pane: .settings, model: AppModel.showcase {
@@ -237,8 +209,8 @@ func paneSheets() -> [Sheet] {
                             })
                         }
                         PanelMock(width: 640) {
-                            PaneView(pane: .profiles, model: AppModel.showcase {
-                                $0.pane = .profiles
+                            PaneView(pane: .settings, model: AppModel.showcase {
+                                $0.pane = .settings
                                 $0.pendingDeletion = "2be8d5a90c11"
                                 $0.activity = .applyingLayout
                             })

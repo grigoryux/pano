@@ -209,8 +209,7 @@ struct TextsTests {
             clean(activity.title, "идёт: \(activity)")
         }
         for kind in [ArrangementApply.Kind.switching, .reapplying, .remembering] { clean(ArrangementApply(id: "a", kind: kind).title, "карточка: \(kind)") }
-        // Блок «Профили»: строка состояния, полоса вопроса, «Не вернула N окон», «Запомненные мониторы». (Капсулы в шапке и панель
-        // «Расстановки» — виды, которые уходят на следующем шаге; их тексты здесь не проверяются.)
+        // Блок «Профили»: строка состояния, полоса вопроса, «Не вернула N окон», «Запомненные мониторы», карточки, их меню и подсказки.
         let duplicateScreen = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
         let unrecognized = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false, unrecognized: true)
         for (name, status) in MonitorFixtures.allStatuses(now: now) {
@@ -252,6 +251,33 @@ struct TextsTests {
         let remembered = ProfileRow.merge(display: MonitorFixtures.carriedSetProfiles(), windows: MonitorFixtures.carriedSetWindowProfiles())
         for row in RememberedMonitors.rows(remembered, now: now, timeZone: zone) { clean(row.title, "запомненные мониторы"); clean(row.detail, "запомненные мониторы") }
         for pane in Pane.allCases { clean(pane.title, "панель") }
+        // Виды блока «Профили»: подсказки и озвучка карточек и капсул, меню «···», «Новый профиль», переключатель, подсказки под схемой.
+        for item in MonitorFixtures.threeArrangements() {
+            for (canApply, hint) in [(true, nil), (false, "Сначала выдайте доступ к окнам")] as [(Bool, String?)] {
+                for applying in [nil, ArrangementApply(id: item.id, kind: .switching), ArrangementApply(id: item.id, kind: .remembering)] {
+                    let look = ProfileLook.make(
+                        item: item, canApply: canApply, hint: hint, applying: applying, activity: applying == nil ? nil : .applyingArrangement)
+                    clean(look.help, "карточка профиля: подсказка"); clean(look.accessibilityLabel, "карточка профиля: озвучка")
+                    clean(look.busyTitle, "карточка профиля: занята")
+                }
+            }
+            clean(item.summary, "карточка профиля: строка")
+            clean(ProfileMenu.question(item.name), "меню профиля: вопрос")
+        }
+        for text in [ProfileMenu.rememberIntoTitle, ProfileMenu.renameTitle, ProfileMenu.deleteTitle, NewProfileCard.caption,
+                     AutoRestoreSwitch.title, AutoRestoreSwitch.subtitle, MissingWindowsPresenter.hide] {
+            clean(text, "блок «Профили»")
+        }
+        for count in [1, 2, 5] {
+            for preview in [false, true] { clean(DeskFooter.misplacedHint(count, preview: preview), "подсказка под схемой") }
+        }
+        for permission in PermissionState.allCases {
+            let model = AppModel.showcase {
+                $0.permission = permission
+                $0.newMonitors(.duplicate)
+            }
+            clean(model.newProfileHint, "«Новый профиль» нельзя: \(permission)")
+        }
         for field in RestoreTuning.Field.allCases { clean(field.title, "пауза"); clean(field.hint, "пояснение паузы") }
         for check in WriteCheck.allCases { clean(check.title, "проверка"); clean(check.hint, "пояснение проверки") }
         for kind in PartialReason.Kind.allCases { clean(kind.phrase, "причина") }
@@ -301,7 +327,7 @@ struct TextsTests {
         #expect(ArrangementApply(id: "a", kind: .remembering).title == "Запоминаю…")
         #expect(Activity.applyingArrangement.title == "Включаю…")
         #expect(Activity.carryingOver.title == "Переношу…" && Activity.hidingDuplicate.title == "Прячу…" && Activity.showingDuplicate.title == "Показываю…")
-        #expect(Pane.profiles.title == "Профили")
+        #expect(Pane.allCases.map(\.title) == ["Сейчас", "Настройки"], "правая панель — одни «Настройки»")
 
         let banned = ["раскладк", "расстановк", "экраны", "экранов", "экрана ", "панел", "слой", "слоя", "сеанс", "("]
         var texts = [
@@ -351,7 +377,7 @@ struct TextsTests {
         }
         #expect(PermissionChecklist.rows(for: .notGranted, appName: "PANO (dev)")[0].detail.contains("включите PANO (dev) в списке"))
         #expect(PermissionChecklist.rows(for: .grantedToEarlierBuild, appName: "PANO (dev)")[0].detail.contains("снова включите PANO (dev) в списке"))
-        #expect(PermissionChecklist.rows(for: .granted, appName: "PANO (dev)")[0].detail == "Всё в порядке.")
+        #expect(PermissionChecklist.rows(for: .granted, appName: "PANO (dev)")[0].detail.isEmpty, "выдан — пояснять нечего: «выдан ✓»")
 
         let model = AppModel.showcase { $0.permission = .notGranted }
         #expect(model.appName == "PANO", "в тестах — по умолчанию")

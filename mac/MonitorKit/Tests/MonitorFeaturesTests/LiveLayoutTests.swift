@@ -211,9 +211,12 @@ struct LiveWindowRenders {
         window.window.appearance = NSAppearance(named: theme == "light" ? .aqua : .darkAqua)
     }
 
+    /// Снимки — для глаз: значки и имена программ — настоящие, из системы (в гейте эти снимки не идут).
     func crowdedRig(permission: PermissionState = .granted) -> ModelRig {
         let rig = ModelRig(permission: permission)
+        rig.model.icons = SystemAppIcons()
         rig.windows.desksSnapshot = crowdedDesks()
+        rig.model.icons = SystemAppIcons()
         return rig
     }
 
@@ -225,6 +228,7 @@ struct LiveWindowRenders {
         let rig = ModelRig(
             display: carried ? DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true) : MonitorFixtures.replacedSetDisplay,
             windows: carried ? MonitorFixtures.carriedSetWindowState : MonitorFixtures.replacedSetWindowState)
+        rig.model.icons = SystemAppIcons()
         let canvas = step == .duplicate ? MonitorFixtures.duplicateSet : MonitorFixtures.replacedSet
         rig.displays.monitors = canvas
         rig.displays.profileList = carried ? MonitorFixtures.carriedSetProfiles() : MonitorFixtures.replacedSetProfiles()
@@ -256,26 +260,107 @@ struct LiveWindowRenders {
         shoot(window, "page-\(Int(width))-\(theme)")
     }
 
-    /// Страница рядом с открытой правой панелью. Саму боковую колонку снимок слоёв не берёт (системная колонка), поэтому её
-    /// содержимое снимается отдельно — тем же видом в своём окне, на наименьшей и обычной ширине панели.
-    @Test("Правая панель: страница рядом с ней и содержимое панели на её наименьшей и обычной ширине", arguments: [Pane.profiles, .settings, .permissions], ["dark", "light"])
-    func inspector(pane: Pane, theme: String) async {
-        let rig = crowdedRig(permission: pane == .permissions ? .notGranted : .granted)
+    /// Страница рядом с открытыми «Настройками». Саму боковую колонку снимок слоёв не берёт (системная колонка), поэтому её
+    /// содержимое снимается отдельно — тем же видом в своём окне, на наименьшей и обычной ширине панели; доступ выдан и не выдан.
+    @Test("«Настройки»: страница рядом с ними и содержимое панели на её наименьшей и обычной ширине", arguments: [PermissionState.granted, .notGranted], ["dark", "light"])
+    func inspector(permission: PermissionState, theme: String) async {
+        let rig = crowdedRig(permission: permission)
         await rig.start()
         rig.model.windowAppeared()
         let window = stage(rig, size: NSSize(width: 1120, height: 1300))
         defer { window.close(); rig.model.stop() }
         themed(window, theme)
         await window.settle(600)
-        rig.model.togglePane(pane)
+        rig.model.togglePane(.settings)
         await window.settle(900)
-        if theme == "dark" { shoot(window, "inspector-page-\(pane.rawValue)") }
+        let name = permission == .granted ? "settings" : "settings-no-access"
+        if theme == "dark" { shoot(window, "inspector-page-\(name)") }
         for width in [InspectorPanel.minWidth, InspectorPanel.idealWidth] {
-            let panel = HiddenWindow(InspectorPanel(model: rig.model), size: NSSize(width: width, height: 1300))
+            let panel = HiddenWindow(InspectorPanel(model: rig.model), size: NSSize(width: width, height: 1500))
             themed(panel, theme)
             await panel.settle(900)
-            shoot(panel, "inspector-\(pane.rawValue)-\(Int(width))-\(theme)")
+            shoot(panel, "inspector-\(name)-\(Int(width))-\(theme)")
             panel.close()
+        }
+    }
+
+    /// Блок «Профили» (09.11.2026) на настоящем окне со значками приложений из системы: обычный день (три профиля), после «Вернуть» — «Не
+    /// вернула 5 окон» (и отдельно — с открытым меню «···»), новые мониторы (полоса «подключён дважды» над пустым блоком; затем
+    /// предложение взять профили прежних и поле «Новый профиль»), «Настройки» справа (и их содержимое отдельным окном).
+    @Test("Профили: обычный день, «Не вернула 5 окон» и меню «···», новые мониторы, «Настройки»", arguments: [
+        (1120.0, "light"), (1120.0, "dark"), (760.0, "light"), (760.0, "dark"),
+    ])
+    func profileStates(width: Double, theme: String) async {
+        let suffix = "\(Int(width))-\(theme)"
+        let height = width < 1000 ? 2300.0 : 1800.0
+        func threeProfiles(canUndo: Bool = false) -> ModelRig {
+            let rig = ModelRig(windows: WindowLayerState(
+                status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: canUndo,
+                confirmedSetID: MonitorFixtures.oldSetID))
+            rig.model.icons = SystemAppIcons()
+            rig.windows.infoList = MonitorFixtures.threeProfileWindowProfiles()
+            var desks = MonitorFixtures.desks()
+            for index in desks.windows.indices { desks.windows[index].misplacedGhostID = nil }
+            rig.windows.desksSnapshot = desks
+            return rig
+        }
+        func shot(_ rig: ModelRig, _ name: String, prepare: (ModelRig) async -> Void = { _ in }) async {
+            rig.model.windowAppeared()
+            let window = stage(rig, size: NSSize(width: width, height: height))
+            themed(window, theme)
+            await window.settle(800)
+            await prepare(rig)
+            await window.settle(900)
+            shoot(window, "r2-\(name)-\(suffix)")
+            window.close()
+        }
+        do {
+            let rig = threeProfiles()
+            await rig.start()
+            await shot(rig, "normal")
+            rig.model.stop()
+        }
+        do {
+            let rig = threeProfiles(canUndo: true)
+            rig.windows.restoreReport = WindowRestoreReport(
+                dryRun: false, planned: 9, moved: 4,
+                reasons: [PartialReason(.appNotRunning, 2), PartialReason(.otherSpace, 2), PartialReason(.windowNotFound, 1)],
+                missing: MonitorFixtures.fiveMissing())
+            await rig.start()
+            await shot(rig, "missing") { rig in
+                await rig.model.run(.restore)
+                // Так отвечает настоящий слой окон после такого возврата: «вернула 4 окна из 9» (подставной сам состояние не меняет).
+                rig.windows.emit(WindowLayerState(
+                    status: .restored(
+                        placed: 4, total: 9, reasons: [PartialReason(.appNotRunning, 2), PartialReason(.otherSpace, 2), PartialReason(.windowNotFound, 1)],
+                        at: rig.time.now),
+                    counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true, confirmedSetID: MonitorFixtures.oldSetID))
+            }
+            await shot(rig, "menu") { rig in rig.model.toggleProfileMenu("arr-evening") }
+            rig.model.stop()
+        }
+        for step in [AppModel.Showcase.NewMonitorsStep.duplicate, .carry] {
+            let rig = newMonitorsRig(step)
+            rig.model.icons = SystemAppIcons()
+            await LiveLayoutTests.start(rig, monitors: rig.displays.monitors.monitors.count)
+            await shot(rig, "new-\(step.rawValue)") { rig in
+                if step == .carry {
+                    rig.model.beginNewProfile()
+                    rig.model.newProfileDraft = "Работа"
+                }
+            }
+            rig.model.stop()
+        }
+        do {
+            let rig = threeProfiles()
+            await rig.start()
+            await shot(rig, "settings") { rig in rig.model.togglePane(.settings) }
+            let panel = HiddenWindow(InspectorPanel(model: rig.model), size: NSSize(width: InspectorPanel.idealWidth, height: 1500))
+            themed(panel, theme)
+            await panel.settle(900)
+            shoot(panel, "r2-settings-panel-\(suffix)")
+            panel.close()
+            rig.model.stop()
         }
     }
 
@@ -298,6 +383,7 @@ struct LiveWindowRenders {
             status: .restored(placed: 9, total: 9, reasons: [], at: MonitorFixtures.referenceNow), counts: WindowCounts(seen: 9, known: 29, saved: 9),
             hasProfile: true, canUndo: true)
         let rig = ModelRig(windows: undoable)
+        rig.model.icons = SystemAppIcons()
         var desks = MonitorFixtures.desks()
         for index in desks.windows.indices { desks.windows[index].misplacedGhostID = nil }  // все на местах: «Вернула …», а не «2 окна сдвинуты»
         rig.windows.desksSnapshot = desks
@@ -321,6 +407,7 @@ struct LiveWindowRenders {
     func displayLinkSetup() async {
         for (name, installed) in [("setup-not-installed", false), ("setup-no-picture", true)] {
             let rig = ModelRig(display: DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
+            rig.model.icons = SystemAppIcons()
             var canvas = MonitorFixtures.completeSet
             for index in canvas.monitors.indices where canvas.monitors[index].slot == MonitorFixtures.right {
                 canvas.monitors[index].presence = .ghost(waitingSince: nil)
@@ -368,6 +455,7 @@ struct LiveWindowRenders {
         do {
             let canvas = MonitorFixtures.missingThree(displayLinkOff: true)
             let rig = ModelRig(display: DisplayLayerState(status: .incomplete(have: 1, want: 4), hasProfile: true, setIsComplete: false))
+            rig.model.icons = SystemAppIcons()
             rig.displays.monitors = canvas
             rig.windows.ghostList = canvas.ghosts
             rig.windows.desksSnapshot = canvas.desks
@@ -384,6 +472,7 @@ struct LiveWindowRenders {
         // Новый тройной монитор по шагам владельца: второй вход не решён → перенести расстановки → перенесено.
         for step in AppModel.Showcase.NewMonitorsStep.allCases {
             let rig = newMonitorsRig(step)
+            rig.model.icons = SystemAppIcons()
             await LiveLayoutTests.start(rig, monitors: rig.displays.monitors.monitors.count)
             rig.model.windowAppeared()
             let window = stage(rig, size: NSSize(width: width, height: height))
@@ -399,6 +488,7 @@ struct LiveWindowRenders {
             let canvas = MonitorFixtures.ghostShifted
             let rig = ModelRig(display: DisplayLayerState(
                 status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false))
+            rig.model.icons = SystemAppIcons()
             rig.displays.monitors = canvas
             rig.windows.ghostList = canvas.ghosts
             rig.windows.desksSnapshot = canvas.desks
@@ -419,6 +509,7 @@ struct LiveWindowRenders {
         do {
             let rig = ModelRig(display: DisplayLayerState(
                 status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false))
+            rig.model.icons = SystemAppIcons()
             rig.displays.monitors = MonitorFixtures.rightWithDisplayLinkOff()
             await rig.start()
             rig.model.windowAppeared()

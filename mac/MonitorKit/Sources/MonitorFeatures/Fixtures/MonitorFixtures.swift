@@ -414,18 +414,31 @@ public enum MonitorFixtures {
         ]
     }
 
-    /// Шесть расстановок полного набора — для тесной шапки окна: выбрана четвёртая, у неё имя в предельные 40 знаков (в капсуле — с
-    /// многоточием), остальные разной длины.
-    public static func manyArrangements() -> [ArrangementInfo] {
+    /// Три профиля полного набора, как в макете владельца (09.11.2026): «Работа» (выбран), «Вечер», «Монтаж».
+    public static func threeArrangements() -> [ArrangementInfo] {
         [
-            ArrangementInfo(id: "arr-1", name: "Работа", windows: workWindows(prefix: "arr-1"), desktops: 4, savedAt: ago(60)),
-            ArrangementInfo(id: "arr-2", name: "Монтаж видео", windows: editWindows(prefix: "arr-2"), desktops: 2, savedAt: ago(3_600)),
-            ArrangementInfo(id: "arr-3", name: "Вечер", windows: eveningWindows(prefix: "arr-3"), desktops: 1, savedAt: ago(7_200)),
-            ArrangementInfo(
-                id: "arr-4", name: "Длинное имя расстановки ровно сорок букв", windows: sampleWindows(12, prefix: "arr-4"), desktops: 5,
-                savedAt: ago(86_400), isActive: true),
-            ArrangementInfo(id: "arr-5", name: "Пятая", windows: sampleWindows(4, prefix: "arr-5"), desktops: 2, savedAt: ago(86_400 * 2)),
-            ArrangementInfo(id: "arr-6", name: "Шестая", windows: sampleWindows(5, prefix: "arr-6"), desktops: 3, savedAt: ago(86_400 * 3)),
+            ArrangementInfo(id: "arr-work", name: "Работа", windows: workWindows(), desktops: 4, savedAt: ago(60), isActive: true),
+            ArrangementInfo(id: "arr-evening", name: "Вечер", windows: eveningWindows(), desktops: 2, savedAt: ago(3_600 * 5)),
+            ArrangementInfo(id: "arr-edit", name: "Монтаж", windows: editWindows(), desktops: 2, savedAt: ago(86_400 + 3_600 * 2)),
+        ]
+    }
+
+    /// Окна по наборам, у подключённого — три профиля (`threeArrangements`).
+    public static func threeProfileWindowProfiles() -> [WindowProfileInfo] {
+        var infos = windowProfiles()
+        infos[0].arrangements = threeArrangements()
+        return infos
+    }
+
+    /// Пять окон, которые «Вернуть» не поставил (как в макете владельца): Telegram и Zalo закрыты, Safari — на рабочем столе 2, Figma — на
+    /// столе 3, окна Почты нет.
+    public static func fiveMissing() -> [MissingWindow] {
+        [
+            MissingWindow(id: "m1", bundleID: Apps.telegram, kind: .appNotRunning),
+            MissingWindow(id: "m2", bundleID: Apps.zalo, kind: .appNotRunning),
+            MissingWindow(id: "m3", bundleID: Apps.safari, kind: .otherSpace, desktop: 2),
+            MissingWindow(id: "m4", bundleID: Apps.figma, kind: .otherSpace, desktop: 3),
+            MissingWindow(id: "m5", bundleID: Apps.mail, kind: .windowNotFound),
         ]
     }
 

@@ -7,10 +7,11 @@ import SwiftUI
 // экрана — ровная, как в «Системных настройках → Дисплеи» (без картинок и градиентов), у главного экрана — полоска строки меню.
 // На плитке — НАСТОЯЩИЕ окна стола мини-окнами со значками приложений, в их размерах и местах, сзади наперёд; окно не на своём
 // месте — в оранжевой рамке. Плитка показывает открытый стол экрана или тот, что владелец выбрал точкой у нижнего края плитки.
-// Сохранённые места окон (призраки) видны только в «Что изменится» и только для показанного стола: оранжевый пунктир — куда
-// встанет окно; его можно перетащить, новое место запомнится. Отсутствующий экран — серый пунктир, ожидаемый — оранжевый; они стоят
-// рядом с подключёнными и лежат ПОД ними (слои — `scene`). Второй вход монитора (тот же монитор ещё раз, через DisplayLink, невидимый) —
-// почти пустая плитка в сплошной оранжевой рамке: он подключён, но его не видно. Подпись — на светлой капсуле у каждой плитки.
+// Сохранённые места окон (призраки) видны, только пока мышь над «Вернуть» («куда встанут окна»), и только для показанного стола:
+// оранжевый пунктир — куда встанет окно; его можно перетащить, новое место запомнится. Отсутствующий экран — серый пунктир, ожидаемый —
+// оранжевый; они стоят рядом с подключёнными и лежат ПОД ними (слои — `scene`). Второй вход монитора (тот же монитор ещё раз, через
+// DisplayLink, невидимый) — почти пустая плитка в сплошной оранжевой рамке: он подключён, но его не видно. Подпись — на светлой капсуле у
+// каждой плитки.
 //
 // ⚠️ Ничего на AppKit (ImageRenderer рисует такое «запрещающим знаком»): только фигуры, текст, картинки и жесты.
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -71,7 +72,7 @@ struct MonitorsCanvas: View {
     var unrecognized: SlotID?
     /// Какой неоткрытый стол показывает плитка экрана (выбран точкой); нет записи — открытый.
     var viewedDesktops: [SlotID: String] = [:]
-    /// «Что изменится» открыто: на столе видны сохранённые места окон, которые сдвинутся, и их можно перетащить.
+    /// Видно, куда встанут окна (мышь над «Вернуть»): на столе — сохранённые места окон, которые сдвинутся, и их можно перетащить.
     var showsGhosts = false
     /// Владелец нажал точку стола у нижнего края плитки.
     var onSelectDesktop: (SlotID, String) -> Void = { _, _ in }
@@ -119,7 +120,7 @@ struct MonitorsCanvas: View {
     // MARK: Сцена
 
     /// Слои снизу вверх: мониторы, которых нет на рабочем столе (плитка, подпись, запомненные окна) → настоящие плитки → их окна →
-    /// их подписи и затемнение → места окон в «Что изменится» → точки столов. Отсутствующий мост ставит рядом с настоящими
+    /// их подписи и затемнение → места окон («куда встанут») → точки столов. Отсутствующий мост ставит рядом с настоящими
     /// (`AbsentMonitorLayout`), а если место всё же легло под плитку (листы, заготовки), настоящая закрывает его, а не наоборот: пунктир
     /// прежних мониторов поверх подключённых и подписи друг на друге (владелец 07.11.2026) больше не получатся.
     private func scene(in size: CGSize) -> some View {
@@ -207,12 +208,12 @@ struct MonitorsCanvas: View {
         let spots = IconPlacement.spots(for: shown.map(\.1), maxSize: { min(min($0.width, $0.height) * 0.42, 28) }, overlays: overlays)
         return ZStack(alignment: .topLeading) {
             ForEach(Array(shown.enumerated()), id: \.element.0.id) { index, item in
-                MiniWindow(window: item.0, rect: item.1, icon: spots[index], icons: icons)
+                MiniWindow(bundleID: item.0.bundleID, misplaced: item.0.isMisplaced, rect: item.1, icon: spots[index], icons: icons)
             }
         }
     }
 
-    /// Призраки, которые что-то значат в «Что изменится»: места окон показанного стола, куда окна сдвинутся.
+    /// Призраки, которые что-то значат, пока видно «куда встанут окна»: места окон показанного стола, куда окна сдвинутся.
     private var movingGhosts: [WindowGhost] {
         canvas.ghosts.filter { ghost in
             guard ghost.state == .willMove || active?.id == ghost.id else { return false }
@@ -266,8 +267,7 @@ enum DeskTones {
 
 // MARK: - Экран
 
-/// Сам экран: ровная плитка в рамке. Главный — с полоской строки меню. Выключенный — тусклый, отсутствующий — пунктир. Второй вход
-/// монитора — почти пустой, в сплошной оранжевой рамке: он подключён (не пунктир), но картинки на нём не видно.
+/// Сам экран на столе: лицо плитки (`MonitorTileFace`), подсветка места, куда бросают окно, и рамка для тестов.
 private struct ScreenTile: View {
     let monitor: CanvasMonitor
     let rect: CGRect
@@ -276,7 +276,39 @@ private struct ScreenTile: View {
     var attention = false
 
     var body: some View {
-        let radius: CGFloat = monitor.isBuiltIn ? 9 : 7
+        ZStack {
+            MonitorTileFace(monitor: monitor, size: rect.size, attention: attention)
+            if highlighted {
+                RoundedRectangle(cornerRadius: MonitorTileFace.radius(monitor), style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 2.5)
+            }
+        }
+        .frame(width: rect.width, height: rect.height)
+        // Рамка записывается ДО `.position`: позиционирующая обёртка занимает всё предложенное место, а не рамку экрана.
+        .registerFrame("monitor.\(monitor.slot.rawValue)")
+        .position(x: rect.midX, y: rect.midY)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Лицо плитки экрана — одно у стола и у картинки профиля на его карточке: ровная плитка в рамке, главный — с полоской строки меню.
+/// Выключенный — тусклый, отсутствующий — пунктир. Второй вход монитора — почти пустой, в сплошной оранжевой рамке: он подключён (не
+/// пунктир), но картинки на нём не видно.
+struct MonitorTileFace: View {
+    let monitor: CanvasMonitor
+    let size: CGSize
+    /// Отсутствующий требует действия (подключён, но не узнан): пунктир оранжевый, как у ожидаемого.
+    var attention = false
+    /// Скругление, если не обычное (на крошечной плитке картинки профиля обычное съело бы углы окон).
+    var cornerRadius: CGFloat?
+
+    /// Скругление плитки на столе: у ноутбука — мягче, как у его экрана.
+    static func radius(_ monitor: CanvasMonitor) -> CGFloat {
+        monitor.isBuiltIn ? 9 : 7
+    }
+
+    var body: some View {
+        let radius = cornerRadius ?? Self.radius(monitor)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         ZStack(alignment: .top) {
             switch monitor.presence {
@@ -290,7 +322,7 @@ private struct ScreenTile: View {
                     // Главный экран (со строкой меню): как в «Системных настройках → Дисплеи».
                     Rectangle()
                         .fill(DeskTones.menuBar)
-                        .frame(height: max(2.5, rect.height * 0.035))
+                        .frame(height: max(cornerRadius == nil ? 2.5 : 1.5, size.height * 0.035))
                         .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous))
                 }
                 shape.strokeBorder(DeskTones.bezel, lineWidth: 1)
@@ -307,25 +339,24 @@ private struct ScreenTile: View {
                         )
                     )
             }
-            if highlighted {
-                shape.strokeBorder(Color.accentColor, lineWidth: 2.5)
-            }
         }
-        .frame(width: rect.width, height: rect.height)
-        // Рамка записывается ДО `.position`: позиционирующая обёртка занимает всё предложенное место, а не рамку экрана.
-        .registerFrame("monitor.\(monitor.slot.rawValue)")
-        .position(x: rect.midX, y: rect.midY)
-        .accessibilityHidden(true)
+        .frame(width: size.width, height: size.height)
     }
 }
 
-/// Окно на плитке: плашка со строкой заголовка и значком приложения в видимой части окна. Не на своём месте — оранжевая рамка.
-private struct MiniWindow: View {
-    let window: DeskWindow
+/// Окно на плитке — одно у стола и у картинки профиля на его карточке: плашка со строкой заголовка, тонким краем и значком приложения в
+/// видимой части окна (`IconPlacement`: значок не больше окна и не вылезает за край; крошечное или закрытое окно — без значка). Не на
+/// своём месте — оранжевая рамка.
+struct MiniWindow: View {
+    let bundleID: String?
+    var misplaced = false
     let rect: CGRect
     /// Где стоит значок (в точках холста) и какого он размера; `nil` — окно почти целиком закрыто, значка нет.
     let icon: IconPlacement.Spot?
     let icons: any AppIconProviding
+    /// Рамки окна и значка для тестов (картинки профилей: значок лежит внутри своего окна); `nil` — не записывать.
+    var frameID: String?
+    var iconFrameID: String?
 
     var body: some View {
         let radius = min(max(min(rect.width, rect.height) * 0.06, 2), 5)
@@ -339,18 +370,21 @@ private struct MiniWindow: View {
                 .fill(DeskTones.windowTitle)
                 .frame(height: titleHeight)
                 .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous))
-            if window.isMisplaced {
+            if misplaced {
                 shape.fill(Palette.orange.opacity(0.10))
                 shape.strokeBorder(Palette.orange, lineWidth: 1.5)
             } else {
                 shape.strokeBorder(DeskTones.windowEdge, lineWidth: 1)
             }
             if let icon {
-                AppIconView(bundleID: window.bundleID, size: icon.size, icons: icons)
+                AppIconView(bundleID: bundleID, size: icon.size, icons: icons)
+                    .modifier(OptionalFrame(id: iconFrameID))
                     .position(x: icon.center.x - rect.minX, y: icon.center.y - rect.minY)
             }
         }
         .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+        // Рамка — до `.position` (позиционирующая обёртка занимает всё предложенное место).
+        .modifier(OptionalFrame(id: frameID))
         .position(x: rect.midX, y: rect.midY)
         .accessibilityHidden(true)
     }
@@ -631,7 +665,7 @@ private struct RememberedWindows: View {
     }
 }
 
-// MARK: - Сохранённое место окна («Что изменится»)
+// MARK: - Сохранённое место окна («куда встанет»)
 
 /// Куда встанет окно: оранжевый пунктир со значком приложения. Перетаскивается — новое место запоминается.
 private struct GhostTile: View {
