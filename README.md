@@ -46,7 +46,10 @@ Then you put it all back by hand. PANO does it for you.
 
 ## Features
 
-<img align="right" src="docs/images/menu-light.png" width="300" alt="PANO menu-bar panel: status, a small map of the monitors, profiles, Remember and Restore, Restore after sleep, brightness">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-dark.png">
+  <img align="right" src="docs/images/menu-light.png" width="300" alt="PANO menu-bar panel: status, a small map of the monitors, profiles, Remember and Restore, Restore after sleep, brightness">
+</picture>
 
 - **Profiles** — several window layouts for one set of monitors ("Work", "Evening"). One click puts the monitors and the windows of a profile in place.
 - **Remember / Restore / Undo.** *Remember* («Запомнить») saves how everything stands now; *Restore* («Вернуть») puts it back; right after a restore the status line offers *Undo* («Отменить»).
@@ -78,10 +81,12 @@ You need Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
 brew install xcodegen
-git clone https://github.com/grigoryux/pano.git   # the whole history: the build number is the commit count
+git clone https://github.com/grigoryux/pano.git
 cd pano
-MONITOR_SIGNING=adhoc bash mac/scripts/install.sh  # builds Release and installs /Applications/PANO.app
+MONITOR_SIGNING=adhoc bash mac/scripts/install.sh
 ```
+
+Clone the whole history, not a shallow copy: the build number is the commit count. `install.sh` builds the Release configuration and installs `/Applications/PANO.app`.
 
 Open PANO from Applications. It lives in the menu bar, with no Dock icon, and asks for the Accessibility permission when it first needs to move windows.
 
@@ -131,9 +136,11 @@ The display layer and the window layer don't know about each other: the display 
 
 Detailed architecture notes, in Russian: [`mac/README.md`](mac/README.md). PANO was developed together with AI coding agents; the working rules they follow (also in Russian) are in [`CLAUDE.md`](CLAUDE.md).
 
+`test.sh` runs the package tests and needs no signing; `gate.sh` runs everything — lint, tests, state sheets, Debug and Release builds, self-checks:
+
 ```sh
-bash mac/scripts/test.sh                         # package tests, no signing needed
-MONITOR_SIGNING=adhoc bash mac/scripts/gate.sh   # lint, tests, state sheets, Debug and Release builds, self-checks
+bash mac/scripts/test.sh
+MONITOR_SIGNING=adhoc bash mac/scripts/gate.sh
 ```
 
 Every script ends with `TRUE_EXIT=<code>`. The self-checks only read the system; a step that can't run on your Mac is reported as skipped (exit code 75), not as a failure.
