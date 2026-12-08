@@ -76,7 +76,7 @@ private func isForbiddenSignYellow(_ r: Int, _ g: Int, _ b: Int) -> Bool {
 }
 
 @MainActor
-@Suite("Листы состояний: виды рисуются в PNG, а не «запрещающим знаком»", .timeLimit(.minutes(1)))
+@Suite("Листы состояний: виды рисуются в PNG, а не «запрещающим знаком»", .timeLimit(.hangGuard))
 struct ViewSnapshotTests {
     func render<V: View>(_ view: V, width: CGFloat, scheme: ColorScheme, height: CGFloat? = nil) -> SnapshotRenderer.Output? {
         let framed = ZStack {

@@ -4,7 +4,7 @@ import MonitorCore
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: перенос расстановок с прежнего набора экранов", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: перенос расстановок с прежнего набора экранов", .timeLimit(.hangGuard))
 struct CoordinatorAdoptTests {
     private typealias D = DesksFixture
 

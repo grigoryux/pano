@@ -32,7 +32,7 @@ func stage(_ rig: ModelRig, size: NSSize = NSSize(width: 1320, height: 1300)) ->
 }
 
 @MainActor
-@Suite("Окно целиком: невидимое окно тестов не попадает на экран владельца", .serialized, .timeLimit(.minutes(1)))
+@Suite("Окно целиком: невидимое окно тестов не попадает на экран владельца", .serialized, .timeLimit(.hangGuard))
 struct HiddenWindowTests {
     func onScreen(_ rect: NSRect) -> Bool { NSScreen.screens.contains { $0.frame.intersects(rect) } }
 
@@ -71,7 +71,7 @@ struct HiddenWindowTests {
 }
 
 @MainActor
-@Suite("Окно целиком: нажатия доходят до служб", .serialized, .timeLimit(.minutes(1)))
+@Suite("Окно целиком: нажатия доходят до служб", .serialized, .timeLimit(.hangGuard))
 struct MainWindowTests {
     // MARK: Шапка и правая панель
 

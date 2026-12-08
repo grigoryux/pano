@@ -36,7 +36,7 @@ final class FakeDisplayLinkInstaller: DisplayLinkInstalling, @unchecked Sendable
     }
 }
 
-@Suite("Установка DisplayLink Manager сквозь мост", .timeLimit(.minutes(1)))
+@Suite("Установка DisplayLink Manager сквозь мост", .timeLimit(.hangGuard))
 struct DisplayLinkInstallAdapterTests {
     /// Адаптер DisplayLink подключён, а DisplayLink Manager не установлен — тот случай, ради которого установка.
     private let notInstalled = DriverStatus(installed: false, running: false, adapterConnected: true)

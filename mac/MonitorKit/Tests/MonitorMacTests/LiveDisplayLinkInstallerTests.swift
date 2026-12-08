@@ -159,7 +159,7 @@ private final class Rig: @unchecked Sendable {
     var note: [String: LogValue]? { log.events.last { $0.kind == "displaylink.download" }?.fields }
 }
 
-@Suite("Установка DisplayLink Manager: живая служба на подставном мире", .timeLimit(.minutes(1)))
+@Suite("Установка DisplayLink Manager: живая служба на подставном мире", .timeLimit(.hangGuard))
 struct LiveDisplayLinkInstallerTests {
     // MARK: Удача
 
@@ -426,7 +426,7 @@ private final class StubSite: URLProtocol {
     }
 }
 
-@Suite("Установка DisplayLink Manager: настоящие скачивание и чтение страницы на сайте в памяти", .timeLimit(.minutes(1)))
+@Suite("Установка DisplayLink Manager: настоящие скачивание и чтение страницы на сайте в памяти", .timeLimit(.hangGuard))
 struct DisplayLinkTransferTests {
     @Test("Скачивание: файл целиком на месте, доля растёт до 1; ответ 404 — ошибка с кодом, файла нет")
     func download() async throws {

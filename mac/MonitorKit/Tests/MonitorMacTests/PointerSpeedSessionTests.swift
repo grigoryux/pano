@@ -574,7 +574,7 @@ struct PointerSpeedLegacyTests {
     }
 }
 
-@Suite("Скорость курсора: слой пишет в журнал смены, а не каждый проход", .timeLimit(.minutes(1)))
+@Suite("Скорость курсора: слой пишет в журнал смены, а не каждый проход", .timeLimit(.hangGuard))
 struct LivePointerSpeedLogTests {
     @Test("Событие — только когда состояние или причина отказа сменились; в нём короткие метки, без слов для владельца")
     func logsOnlyChanges() async {

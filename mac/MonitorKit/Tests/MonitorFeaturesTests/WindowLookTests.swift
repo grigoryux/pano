@@ -62,7 +62,7 @@ struct WindowToolbarSpecTests {
     }
 }
 
-@Suite("«Стекло окна»: настройка и правило плотности", .timeLimit(.minutes(1)))
+@Suite("«Стекло окна»: настройка и правило плотности", .timeLimit(.hangGuard))
 struct WindowGlassTests {
     @Test("Файл настроек прежней версии без «Стекла окна» читается: стекло по умолчанию (0,55, как в DeskOS); версия схемы та же")
     func oldFileReads() throws {

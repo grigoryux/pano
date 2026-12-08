@@ -13,7 +13,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Окно: монитор через DisplayLink", .serialized, .timeLimit(.minutes(1)))
+@Suite("Окно: монитор через DisplayLink", .serialized, .timeLimit(.hangGuard))
 struct DisplayLinkWindowTests {
     let now = MonitorFixtures.referenceNow
     var waiting: RestoreStatus { .assembling(have: 3, want: 4, since: now.addingTimeInterval(-7)) }

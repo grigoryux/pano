@@ -291,7 +291,7 @@ struct InstalledCopyTests {
 
 /// Помощник перезапуска на подставном `open`, который записывает свои аргументы в файл, и подставной «программе» — `sleep`.
 /// Настоящий `open` и настоящая программа не трогаются.
-@Suite("Перезапуск после обновления (перенос из DeskOS)", .serialized, .timeLimit(.minutes(1)))
+@Suite("Перезапуск после обновления (перенос из DeskOS)", .serialized, .timeLimit(.hangGuard))
 struct RelaunchTests {
     @Test("Путь пакета — отдельным аргументом, не в тексте скрипта")
     func argumentsKeepPathOutOfScript() {
@@ -351,7 +351,7 @@ struct RelaunchTests {
     }
 }
 
-@Suite("Подставные службы: поток состояний", .timeLimit(.minutes(1)))
+@Suite("Подставные службы: поток состояний", .timeLimit(.hangGuard))
 struct FakesTests {
     @Test("Подписчик первым получает текущее значение, дальше — каждое изменение по порядку")
     func currentFirstThenChanges() async {
@@ -378,7 +378,7 @@ struct FakesTests {
     }
 }
 
-@Suite("Рассылка состояний", .timeLimit(.minutes(1)))
+@Suite("Рассылка состояний", .timeLimit(.hangGuard))
 struct StateBroadcastTests {
     /// Подписчиков, которые ждут следующего значения, отменяют с одной нити, пока другая рассылает. Прежде рассылка будила их под
     /// своим замком, а отмена (под замком задачи подписчика) ждала этот же замок в `onTermination`: обе нити вставали навсегда

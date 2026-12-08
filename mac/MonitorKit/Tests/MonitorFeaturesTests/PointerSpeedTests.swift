@@ -42,7 +42,7 @@ struct PointerSpeedSettingsFileTests {
 }
 
 @MainActor
-@Suite("Скорость курсора в модели", .timeLimit(.minutes(1)))
+@Suite("Скорость курсора в модели", .timeLimit(.hangGuard))
 struct PointerSpeedModelTests {
     private func rig(_ setting: PointerSpeedSetting = PointerSpeedSetting(), layer: FakePointerSpeed? = FakePointerSpeed()) -> ModelRig {
         ModelRig(settings: AppSettingsValues(autoRestore: true, pointerSpeed: setting), pointerSpeed: layer)

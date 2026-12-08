@@ -5,7 +5,7 @@ import Synchronization
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: перенос призрака и удаление профиля", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: перенос призрака и удаление профиля", .timeLimit(.hangGuard))
 struct CoordinatorProfileEditTests {
     private let arranged = Scenario.arranged()
     private let dumped = Scenario.dumped()

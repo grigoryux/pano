@@ -173,7 +173,7 @@ final class Pipeline: @unchecked Sendable {
     }
 }
 
-@Suite("Сквозной сценарий: переподключение экранов и окон", .timeLimit(.minutes(2)))
+@Suite("Сквозной сценарий: переподключение экранов и окон", .timeLimit(.hangGuard(minutes: 2)))
 struct PipelineTests {
     @Test("Автовосстановление включено: экраны возвращаются сами, затем окна на свои места; окно программы видит «применено» и «вернула 3»")
     func replugRestoresScreensThenWindows() async throws {
@@ -455,7 +455,7 @@ struct PipelineTests {
     }
 }
 
-@Suite("Сквозной сценарий: новый тройной монитор и второй вход средней", .timeLimit(.minutes(1)))
+@Suite("Сквозной сценарий: новый тройной монитор и второй вход средней", .timeLimit(.hangGuard))
 struct PipelineDuplicateTests {
     /// Пять экранов владельца на 07.11.2026 с его видеовыходами и столами панелей.
     private func newTriple() -> Pipeline {

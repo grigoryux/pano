@@ -8,7 +8,7 @@ import Testing
 // факту; решение — только при удаче; стабилизатор сразу сверяет набор. Время — ручные часы; ожидания — с потолком настоящего времени
 // (`RealTimeCeiling`), чтобы поломка не вешала гейт.
 
-@Suite("«Спрятать» второй вход: по нажатию владельца", .timeLimit(.minutes(1)))
+@Suite("«Спрятать» второй вход: по нажатию владельца", .timeLimit(.hangGuard))
 struct HideDuplicateTests {
     private static let wall = Date(timeIntervalSince1970: 1_760_000_000)
 

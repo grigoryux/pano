@@ -9,7 +9,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Последнее действие: итог из меню виден в меню, пока окна нет", .timeLimit(.minutes(1)))
+@Suite("Последнее действие: итог из меню виден в меню, пока окна нет", .timeLimit(.hangGuard))
 struct LastActionTests {
     let zone = MonitorFixtures.timeZone
     let now = MonitorFixtures.referenceNow  // 15:32

@@ -39,7 +39,7 @@ private func drive(_ core: DisplayRecorderCore<ManualClock>, _ clock: ManualCloc
     }
 }
 
-@Suite("Запись событий экранов", .timeLimit(.minutes(1)))
+@Suite("Запись событий экранов", .timeLimit(.hangGuard))
 struct RecorderTests {
     @Test("Подпись состояния меняется и от прихода имени монитора: NSScreen может отдать имя позже границ")
     func signatureIncludesNames() {

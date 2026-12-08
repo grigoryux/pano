@@ -11,7 +11,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Снимки строки «Скорость курсора»", .serialized, .timeLimit(.minutes(2)), .enabled(if: ProcessInfo.processInfo.environment["PANO_RENDER_DIR"] != nil))
+@Suite("Снимки строки «Скорость курсора»", .serialized, .timeLimit(.hangGuard(minutes: 2)), .enabled(if: ProcessInfo.processInfo.environment["PANO_RENDER_DIR"] != nil))
 struct PointerSpeedRenders {
     private static var directory: URL {
         URL(fileURLWithPath: ProcessInfo.processInfo.environment["PANO_RENDER_DIR"] ?? NSTemporaryDirectory())

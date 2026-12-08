@@ -12,7 +12,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Вопросы «Начать?» и «Удалить профиль?»: защита от двойного щелчка, сброс при уходе и при недоступности", .timeLimit(.minutes(1)))
+@Suite("Вопросы «Начать?» и «Удалить профиль?»: защита от двойного щелчка, сброс при уходе и при недоступности", .timeLimit(.hangGuard))
 struct QuestionTests {
     func checkWriteCalls(_ rig: ModelRig) -> [FakeDisplayControl.Call] {
         rig.displays.calls.filter { if case .checkWrite = $0 { true } else { false } }

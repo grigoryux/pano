@@ -11,7 +11,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Блок «Профили»: модель на подставных службах", .serialized, .timeLimit(.minutes(1)))
+@Suite("Блок «Профили»: модель на подставных службах", .serialized, .timeLimit(.hangGuard))
 struct ProfilesBlockTests {
     private typealias F = MonitorFixtures
 

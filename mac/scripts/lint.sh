@@ -20,6 +20,7 @@
 #      по смыслу.
 #   ⛔ Системные переключатель, ползунок и стекло — только через обёртки оформления (`NativeControls`, `FloatingGlass`): на листах
 #      состояний вместо них рисуются двойники (системные `ImageRenderer` рисует «запрещающим знаком», стекло — пропадает).
+#   ⛔ Потолок ожидания набора тестов — `.timeLimit(.hangGuard)`, а не голые минуты: на машинах GitHub (`CI=true`) он втрое больше.
 #
 # Итог — ПОСЛЕДНЯЯ строка TRUE_EXIT=<код>.
 set -uo pipefail
@@ -87,6 +88,8 @@ forbid "градиент (владелец: «градиенты ненавиж�
 forbid "системные переключатель, ползунок, список, поле ввода и стекло в обход обёрток (PanoSwitchStyle, PanoSlider, PanoPopUp, PanoTextField, FloatingGlass): на листах состояний они не рисуются" \
   '\bSlider\(|toggleStyle\(\.switch\)|SwitchToggleStyle|buttonStyle\(\.glass|Glass(Prominent)?ButtonStyle\(|\.glassEffect\(|GlassEffectContainer|\bNS(Slider|Switch|PopUpButton)\b|\bPicker\(|\bMenu *[({]|\bTextField\(' \
   'MonitorKit/Sources/MonitorDesign/Components/NativeControls\.swift|MonitorKit/Sources/MonitorDesign/Surface/FloatingGlass\.swift|MonitorKit/Tests/'
+forbid "потолок набора тестов голыми минутами — нужен .hangGuard (HangGuard.swift): на машинах GitHub он втрое больше, голая минута роняла там независший тест" \
+  '\.timeLimit\(\.(minutes|seconds)\('
 
 if [ "$violations" -eq 0 ]; then
   echo "lint: правил нарушено 0"

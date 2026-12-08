@@ -14,7 +14,7 @@ private final class SeenProgress: @unchecked Sendable {
     var all: [Double] { values.withLock { $0 } }
 }
 
-@Suite("«Установить DisplayLink Manager»: подставной слой экранов и заглушка", .timeLimit(.minutes(1)))
+@Suite("«Установить DisplayLink Manager»: подставной слой экранов и заглушка", .timeLimit(.hangGuard))
 struct InstallDisplayLinkPortTests {
     private let adapterOnly = DisplayLinkState(installed: false, running: false, adapterConnected: true)
 

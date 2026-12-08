@@ -4,7 +4,7 @@ import MonitorFeatures
 import MonitorWindows
 import Testing
 
-@Suite("Слой окон для окна программы: поток состояний и действия", .timeLimit(.minutes(1)))
+@Suite("Слой окон для окна программы: поток состояний и действия", .timeLimit(.hangGuard))
 struct WindowControlAdapterTests {
     private let t0 = Date(timeIntervalSince1970: 1_760_000_000)
 

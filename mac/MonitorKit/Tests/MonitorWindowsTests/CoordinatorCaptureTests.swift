@@ -4,7 +4,7 @@ import MonitorCore
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: снимки профиля и условия", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: снимки профиля и условия", .timeLimit(.hangGuard))
 struct CoordinatorCaptureTests {
     private let arranged = Scenario.arranged()
     private let dumped = Scenario.dumped()

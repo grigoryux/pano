@@ -6,7 +6,7 @@ import MonitorWindows
 import Testing
 @testable import MonitorBridge
 
-@Suite("Перевод расстановок для окна программы", .timeLimit(.minutes(1)))
+@Suite("Перевод расстановок для окна программы", .timeLimit(.hangGuard))
 struct ArrangementsMappingTests {
     private let t0 = Date(timeIntervalSince1970: 1_760_000_000)
 
@@ -150,7 +150,7 @@ struct ArrangementsMappingTests {
     }
 }
 
-@Suite("Сквозной сценарий: несколько расстановок на набор экранов", .timeLimit(.minutes(2)))
+@Suite("Сквозной сценарий: несколько расстановок на набор экранов", .timeLimit(.hangGuard(minutes: 2)))
 struct PipelineArrangementsTests {
     @Test("Профили сквозь мост: «Запомнить» создаёт «Первый», «Новый профиль» — второй и выбирает его; выбор, переименование и удаление видны в списке профилей; имена — только в файле окон")
     func arrangementsThroughTheBridge() async throws {

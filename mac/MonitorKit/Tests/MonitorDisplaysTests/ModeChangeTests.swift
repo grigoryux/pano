@@ -8,7 +8,7 @@ import Testing
 // само» вернуло бы прежнее), пока идёт смена — автоматика стоит, итог — по факту изменённого экрана, не принятое — откатывается, и всё
 // это честно. Время — ручные часы; ожидания — с потолком настоящего времени (`RealTimeCeiling`), чтобы поломка не вешала гейт.
 
-@Suite("Разрешение экрана: смена по выбору владельца", .timeLimit(.minutes(1)))
+@Suite("Разрешение экрана: смена по выбору владельца", .timeLimit(.hangGuard))
 struct ModeChangeTests {
     private static let wall = Date(timeIntervalSince1970: 1_760_000_000)
     private let smaller = ModeFixture.spec(1920, 1200)

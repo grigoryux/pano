@@ -11,7 +11,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Монитор не узнан", .serialized, .timeLimit(.minutes(1)))
+@Suite("Монитор не узнан", .serialized, .timeLimit(.hangGuard))
 struct UnrecognizedMonitorTests {
     let now = MonitorFixtures.referenceNow
     let middle = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false, unrecognized: true)

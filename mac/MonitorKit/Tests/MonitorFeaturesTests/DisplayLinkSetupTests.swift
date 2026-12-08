@@ -15,7 +15,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Настройка DisplayLink: по одному шагу, одна кнопка", .serialized, .timeLimit(.minutes(1)))
+@Suite("Настройка DisplayLink: по одному шагу, одна кнопка", .serialized, .timeLimit(.hangGuard))
 struct DisplayLinkSetupTests {
     let now = MonitorFixtures.referenceNow
 

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import MonitorWindows
 
-@Suite("Гонка «кто первый»", .timeLimit(.minutes(1)))
+@Suite("Гонка «кто первый»", .timeLimit(.hangGuard))
 struct FirstResultTests {
     @Test("Берётся первое предложенное значение, позднее игнорируется")
     func firstOfferWins() async {

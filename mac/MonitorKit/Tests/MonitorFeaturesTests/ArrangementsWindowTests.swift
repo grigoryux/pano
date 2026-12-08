@@ -13,7 +13,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Окно: профили (модель) и разрешение экрана", .serialized, .timeLimit(.minutes(1)))
+@Suite("Окно: профили (модель) и разрешение экрана", .serialized, .timeLimit(.hangGuard))
 struct ArrangementsWindowTests {
     func setModeCalls(_ rig: ModelRig) -> [FakeDisplayControl.Call] {
         rig.displays.calls.filter { if case .setMode = $0 { true } else { false } }

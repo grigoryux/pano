@@ -15,7 +15,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Блок «Профили»: нажатия доходят до службы один раз, рамки на месте", .serialized, .timeLimit(.minutes(1)))
+@Suite("Блок «Профили»: нажатия доходят до службы один раз, рамки на месте", .serialized, .timeLimit(.hangGuard))
 struct ProfilesWindowTests {
     private typealias F = MonitorFixtures
 

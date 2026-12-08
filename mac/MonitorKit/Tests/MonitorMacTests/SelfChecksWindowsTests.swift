@@ -3,7 +3,7 @@ import Testing
 import MonitorWindows
 @testable import MonitorMac
 
-@Suite("Самопроверка окон: зависание — красное, а не «пропущено»", .timeLimit(.minutes(1)))
+@Suite("Самопроверка окон: зависание — красное, а не «пропущено»", .timeLimit(.hangGuard))
 struct SelfChecksWindowsTests {
     @Test("Опрос завис и не уложился в сторожевой срок: код 1 (ошибка программы), а не 75 («проверить нельзя»)")
     func hungProbeIsRedNotSkipped() {

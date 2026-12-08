@@ -46,7 +46,7 @@ struct DimmingRulesTests {
 }
 
 @MainActor
-@Suite("Затемнение экранов в модели", .timeLimit(.minutes(1)))
+@Suite("Затемнение экранов в модели", .timeLimit(.hangGuard))
 struct DimmingModelTests {
     let left = MonitorFixtures.left
     let right = MonitorFixtures.right

@@ -10,7 +10,7 @@ import Testing
 // Слой экранов для окна на настоящих координаторе и хранилище, подставной мир и ручные часы. Проверяется то, что видит и
 // нажимает владелец: состояния, сохранить, применить, удалить, переключатель, паузы, повреждённый файл, проверка записи.
 
-@Suite("Слой экранов для окна: сквозные сценарии", .timeLimit(.minutes(2)))
+@Suite("Слой экранов для окна: сквозные сценарии", .timeLimit(.hangGuard(minutes: 2)))
 struct DisplayControlAdapterTests {
     private func savedHarness(_ displays: [ObservedDisplay] = Screens.good()) async throws -> BridgeHarness {
         let h = BridgeHarness(displays: displays)

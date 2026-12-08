@@ -12,7 +12,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Профили прежних мониторов и второй вход: модель окна", .serialized, .timeLimit(.minutes(1)))
+@Suite("Профили прежних мониторов и второй вход: модель окна", .serialized, .timeLimit(.hangGuard))
 struct ArrangementsCarryOverTests {
     private typealias F = MonitorFixtures
 

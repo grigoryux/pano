@@ -12,7 +12,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Панель из строки меню: нажатия доходят до служб", .serialized, .timeLimit(.minutes(1)))
+@Suite("Панель из строки меню: нажатия доходят до служб", .serialized, .timeLimit(.hangGuard))
 struct PopoverTests {
     func popover(_ rig: ModelRig) -> HiddenWindow {
         HiddenWindow(

@@ -9,7 +9,7 @@ import Testing
 // Разрешение экрана для окна: варианты на карточке экрана и «Поставить» — на настоящих координаторе и хранилище, подставной мир и
 // ручные часы. Проверяется то, что видит и нажимает владелец: варианты, итог словами, раскладка набора, холст.
 
-@Suite("Слой экранов для окна: разрешение экрана", .timeLimit(.minutes(1)))
+@Suite("Слой экранов для окна: разрешение экрана", .timeLimit(.hangGuard))
 struct DisplayModeAdapterTests {
     private static func mode(_ width: Int, _ height: Int, px: (Int, Int)? = nil, hz: Double = 60) -> ModeSpec {
         ModeSpec(width: width, height: height, pixelWidth: px?.0 ?? width, pixelHeight: px?.1 ?? height, hz: hz)

@@ -32,7 +32,7 @@ func crowdedDesks() -> DesksSnapshot {
 }
 
 @MainActor
-@Suite("Настоящее окно: карточки мониторов не налезают друг на друга, а их строки не вылезают за край", .serialized, .timeLimit(.minutes(1)))
+@Suite("Настоящее окно: карточки мониторов не налезают друг на друга, а их строки не вылезают за край", .serialized, .timeLimit(.hangGuard))
 struct LiveLayoutTests {
     static let slots = ["левая", "средняя", "правая", "ноутбук"]
 
@@ -196,7 +196,7 @@ struct LiveLayoutTests {
 /// Снимки настоящего окна в PNG — смотреть глазами: страница на разных ширинах, правые панели, панель из строки меню, состояния,
 /// обе темы. Только с `PANO_RENDER_DIR` (папка для снимков); в гейте не идут.
 @MainActor
-@Suite("Снимки настоящего окна", .serialized, .timeLimit(.minutes(1)), .enabled(if: ProcessInfo.processInfo.environment["PANO_RENDER_DIR"] != nil))
+@Suite("Снимки настоящего окна", .serialized, .timeLimit(.hangGuard), .enabled(if: ProcessInfo.processInfo.environment["PANO_RENDER_DIR"] != nil))
 struct LiveWindowRenders {
     static var directory: URL {
         URL(fileURLWithPath: ProcessInfo.processInfo.environment["PANO_RENDER_DIR"] ?? NSTemporaryDirectory())

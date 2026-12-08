@@ -321,7 +321,7 @@ extension Fixture {
     }
 }
 
-@Suite("Стабилизатор: сценарии на подставном мире", .timeLimit(.minutes(2)))
+@Suite("Стабилизатор: сценарии на подставном мире", .timeLimit(.hangGuard(minutes: 2)))
 struct ScenarioTests {
     @Test("Пробуждение из гибернации: экраны собираются по очереди 12 с, применение — одно, после полного набора и тишины")
     func wakeFromHibernateAppliesOnceAfterFinalReconfig() async throws {
@@ -693,7 +693,7 @@ struct StabilizerReducerTests {
     }
 }
 
-@Suite("Второй вход: PANO прячет его сама в цикле применения", .timeLimit(.minutes(1)))
+@Suite("Второй вход: PANO прячет его сама в цикле применения", .timeLimit(.hangGuard))
 struct DuplicateScenarioTests {
     /// Новый тройной после «Спрятать» и «Запомнить»: второй вход — повтор средней, решение «прятать» в файле, набор подтверждён.
     private func remembered(autoApply: Bool) async throws -> Harness {

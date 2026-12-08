@@ -5,7 +5,7 @@ import Synchronization
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: призраки для холста и ход возврата", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: призраки для холста и ход возврата", .timeLimit(.hangGuard))
 struct CoordinatorGhostTests {
     private let arranged = Scenario.arranged()
     private let dumped = Scenario.dumped()

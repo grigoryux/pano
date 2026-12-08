@@ -40,7 +40,7 @@ private struct MenuBarAreas: DisplayAreaProvider {
     }
 }
 
-@Suite("Сухой прогон окон: области экранов те же, что у живого слоя", .timeLimit(.minutes(1)))
+@Suite("Сухой прогон окон: области экранов те же, что у живого слоя", .timeLimit(.hangGuard))
 struct LiveWindowDryRunTests {
     private let app = "com.example.notes"
     private let epoch = ScreenFixture.epoch()

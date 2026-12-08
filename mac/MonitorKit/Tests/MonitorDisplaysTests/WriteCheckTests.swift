@@ -4,7 +4,7 @@ import MonitorCore
 import Testing
 @testable import MonitorDisplays
 
-@Suite("Проверка записи: сдвиг на сеанс и возврат", .timeLimit(.minutes(2)))
+@Suite("Проверка записи: сдвиг на сеанс и возврат", .timeLimit(.hangGuard(minutes: 2)))
 struct WriteCheckTests {
     private func settledHarness(_ displays: [ObservedDisplay] = Fixture.good().displays) throws -> Harness {
         try Harness(displays: displays, autoApply: false)

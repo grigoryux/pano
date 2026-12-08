@@ -4,7 +4,7 @@ import MonitorCore
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: решения по рабочим столам", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: решения по рабочим столам", .timeLimit(.hangGuard))
 struct CoordinatorDesktopDecisionsTests {
     private typealias D = DesksFixture
     private let chat = "com.example.chat"

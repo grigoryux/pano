@@ -14,7 +14,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Окно: второй вход и перенос — нажатия доходят до службы один раз", .serialized, .timeLimit(.minutes(1)))
+@Suite("Окно: второй вход и перенос — нажатия доходят до службы один раз", .serialized, .timeLimit(.hangGuard))
 struct StatusActionsWindowTests {
     private typealias F = MonitorFixtures
 

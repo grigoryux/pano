@@ -84,7 +84,7 @@ struct PropertyListTreeTests {
     }
 }
 
-@Suite("Столы в сухом прогоне — те же, что у живого слоя окон", .timeLimit(.minutes(1)))
+@Suite("Столы в сухом прогоне — те же, что у живого слоя окон", .timeLimit(.hangGuard))
 struct DryRunDesksTests {
     private static let slots: [SlotID: DisplayGeometry] = [
         "левая": DisplayGeometry(runtimeID: 2, bounds: CGRect(x: -2048, y: -1280, width: 2048, height: 1280)),
@@ -160,7 +160,7 @@ private struct TwinSource: WindowSource {
     }
 }
 
-@Suite("Сухой прогон решает по рабочим столам так же, как живой слой", .timeLimit(.minutes(1)))
+@Suite("Сухой прогон решает по рабочим столам так же, как живой слой", .timeLimit(.hangGuard))
 struct DryRunDesktopDecisionsTests {
     private let epoch = DisplayEpoch(number: 1, fingerprint: "набор", isComplete: true, slots: [
         "правая": DisplayGeometry(runtimeID: 10, bounds: CGRect(x: 2056, y: -1421, width: 2560, height: 1600)),

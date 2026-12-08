@@ -3,7 +3,7 @@ import Testing
 @testable import MonitorFeatures
 
 @MainActor
-@Suite("Выход посреди проверки записи или смены разрешения откладывается до итога", .timeLimit(.minutes(1)))
+@Suite("Выход посреди проверки записи или смены разрешения откладывается до итога", .timeLimit(.hangGuard))
 struct QuitGateTests {
     @Test("Пока идёт проверка записи, смена разрешения, капсула расстановки, перенос или второй вход, выходить нельзя; другие действия выход не держат")
     func mustWaitOnlyForWriteCheck() {

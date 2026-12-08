@@ -4,7 +4,7 @@ import MonitorCore
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: несколько расстановок на набор экранов", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: несколько расстановок на набор экранов", .timeLimit(.hangGuard))
 struct CoordinatorArrangementsTests {
     private typealias D = DesksFixture
     private let notes = "com.example.notes"

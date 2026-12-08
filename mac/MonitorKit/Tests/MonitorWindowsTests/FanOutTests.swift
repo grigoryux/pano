@@ -24,7 +24,7 @@ private actor Counter {
     }
 }
 
-@Suite("Параллельный опрос приложений с дедлайном", .timeLimit(.minutes(1)))
+@Suite("Параллельный опрос приложений с дедлайном", .timeLimit(.hangGuard))
 struct BoundedFanOutTests {
     @Test("Зависшее приложение не задерживает остальные: по дедлайну возвращается всё, что успело")
     func hungAppDoesNotBlockTheOthers() async {

@@ -42,7 +42,7 @@ final class FakeConnectionProbe: DisplayConnectionProbing, @unchecked Sendable {
     var starts: Int { state.withLock { $0.starts } }
 }
 
-@Suite("Подключение мониторов сквозь мост: напрямую или через DisplayLink", .timeLimit(.minutes(1)))
+@Suite("Подключение мониторов сквозь мост: напрямую или через DisplayLink", .timeLimit(.hangGuard))
 struct DisplayConnectionsAdapterTests {
     private func links(_ canvas: MonitorsCanvasModel) -> [String: MonitorLink] {
         Dictionary(uniqueKeysWithValues: canvas.monitors.map { ($0.name, $0.link) })

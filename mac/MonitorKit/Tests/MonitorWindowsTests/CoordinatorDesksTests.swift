@@ -4,7 +4,7 @@ import MonitorCore
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: рабочие столы — свежесть и цена", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: рабочие столы — свежесть и цена", .timeLimit(.hangGuard))
 struct CoordinatorDesksTests {
     private typealias D = DesksFixture
     private let notes = Scenario.app

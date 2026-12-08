@@ -8,7 +8,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("«Что изменится»: отказ слоя окон и «сдвигать нечего, но не нашла» не выдаются за «Окна уже на местах»", .timeLimit(.minutes(1)))
+@Suite("«Что изменится»: отказ слоя окон и «сдвигать нечего, но не нашла» не выдаются за «Окна уже на местах»", .timeLimit(.hangGuard))
 struct PreviewTextTests {
     let refusal = "мониторы ещё меняются — повторите через несколько секунд"
     let missed = [PartialReason(.appNotRunning, 2), PartialReason(.otherSpace, 1)]

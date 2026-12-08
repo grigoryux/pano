@@ -13,7 +13,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Расстановки и разрешение: что нашла проверка окна", .serialized, .timeLimit(.minutes(1)))
+@Suite("Расстановки и разрешение: что нашла проверка окна", .serialized, .timeLimit(.hangGuard))
 struct ArrangementsReviewTests {
     /// Окна по наборам, где слой окон работает по набору без правой панели (у него своя расстановка).
     static func trioIsCurrent() -> [WindowProfileInfo] {

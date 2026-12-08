@@ -3,7 +3,7 @@ import Foundation
 import Testing
 @testable import MonitorWindows
 
-@Suite("Координатор окон: данные для окна программы", .timeLimit(.minutes(1)))
+@Suite("Координатор окон: данные для окна программы", .timeLimit(.hangGuard))
 struct CoordinatorUIDataTests {
     @Test("После опроса в статусе видно, сколько окон видит Accessibility и сколько знает оконный сервер; до опроса — ничего")
     func scanCounts() async throws {

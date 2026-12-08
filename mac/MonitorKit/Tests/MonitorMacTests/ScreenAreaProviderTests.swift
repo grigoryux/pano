@@ -51,7 +51,7 @@ private func waitUntil(timeout: Duration = .seconds(30), _ condition: () -> Bool
     while !condition(), ContinuousClock.now < deadline { await Task.yield() }
 }
 
-@Suite("Видимые области экранов: ожидание, пока NSScreen догонит CoreGraphics", .timeLimit(.minutes(1)))
+@Suite("Видимые области экранов: ожидание, пока NSScreen догонит CoreGraphics", .timeLimit(.hangGuard))
 struct ScreenAreaProviderTests {
     @Test("Отмена прерывает ожидание сразу: ни пятнадцати мгновенных чтений, ни записи эпохи в «сдались»")
     func cancellationStopsTheWaitAndDoesNotGiveUpOnTheEpoch() async {

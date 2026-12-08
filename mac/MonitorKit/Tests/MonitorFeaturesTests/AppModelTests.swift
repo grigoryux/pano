@@ -4,7 +4,7 @@ import Testing
 @testable import MonitorFeatures
 
 @MainActor
-@Suite("Модель приложения на подставных службах", .timeLimit(.minutes(1)))
+@Suite("Модель приложения на подставных службах", .timeLimit(.hangGuard))
 struct AppModelTests {
     // MARK: Состояние из потоков служб
 

@@ -13,7 +13,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
-@Suite("Скорость курсора в окне: строка в «Настройках»", .serialized, .timeLimit(.minutes(1)))
+@Suite("Скорость курсора в окне: строка в «Настройках»", .serialized, .timeLimit(.hangGuard))
 struct PointerSpeedWindowTests {
     private func openSettings(_ rig: ModelRig, size: NSSize = NSSize(width: 1320, height: 1300)) async -> HiddenWindow {
         let window = stage(rig, size: size)
