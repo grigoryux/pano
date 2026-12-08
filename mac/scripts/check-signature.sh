@@ -15,6 +15,10 @@
 #   • срок листового сертификата: меньше 60 дней — предупреждение, меньше 14 — провал (не сам по себе сбросит
 #     право, но при просроченном сертификате сборка перестаёт подписываться).
 #
+# Своя подпись (MONITOR_SIGNING, см. build.sh): team — то же самое, но команда MONITOR_TEAM_ID и требование из
+# .build/signing/ (сгенерировано build.sh из signing/); adhoc — целостность, hardened runtime, без песочницы и без
+# вложенного кода; требования и сертификата у такой подписи нет.
+#
 # Код 0 — подпись та. Печатает причину и выходит с 1 при любом расхождении.
 set -uo pipefail
 
@@ -30,6 +34,18 @@ fail() {
   exit 1
 }
 
+MODE="${MONITOR_SIGNING:-}"
+EXPECT_TEAM="8GL6222HG3"
+case "$MODE" in
+  "" | adhoc) ;;
+  team)
+    EXPECT_TEAM="${MONITOR_TEAM_ID:-}"
+    [[ "$EXPECT_TEAM" =~ ^[A-Z0-9]{10}$ ]] || fail "MONITOR_SIGNING=team: задайте MONITOR_TEAM_ID (десять знаков команды)"
+    REQUIREMENT_FILE="$MAC/.build/signing/requirement-$CONFIGURATION.txt"
+    ;;
+  *) fail "MONITOR_SIGNING=$MODE: известны только team и adhoc" ;;
+esac
+
 if ! codesign --verify --strict --deep "$APP" > "$TMP/verify.log" 2>&1; then
   cat "$TMP/verify.log"
   fail "не проходит проверку"
@@ -43,8 +59,10 @@ ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2> /dev/null)"
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
 echo "SIGNED_BY=${AUTHORITY:-ad-hoc} TEAM=${TEAM:-нет} FLAGS=${FLAGS:-?} ID=$BUNDLE_ID"
 
-if [[ "$AUTHORITY" != Apple\ Development* ]] || [ "$TEAM" != "8GL6222HG3" ]; then
-  fail "ожидалась «Apple Development» команды 8GL6222HG3, получено «${AUTHORITY:-ad-hoc}» / ${TEAM:-нет}"
+if [ "$MODE" = adhoc ]; then
+  printf '%s\n' "$DETAILS" | grep -q '^Signature=adhoc' || fail "ожидалась подпись для этого Mac (adhoc), получено «${AUTHORITY:-?}»"
+elif [[ "$AUTHORITY" != Apple\ Development* ]] || [ "$TEAM" != "$EXPECT_TEAM" ]; then
+  fail "ожидалась «Apple Development» команды $EXPECT_TEAM, получено «${AUTHORITY:-ad-hoc}» / ${TEAM:-нет}"
 fi
 [[ "$FLAGS" == *runtime* ]] || fail "нет hardened runtime"
 if grep -q "com.apple.security.app-sandbox" <<< "$ENTITLEMENTS"; then
@@ -55,6 +73,14 @@ fi
 # проверку требования, которое называет идентификатор программы.
 NESTED="$(find "$APP/Contents" -type f \( -name '*.dylib' -o -name '*.framework' -o -name '*.xpc' \) 2> /dev/null | head -3)"
 [ -z "$NESTED" ] || fail "в пакете вложенный код (ENABLE_DEBUG_DYLIB должен быть NO): $NESTED"
+
+if [ "$MODE" = adhoc ]; then
+  echo "ПОДПИСЬ: ок (для этого Mac — adhoc, hardened runtime, без песочницы). Право «Универсальный доступ» привязано к этой"
+  echo "  сборке: после каждой пересборки выдайте его заново (Системные настройки → Конфиденциальность и безопасность →"
+  echo "  Универсальный доступ: убрать PANO кнопкой «−» и добавить снова)."
+  echo "SIGNATURE: ok (ad-hoc). The Accessibility permission is tied to this exact build — re-grant it after every rebuild."
+  exit 0
+fi
 
 # Требование подписи и листовой сертификат.
 DR="$(codesign -d -r- "$APP" 2>&1 | sed -n 's/^designated => //p' | head -1)"
@@ -71,9 +97,13 @@ echo "СЕРТИФИКАТ: ${CN:-?} до ${NOT_AFTER:-?}"
 
 [ -f "$REQUIREMENT_FILE" ] || fail "нет $REQUIREMENT_FILE — эталон требования не записан"
 EXPECT_DR="$(sed -n 's/^designated => //p' "$REQUIREMENT_FILE" | head -1)"
+if [ "$MODE" = team ]; then
+  # codesign печатает команду, начинающуюся с буквы, без кавычек: ожидание приводим той же печатью.
+  EXPECT_DR="$(csreq -r "=$EXPECT_DR" -t 2> /dev/null | head -1)"
+fi
 if [ "$DR" != "$EXPECT_DR" ]; then
   echo "ожидалось: $EXPECT_DR"
-  fail "требование подписи не совпало с signing/requirement-$CONFIGURATION.txt — выданное право «Универсальный доступ» сбросится. Если так и задумано, обновите файл и выдайте право заново"
+  fail "требование подписи не совпало с ${REQUIREMENT_FILE#"$MAC"/} — выданное право «Универсальный доступ» сбросится. Если так и задумано, обновите файл и выдайте право заново"
 fi
 
 # Срок листового сертификата.
@@ -91,5 +121,5 @@ if [ -n "$NOT_AFTER" ]; then
   fi
 fi
 
-echo "ПОДПИСЬ: ок (Apple Development, 8GL6222HG3, hardened runtime, без песочницы, требование по команде как в signing/)"
+echo "ПОДПИСЬ: ок (Apple Development, $EXPECT_TEAM, hardened runtime, без песочницы, требование по команде как в signing/)"
 exit 0

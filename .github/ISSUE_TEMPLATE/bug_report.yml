@@ -1,0 +1,55 @@
+name: Bug report / Ошибка
+description: Monitors or windows didn't end up where they should / Мониторы или окна встали не туда
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. English or Russian — both are fine. / Можно писать по-русски.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened / Что случилось
+      description: What did you expect, and what did PANO do instead? / Что ждали и что сделала PANO?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to repeat / Как повторить
+      placeholder: |
+        1. Close the lid with three monitors connected / Закрыть крышку при трёх мониторах
+        2. Wake the Mac after 10 minutes / Разбудить через 10 минут
+        3. …
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version / Версия macOS
+      placeholder: "26.3"
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac model / Модель Mac
+      placeholder: MacBook Pro 16-inch, M2 Max
+  - type: textarea
+    id: monitors
+    attributes:
+      label: Monitors and how they're connected / Мониторы и как подключены
+      description: Model of each monitor and its cable — USB-C, HDMI, a dock, or through DisplayLink. / Модель каждого монитора и чем подключён — USB-C, HDMI, док или через DisplayLink.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: PANO version / Версия PANO
+      description: Finder → Applications → PANO → Get Info, or the commit you built. / Finder → Программы → PANO → «Свойства» или коммит, из которого собирали.
+  - type: textarea
+    id: log
+    attributes:
+      label: Event log / Журнал
+      description: |
+        The lines of `~/Library/Logs/Monitor/events.jsonl` around the moment it went wrong. The log has no app names or window titles — still, look it through before pasting.
+        Строки журнала около момента сбоя. Имён программ и заголовков окон в нём нет — но всё равно просмотрите перед отправкой.
+      render: json

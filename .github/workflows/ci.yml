@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, tests, builds
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      # No maintainer certificate on CI: sign for this machine only.
+      MONITOR_SIGNING: adhoc
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the build number is the commit count
+          persist-credentials: false
+
+      - name: Xcode
+        run: |
+          if [ -d /Applications/Xcode_26.6.app ]; then sudo xcode-select -s /Applications/Xcode_26.6.app; fi
+          xcodebuild -version
+          swift --version
+
+      - name: XcodeGen
+        run: brew install xcodegen
+
+      - name: Lint
+        run: bash mac/scripts/lint.sh
+
+      - name: Tests
+        run: bash mac/scripts/test.sh
+
+      - name: State sheets
+        run: bash mac/scripts/snapshots.sh
+
+      - name: Debug build
+        run: bash mac/scripts/build.sh
+
+      - name: Release build
+        run: CONFIGURATION=Release bash mac/scripts/build.sh
+
+      - name: Self-check
+        run: |
+          home="$(mktemp -d)"
+          HOME="$home" mac/.build/DerivedData/Build/Products/Release/Monitor.app/Contents/MacOS/Monitor --self-check
+
+      - name: Logs and state sheets
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logs
+          path: |
+            mac/.build/logs
+            .context/design
+          if-no-files-found: ignore
+          retention-days: 14

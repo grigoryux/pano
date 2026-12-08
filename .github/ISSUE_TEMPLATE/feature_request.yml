@@ -1,0 +1,20 @@
+name: Idea / Идея
+description: Suggest an improvement / Предложить улучшение
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What gets in the way / Что мешает
+      description: The situation with your monitors and windows, step by step. / Ситуация с мониторами и окнами по шагам.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help / Что помогло бы
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup / Ваша техника
+      description: Mac, macOS version, monitors and how they're connected. / Mac, версия macOS, мониторы и как подключены.

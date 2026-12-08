@@ -35,6 +35,17 @@ finish() {
 }
 trap finish EXIT
 
+# Чужую программу с тем же именем не трогаем: заменяем только свою (тот же идентификатор пакета).
+if [ -e "$TARGET" ]; then
+  EXISTING_ID="$(defaults read "$TARGET/Contents/Info" CFBundleIdentifier 2> /dev/null || true)"
+  if [ "$EXISTING_ID" != "$BUNDLE_ID" ]; then
+    echo "$TARGET — другая программа (${EXISTING_ID:-без идентификатора}), не трогаю: уберите или переименуйте её сами"
+    echo "$TARGET is a different app (${EXISTING_ID:-no bundle id}), not touching it: move it away first"
+    code=1
+    exit 1
+  fi
+fi
+
 # Прежний результат сборки убираем: так в установку не попадёт устаревшая копия, если сборка не обновила файл.
 APP="$MAC/.build/DerivedData/Build/Products/Release/$EXECUTABLE.app"
 rm -rf "$APP" "$APP.dSYM"
