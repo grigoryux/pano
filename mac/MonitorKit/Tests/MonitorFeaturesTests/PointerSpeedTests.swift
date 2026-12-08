@@ -258,10 +258,13 @@ struct PointerSpeedModelTests {
         #expect(await eventually { rig.model.pointerSpeedState == .active })
         await layer.hold()
 
+        // Само свойство — выход вернулся, пока слой ещё висит (отпускаем его только ниже): ждал бы слоя — тест сюда не дошёл бы.
+        // Настоящее время — лишь грубая граница: под нагрузкой таймер на 200 мс растягивался до 6 с (прогон на экономичных ядрах
+        // с пределами GitHub, замер 08.12.2026), и прежняя граница 5 с роняла тест без поломки.
         let started = ContinuousClock.now
         await rig.model.stopPointerSpeed(limit: .milliseconds(200))
         let spent = ContinuousClock.now - started
-        #expect(spent < .seconds(5), "ждали \(spent)")
+        #expect(spent < .seconds(30), "ждали \(spent)")
         #expect(await layer.stopCount == 1, "слою «стоп» сказано")
         await layer.release()
         rig.model.stop()

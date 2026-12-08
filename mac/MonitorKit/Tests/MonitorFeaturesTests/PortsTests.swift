@@ -302,10 +302,13 @@ struct RelaunchTests {
         #expect(Array(argv[3...]) == ["monitor-relaunch", "42", bundle, "10", "/usr/bin/open"])
     }
 
-    /// Подставной `open` лежит в папке теста и пишет аргументы в `opened`.
+    /// Подставной `open` лежит в папке теста и пишет аргументы в `opened` — сразу целиком: во временный файл, затем переименованием.
+    /// Тест ждёт появления `opened` и тут же читает; при записи прямо в него машина GitHub успевала прочитать уже созданный,
+    /// но ещё пустой файл (замер 08.12.2026).
     func opener(in dir: TempDir) throws -> String {
         let path = dir.file("open")
-        try Data("#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(dir.file("opened").path)'\n".utf8).write(to: path)
+        let opened = dir.file("opened").path
+        try Data("#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(opened).tmp' && mv -f '\(opened).tmp' '\(opened)'\n".utf8).write(to: path)
         chmod(path.path, 0o755)
         return path.path
     }
