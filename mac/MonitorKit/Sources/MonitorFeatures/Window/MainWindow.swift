@@ -14,7 +14,7 @@ import SwiftUI
 public struct MainWindow: View {
     /// Идентификатор сцены окна.
     public static let sceneID = "main"
-    /// Наименьшая ширина страницы (без правой панели): стол и четыре карточки экранов ещё читаются.
+    /// Наименьшая ширина страницы (без правой панели): макет, профили в ряд и модули мониторов по два ещё читаются.
     public static let pageMinWidth: CGFloat = 660
 
     private let model: AppModel

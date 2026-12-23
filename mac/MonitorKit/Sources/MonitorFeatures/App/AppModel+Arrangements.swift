@@ -114,7 +114,7 @@ extension AppModel {
     /// внешних мониторов) есть, и про этот прежний набор владелец ещё не решал (`AppSettingsValues.carryOverHandled`: решённое не
     /// предлагается никогда, удалённые профили сами не возвращаются). Только у набора, новому для окон: мониторы ещё не запомнены
     /// (`.noProfile`), или слой окон подтвердил набор, у которого профилей нет. Пока мониторы в движении и пока не решено про второй вход
-    /// монитора — `nil` (сначала полоса вопроса про второй вход).
+    /// монитора — `nil` (сначала вопрос про второй вход).
     public var carryOverSource: CarryOverSource? {
         guard undecidedDuplicate == nil, !displayState.status.isBusy, arrangements.isEmpty else { return nil }
         guard displayState.status == .noProfile || windowState.confirmedSetID != nil else { return nil }

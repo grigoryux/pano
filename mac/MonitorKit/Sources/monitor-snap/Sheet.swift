@@ -76,19 +76,23 @@ struct WindowMock<Content: View>: View {
     var body: some View {
         content
             .frame(width: width)
-            .overlay(alignment: .topLeading) {
-                HStack(spacing: 8) {
-                    Circle().fill(Color(hex: 0xFF5F57)).frame(width: 12, height: 12)
-                    Circle().fill(Color(hex: 0xFEBC2E)).frame(width: 12, height: 12)
-                    Circle().fill(Color(hex: 0x28C840)).frame(width: 12, height: 12)
-                }
-                .padding(.leading, 20)
-                .padding(.top, (WindowHeaderRow.height - 12) / 2)
-            }
+            .overlay(alignment: .topLeading) { TrafficLightsMock() }
             .accessibilityLabel(title)
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.10), lineWidth: 1))
             .shadow(color: .black.opacity(scheme == .dark ? 0.5 : 0.22), radius: 28, y: 12)
+    }
+}
+
+/// Светофор окна с полосой инструментов macOS 26 (замер 24.12.2026): 14 точек, шаг 23, от края и от верха по 19.
+struct TrafficLightsMock: View {
+    var body: some View {
+        HStack(spacing: 9) {
+            ForEach([0xFF5F57, 0xFEBC2E, 0x28C840] as [UInt32], id: \.self) { color in
+                Circle().fill(Color(hex: color)).frame(width: 14, height: 14)
+            }
+        }
+        .padding([.leading, .top], 19)
     }
 }
 

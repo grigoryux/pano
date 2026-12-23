@@ -78,12 +78,21 @@ struct LiveLayoutTests {
         if width >= 1120 {
             #expect(Set(cards.map { Int($0.1.minY.rounded()) }).count == 1, "в окне владельца и шире все четыре модуля в один ряд: \(cards.map(\.1))")
         }
-        // Ползунки модулей одного ряда — на одной линии, сколько бы столов ни было выше.
+        // Ползунки модулей одного ряда — на одной линии, сколько бы столов ни было выше; картинки столов — одной высоты, и подписи под ними
+        // тоже на одной линии, хотя экран ноутбука других пропорций.
+        func firstDesk(_ slot: String) throws -> CGRect {
+            let desktop = try #require(rig.model.canvas.desktops(for: SlotID(slot))?.desktops.first)
+            return try #require(window.frames.frame("desk.row.\(slot).\(desktop.id)"))
+        }
         for (slot, card) in cards {
             let line = try #require(window.frames.frame("brightness.\(slot)")).midY
+            let desk = try firstDesk(slot)
             for (other, otherCard) in cards where abs(otherCard.minY - card.minY) < 1 {
                 let otherLine = try #require(window.frames.frame("brightness.\(other)")).midY
                 #expect(abs(line - otherLine) < 1, "ползунки «\(slot)» и «\(other)» на разной высоте: \(line) и \(otherLine)")
+                let otherDesk = try firstDesk(other)
+                #expect(abs(desk.minY - otherDesk.minY) < 0.6 && abs(desk.maxY - otherDesk.maxY) < 0.6,
+                        "столы «\(slot)» \(desk) и «\(other)» \(otherDesk) при ширине \(width)")
             }
         }
     }

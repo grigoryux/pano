@@ -6,7 +6,7 @@ import MonitorFeatures
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Листы вида: рабочие столы на карточке экрана во всех состояниях, шапка окна, логотип и значок программы, словарь значков.
+// Листы вида: рабочие столы в модуле монитора во всех состояниях, шапка окна, логотип и значок программы, словарь значков.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
@@ -51,14 +51,14 @@ private func desktopSheets() -> [Sheet] {
         ("4 · стол части окон неизвестен (столы по файлу системы)", monitors[MonitorFixtures.right], approximate),
         ("5 · столов не знаем: «сейчас на экране» и «где-то ещё»", monitors[MonitorFixtures.left], unknownDesks),
         ("6 · столы общие для всех экранов", monitors[MonitorFixtures.left], shared),
-        ("7 · восемь столов: шесть строк и «и ещё 2 стола»", monitors[MonitorFixtures.laptop], many),
+        ("7 · восемь столов: картинки мельче, в две строки", monitors[MonitorFixtures.laptop], many),
         ("8 · экран не подключён", monitors[MonitorFixtures.right].map { var m = $0; m.presence = .ghost(waitingSince: nil); return m }, nil),
     ]
     return [
         Sheet(
             name: "desktops-states", width: 1240,
             view: AnyView(
-                SheetFrame(title: "Рабочие столы на карточке экрана", subtitle: "У каждого экрана macOS свои столы: по порядку Mission Control, открытый залит цветом акцента, строка показывает стол на плитке") {
+                SheetFrame(title: "Рабочие столы в модуле монитора", subtitle: "У каждого экрана macOS свои столы — картинками по порядку Mission Control, открытый обведён; нажатие показывает стол на макете") {
                     VStack(alignment: .leading, spacing: 26) {
                         ForEach(chunked(cases, by: 4), id: \.first?.0) { row in
                             HStack(alignment: .top, spacing: 20) {
@@ -108,14 +108,7 @@ private func headerSheet() -> Sheet {
                             WindowHeaderRow(model: item.1)
                                 .frame(width: item.2)
                                 .background(StaticWindowGlass(amount: item.1.settings.windowGlass))
-                                .overlay(alignment: .leading) {
-                                    HStack(spacing: 8) {
-                                        Circle().fill(Color(hex: 0xFF5F57)).frame(width: 12, height: 12)
-                                        Circle().fill(Color(hex: 0xFEBC2E)).frame(width: 12, height: 12)
-                                        Circle().fill(Color(hex: 0x28C840)).frame(width: 12, height: 12)
-                                    }
-                                    .padding(.leading, 20)
-                                }
+                                .overlay(alignment: .topLeading) { TrafficLightsMock() }
                                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                         }
                     }

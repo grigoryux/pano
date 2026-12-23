@@ -178,6 +178,78 @@ struct DeskPageTests {
         }
         #expect(await eventually { matches() }, "настоящие \(ids.map { window.frames.frame($0) as Any }), рисованные \(drawn)")
     }
+
+    @Test("Рисованные двойники переключателя и ползунка — того же размера, что системные, у каждого размера", arguments: [ControlSize.mini, .small, .regular, .large])
+    func drawnControlsMatchTheRealOnes(size: ControlSize) async throws {
+        func sizes(drawn: Bool) async throws -> [CGSize] {
+            let window = HiddenWindow(
+                VStack(spacing: 10) {
+                    Toggle("Возвращать", isOn: .constant(true)).labelsHidden().toggleStyle(PanoSwitchStyle()).registerFrame("switch")
+                    PanoSlider(value: .constant(60), in: 0...100, step: 5, accessibilityLabel: "Яркость").frame(width: 130).registerFrame("slider")
+                }
+                .controlSize(size)
+                .environment(\.drawnControls, drawn)
+                .frame(maxWidth: .infinity, maxHeight: .infinity),
+                size: NSSize(width: 300, height: 160))
+            defer { window.close() }
+            // Системные доходят до своего размера не сразу (первая раскладка — ещё без `controlSize`).
+            await window.settle(400)
+            return [try #require(await window.frame("switch")).size, try #require(await window.frame("slider")).size]
+        }
+        let real = try await sizes(drawn: false)
+        let drawn = try await sizes(drawn: true)
+        for (first, second) in zip(real, drawn) {
+            #expect(abs(first.width - second.width) < 0.6 && abs(first.height - second.height) < 0.6, "настоящий \(first), рисованный \(second)")
+        }
+    }
+}
+
+@Suite("Картинки столов: одной высоты у всех мониторов")
+struct DesktopStripLayoutTests {
+    typealias Strip = DesktopStripLayout
+    /// Место под столы в модуле при обычной ширине окна.
+    private static let width: CGFloat = 229
+
+    @Test("Три панели 16:9 и ноутбук: высота у всех общая, у панелей место занято целиком, у ноутбука картинка у́же; в ряд — четыре")
+    func sameHeight() {
+        let panel = CGSize(width: 2560, height: 1440), laptop = CGSize(width: 2056, height: 1329)
+        let reference = Strip.reference(for: [panel, panel, panel, laptop])
+        let wide = Strip.cells(for: Self.width, count: 3, aspect: Strip.aspect(panel), reference: reference)
+        let small = Strip.cells(for: Self.width, count: 4, aspect: Strip.aspect(laptop), reference: reference)
+        #expect(abs(wide.height - small.height) < 0.001)
+        #expect(wide.columns == 4 && small.columns == 4)
+        #expect(abs(wide.cell - (Self.width - 30) / 4) < 0.001 && small.cell < wide.cell)
+        #expect(abs(small.cell - small.height * Strip.aspect(laptop)) < 0.001)
+    }
+
+    @Test("Рядом со сверхшироким монитором картинки остальных не мельчают: его картинка шире места и просто занимает больше")
+    func ultraWide() {
+        let panel = CGSize(width: 2560, height: 1440), wide = CGSize(width: 5120, height: 1440)
+        #expect(Strip.reference(for: [panel, wide]) == Strip.reference(for: [panel]))
+        let cells = Strip.cells(for: Self.width, count: 4, aspect: Strip.aspect(wide), reference: Strip.reference(for: [panel, wide]))
+        #expect(cells.columns == 2 && cells.cell > 90 && cells.cell <= Self.width)
+    }
+
+    @Test("Повёрнутый монитор: картинка той же высоты, что у соседей, а место под неё — не уже подписи")
+    func rotated() {
+        let tall = CGSize(width: 1440, height: 2560), laptop = CGSize(width: 2056, height: 1329)
+        let reference = Strip.reference(for: [tall, laptop])
+        let cells = Strip.cells(for: Self.width, count: 2, aspect: Strip.aspect(tall), reference: reference)
+        #expect(cells.height < 40 && cells.cell == Strip.widths.lowerBound)
+        // Одни повёрнутые: картинки не вытягиваются на полмодуля.
+        #expect(Strip.cells(for: Self.width, count: 2, aspect: Strip.aspect(tall), reference: Strip.reference(for: [tall])).height < 45)
+    }
+
+    @Test("Столов много — картинки мельче, но не мельче предела, и все помещаются в ширину модуля", arguments: [1, 4, 5, 8, 10], [160.0, 229.0, 480.0])
+    func manyDesks(count: Int, width: Double) {
+        for screen in [CGSize(width: 2560, height: 1440), CGSize(width: 2056, height: 1329), CGSize(width: 3440, height: 1440)] {
+            let cells = Strip.cells(for: width, count: count, aspect: Strip.aspect(screen), reference: 16.0 / 9)
+            #expect(cells.columns >= 1 && cells.cell >= Strip.widths.lowerBound - 0.001, "\(cells)")
+            let shown = min(cells.columns, count)
+            #expect(cells.cell * CGFloat(shown) + Strip.spacing * CGFloat(shown - 1) <= width + 0.02, "\(cells) при \(width)")
+            #expect(cells.height >= Strip.widths.lowerBound / (16.0 / 9) - 0.001 && cells.height <= Strip.widths.upperBound / (16.0 / 9) + 0.001)
+        }
+    }
 }
 
 @Suite("Кто стоит на макете")

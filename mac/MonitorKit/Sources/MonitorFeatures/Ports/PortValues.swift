@@ -92,7 +92,7 @@ public struct CanvasMonitor: Sendable, Equatable, Identifiable {
         case active
         /// Подключён, но выключен (например, закрытая крышка ноутбука).
         case inactive
-        /// Есть в сохранённом наборе, но сейчас не подключён — рисуется пунктиром рядом с подключёнными, не поверх них
+        /// Есть в сохранённом наборе, но сейчас не подключён — погасший корпус рядом с подключёнными, не поверх них
         /// (`AbsentMonitorLayout`). `waitingSince` — ждём его с этого момента (панель DisplayLink собирается позже остальных); `nil` — не ждём.
         case ghost(waitingSince: Date?)
     }
@@ -408,8 +408,8 @@ public struct DesksSnapshot: Sendable, Equatable {
 
 extension WindowGhost {
     /// Владелец перенёс место окна: новый экран и доли. Перенос на ДРУГОЙ экран снимает стол — прежний стол принадлежал прежнему
-    /// экрану (так же делает слой окон), и место видно на любом столе нового экрана; иначе холст, показывающий стол нового экрана,
-    /// прятал бы брошенный пунктир.
+    /// экрану (так же делает слой окон), и место видно на любом столе нового экрана; иначе макет, показывающий стол нового экрана,
+    /// прятал бы брошенное место.
     public mutating func move(to placement: GhostPlacement) {
         if slot != placement.slot { desktopID = nil }
         slot = placement.slot
@@ -433,7 +433,7 @@ public struct GhostPlacement: Sendable, Equatable {
 public struct MonitorsCanvasModel: Sendable, Equatable {
     public var monitors: [CanvasMonitor]
     public var ghosts: [WindowGhost]
-    /// Рабочие столы экранов и окна на них (карточки экранов и плитки стола).
+    /// Рабочие столы экранов и окна на них (макет и картинки столов в модулях мониторов).
     public var desks: DesksSnapshot
     /// Драйвер DisplayLink; `nil` — его на этом Mac нет (не установлен, адаптер не подключён).
     public var displayLink: DisplayLinkState?

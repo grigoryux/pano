@@ -254,7 +254,7 @@ public struct MenuSpec: Equatable, Sendable {
         self.items = items
     }
 
-    /// Все команды панели по порядку (без строки состояния, призыва и переключателя).
+    /// Все команды панели по порядку (без состояния, ответа на вопрос и переключателя).
     public var commands: [MenuCommand] {
         items.compactMap { if case .command(let command) = $0 { command } else { nil } }
     }

@@ -43,7 +43,7 @@ func windowSheets() -> [Sheet] {
 
         windowSheet(name: "window-now-misplaced", title: "Окно · страница · два окна сдвинуты", subtitle: "Мониторы на месте, а два окна сдвинули: крупно «2 окна не на месте», на макете они в оранжевых рамках, «Вернуть» синяя") { _ in },
 
-        windowSheet(name: "window-profiles-three", title: "Окно · профили · обычный день", subtitle: "Три профиля карточками с картинкой (мониторы этого набора и окна профиля — как на схеме, настоящие значки), «Новый профиль» последней; «Запомнить» и «Вернуть» — в блоке справа сверху") { values in
+        windowSheet(name: "window-profiles-three", title: "Окно · профили · обычный день", subtitle: "Три профиля карточками с картинкой (мониторы этого набора и окна профиля — как на макете, настоящие значки), «Новый профиль» последней; «Запомнить» и «Вернуть» — справа сверху") { values in
             values.threeProfiles()
             values.canvas.desks = MonitorFixtures.desks().withoutMisplaced
         },
@@ -65,11 +65,11 @@ func windowSheets() -> [Sheet] {
             values.arrangementDraft = "Монтаж видео"
         },
 
-        windowSheet(name: "window-now-viewing-desktop", title: "Окно · страница · на левой показан неоткрытый стол", subtitle: "Владелец нажал точку «2» под плиткой левой панели: плитка показывает окна стола 2, подпись «· стол 2» и точка стола оранжевые, строка стола в карточке отмечена") { values in
+        windowSheet(name: "window-now-viewing-desktop", title: "Окно · страница · на левой показан неоткрытый стол", subtitle: "Владелец нажал картинку «Стол 2» в модуле левой панели: макет показывает окна стола 2, рядом с именем — «стол 2», картинка отмечена") { values in
             values.viewedDesktops = [MonitorFixtures.left: MonitorFixtures.Desks.left2]
         },
 
-        windowSheet(name: "window-now-assembling", title: "Окно · страница · ждём экраны 3 из 4", subtitle: "Правая панель DisplayLink собирается позже остальных: пунктир, её окна ждут") { values in
+        windowSheet(name: "window-now-assembling", title: "Окно · страница · ждём экраны 3 из 4", subtitle: "Правая панель DisplayLink собирается позже остальных: погасший корпус в оранжевой обводке, её окна ждут") { values in
             values.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false)
             values.canvas = MonitorsCanvasModel(
                 monitors: MonitorFixtures.lateRight(waitingFor: 7).monitors, ghosts: MonitorFixtures.windowGhosts(rightState: .waiting),
@@ -84,7 +84,7 @@ func windowSheets() -> [Sheet] {
             values.canvas = canvas
         },
 
-        windowSheet(name: "window-now-noprofile", title: "Окно · страница · мониторы не запомнены", subtitle: "Первый запуск: «У этих мониторов пока нет профилей» и карточка «Новый профиль»; окна уже видны на схеме и в карточках мониторов — видно, что запомнится") { values in
+        windowSheet(name: "window-now-noprofile", title: "Окно · страница · мониторы не запомнены", subtitle: "Первый запуск: «Профилей пока нет» и карточка «Новый профиль»; окна уже видны на макете и в модулях мониторов — видно, что запомнится") { values in
             values.display = DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true)
             values.windows = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 0), hasProfile: false, canUndo: false)
             values.canvas = MonitorFixtures.completeSet
@@ -110,7 +110,7 @@ func windowSheets() -> [Sheet] {
             values.canvas = MonitorsCanvasModel(monitors: monitors, ghosts: MonitorFixtures.windowGhosts(), desks: desks)
         },
 
-        windowSheet(name: "window-now-incomplete", title: "Окно · страница · набор неполный", subtitle: "Правая панель не пришла за срок ожидания: «Подключено 3 из 4»; в её пунктире и в её маленькой карточке под остальными — «4 окна ждут»; «Запомнить» доступно, но не навязано") { values in
+        windowSheet(name: "window-now-incomplete", title: "Окно · страница · набор неполный", subtitle: "Правая панель не пришла за срок ожидания: «Подключено 3 из 4»; на её погасшем экране и в её маленьком модуле — «4 окна ждут»; «Запомнить» доступно, но не навязано") { values in
             values.display = DisplayLayerState(status: .incomplete(have: 3, want: 4), hasProfile: false, setIsComplete: false)
             values.settings = AppSettingsValues(autoRestore: false)
             values.canvas = MonitorsCanvasModel(
@@ -118,36 +118,36 @@ func windowSheets() -> [Sheet] {
                 desks: MonitorFixtures.desks())
         },
 
-        windowSheet(name: "window-now-missing-three", title: "Окно · страница · три монитора не подключены", subtitle: "Ноутбук без панелей, DisplayLink Manager выключен: полная карточка — только у ноутбука, левая, средняя и правая — маленькими под ней («2 окна ждут», у правой — «Выключен DisplayLink Manager»); их пунктиры — на своих местах над ноутбуком") { values in
+        windowSheet(name: "window-now-missing-three", title: "Окно · страница · три монитора не подключены", subtitle: "Ноутбук без панелей, DisplayLink Manager выключен: полный модуль — только у ноутбука, левая, средняя и правая — маленькими рядом («2 окна ждут», у правой — «Выключен DisplayLink Manager»); на макете — один ноутбук, крупно") { values in
             let canvas = MonitorFixtures.missingThree(displayLinkOff: true)
             values.display = DisplayLayerState(status: .incomplete(have: 1, want: 4), hasProfile: true, setIsComplete: false)
             values.canvas = canvas
         },
 
-        windowSheet(name: "window-now-ghost-shifted", title: "Окно · страница · пунктир вытолкнут из-под плитки", subtitle: "После сна macOS поставила левую на место средней, а средняя ещё не пришла (ждём 7 с): её пунктир — рядом с плитками, а не под левой; подписи не налезают друг на друга") { values in
+        windowSheet(name: "window-now-ghost-shifted", title: "Окно · страница · погасший корпус вытолкнут из-под плитки", subtitle: "После сна macOS поставила левую на место средней, а средняя ещё не пришла (ждём 7 с): её погасший корпус — рядом с плитками, а не под левой; подписи не налезают друг на друга") { values in
             values.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false)
             values.canvas = MonitorFixtures.ghostShifted
         },
 
-        windowSheet(name: "window-new-1-duplicate", title: "Окно · новые мониторы · 1 · TriFold-M подключён дважды", subtitle: "Новый тройной монитор: второй вход средней через DisplayLink — невидимый экран слева сверху (сплошная оранжевая рамка). Вопрос — полосой над профилями: «Спрятать» или «Это другой монитор»; до ответа «Новый профиль» ждёт и говорит почему") { values in
+        windowSheet(name: "window-new-1-duplicate", title: "Окно · новые мониторы · 1 · TriFold-M подключён дважды", subtitle: "Новый тройной монитор: второй вход средней через DisplayLink — невидимый экран слева сверху (оранжевая обводка). Вопрос — крупно наверху: «Спрятать» или «Это другой монитор»; до ответа «Новый профиль» ждёт и говорит почему") { values in
             values.newMonitors(.duplicate)
         },
 
-        windowSheet(name: "window-new-2-carry", title: "Окно · новые мониторы · 2 · взять профили прежних", subtitle: "Второй вход спрятан (повторяет среднюю): в блоке «Профили» — «От прежних мониторов остались «Первая» и «Вторая»» с «Взять» и «Не нужно» (один раз); рядом — «Новый профиль» с полем имени") { values in
+        windowSheet(name: "window-new-2-carry", title: "Окно · новые мониторы · 2 · взять профили прежних", subtitle: "Второй вход спрятан (повторяет среднюю): наверху — «Взять прежние профили?» с «Взять» и «Не нужно» (один раз); в «Профилях» — «Новый профиль» с полем имени") { values in
             values.newMonitors(.carry)
             values.newProfileDraft = "Работа"
         },
 
-        windowSheet(name: "window-new-3-carried", title: "Окно · новые мониторы · 3 · профили взяты", subtitle: "Карточки «✓ Первая» и «Вторая» нового набора: нажатие ставит мониторы и окна целиком; под окном итог «Перенесла профили «Первая» и «Вторая»». Прежние мониторы — в «Настройках → Запомненные мониторы»") { values in
+        windowSheet(name: "window-new-3-carried", title: "Окно · новые мониторы · 3 · профили взяты", subtitle: "Карточки «Первая» (выбрана) и «Вторая» нового набора: нажатие ставит мониторы и окна целиком; под окном итог «Перенесла профили «Первая» и «Вторая»». Прежние мониторы — в «Настройках → Запомненные мониторы»") { values in
             values.newMonitors(.carried)
             values.banner = .afterCarryingOver(names: MonitorFixtures.carriedArrangements().map(\.name))
         },
 
-        windowSheet(name: "window-now-permission", title: "Окно · страница · нужен доступ к окнам", subtitle: "Универсальный доступ не выдан: полоса над профилями с одной кнопкой «Выдать доступ…»; карточки профилей бледные и объясняют почему") { values in
+        windowSheet(name: "window-now-permission", title: "Окно · страница · нужен доступ к окнам", subtitle: "Универсальный доступ не выдан: крупно наверху и одна кнопка «Выдать доступ…»; карточки профилей бледные, почему — подпись «Нового профиля»") { values in
             values.permission = .notGranted
         },
 
-        windowSheet(name: "window-now-preview", title: "Окно · страница · мышь над «Вернуть»: куда встанут окна", subtitle: "Левая и средняя поменялись местами: на схеме пунктир — куда встанут окна, под ней — что будет с мониторами; ничего не двигается. Под окном сообщение об итоге") { values in
+        windowSheet(name: "window-now-preview", title: "Окно · страница · мышь над «Вернуть»: куда встанут окна", subtitle: "Левая и средняя поменялись местами: окна на макете стоят там, куда их вернут, под макетом — что будет с мониторами; настоящие окна не двигаются. Внизу — сообщение об итоге") { values in
             values.preview = ChangePreview(
                 layout: MonitorFixtures.swappedDiff,
                 windows: WindowRestoreReport(dryRun: true, planned: 9, moved: 0, reasons: [PartialReason(.appNotRunning, 1), PartialReason(.otherSpace, 2)]),
@@ -157,7 +157,7 @@ func windowSheets() -> [Sheet] {
             values.windows = WindowLayerState(status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true)
         },
 
-        windowSheet(name: "window-now-preview-refusal", title: "Окно · страница · куда встанут окна · окна отказались считать", subtitle: "Мониторы ещё не подтверждены: пунктира окон нет, а что будет с мониторами — под схемой") { values in
+        windowSheet(name: "window-now-preview-refusal", title: "Окно · страница · куда встанут окна · окна отказались считать", subtitle: "Мониторы ещё не подтверждены: окна на макете стоят как стояли, а что будет с мониторами — под макетом") { values in
             values.preview = ChangePreview(
                 layout: MonitorFixtures.swappedDiff,
                 windows: WindowRestoreReport(
@@ -167,7 +167,7 @@ func windowSheets() -> [Sheet] {
             values.canvas.desks = MonitorFixtures.desks().withoutMisplaced
         },
 
-        windowSheet(name: "window-now-preview-session", title: "Окно · страница · куда встанут окна · только до выхода из системы", subtitle: "Подключён лишний монитор (телевизор): «Вернуть» поставит мониторы только до выхода из системы — об этом сказано под схемой до нажатия") { values in
+        windowSheet(name: "window-now-preview-session", title: "Окно · страница · куда встанут окна · только до выхода из системы", subtitle: "Подключён лишний монитор (телевизор): «Вернуть» поставит мониторы только до выхода из системы — об этом сказано под макетом до нажатия") { values in
             values.canvas = MonitorsCanvasModel(
                 monitors: MonitorFixtures.monitors() + [
                     CanvasMonitor(slot: SlotID("телевизор"), name: "LG TV", bounds: CGRect(x: 4616, y: 0, width: 1920, height: 1080), presence: .active),
@@ -179,7 +179,7 @@ func windowSheets() -> [Sheet] {
             )
         },
 
-        windowSheet(name: "window-now-preview-missed", title: "Окно · страница · куда встанут окна · сдвигать нечего", subtitle: "Мониторы на местах, сдвигать нечего: на схеме пунктира нет, под ней — «Мониторы на местах»") { values in
+        windowSheet(name: "window-now-preview-missed", title: "Окно · страница · куда встанут окна · сдвигать нечего", subtitle: "Мониторы на местах, сдвигать нечего: окна на макете не двигаются, под ним — «Мониторы на местах»") { values in
             values.preview = ChangePreview(
                 layout: LayoutDiff(changes: []),
                 windows: WindowRestoreReport(dryRun: true, planned: 0, moved: 0, reasons: missedReasons),
@@ -199,7 +199,7 @@ func windowSheets() -> [Sheet] {
             values.settingsAdvancedOpen = true
         },
 
-        windowSheet(name: "window-inspector-access", title: "Окно · доступ к окнам не выдан · настройки открыты", subtitle: "Полоса над профилями с «Выдать доступ…» и та же строка «Доступ к окнам» в «Настройках» — «не выдан», «Выдать доступ…» и «Проверить»", pane: .settings, height: 1300) { values in
+        windowSheet(name: "window-inspector-access", title: "Окно · доступ к окнам не выдан · настройки открыты", subtitle: "Крупно наверху — вопрос с «Выдать доступ…», и та же строка «Доступ к окнам» в «Настройках» — «не выдан», «Выдать доступ…» и «Проверить»", pane: .settings, height: 1300) { values in
             values.permission = .notGranted
         },
 

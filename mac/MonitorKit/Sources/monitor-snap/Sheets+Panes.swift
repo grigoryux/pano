@@ -57,13 +57,13 @@ func canvasSheets() -> [Sheet] {
     duplicate.desks = MonitorFixtures.newTripleDesks()
     let states: [(String, MonitorsCanvasModel, [SlotID: String], Bool)] = [
         ("1 · полный набор, окон нет", MonitorFixtures.completeSet, [:], false),
-        ("2 · одного экрана нет — пунктиром", MonitorFixtures.missingRight, [:], false),
+        ("2 · одного экрана нет — погасший корпус", MonitorFixtures.missingRight, [:], false),
         ("3 · панель DisplayLink опаздывает: ждём 7 с", MonitorFixtures.lateRight(waitingFor: 7), [:], false),
         ("4 · окна открытых столов; два не на своих местах — в оранжевой рамке", MonitorFixtures.withWindows, [:], false),
-        ("5 · на левой показан неоткрытый стол 2 (выбран точкой)", MonitorFixtures.withWindows, [MonitorFixtures.left: MonitorFixtures.Desks.left2], false),
-        ("6 · «Что изменится»: пунктир — куда встанут окна, точек нет", MonitorFixtures.withWindows, [:], true),
-        ("7 · новый тройной: второй вход TriFold-M — сплошная оранжевая рамка и «второй вход»", duplicate, [:], false),
-        ("8 · левая на месте средней, средней нет: её пунктир вытолкнут из-под плитки левой", MonitorFixtures.ghostShifted, [:], false),
+        ("5 · на левой показан неоткрытый стол 2 (выбран картинкой)", MonitorFixtures.withWindows, [MonitorFixtures.left: MonitorFixtures.Desks.left2], false),
+        ("6 · мышь над «Вернуть»: окна — там, куда встанут", MonitorFixtures.withWindows, [:], true),
+        ("7 · новый тройной: второй вход TriFold-M — оранжевая обводка и «второй вход»", duplicate, [:], false),
+        ("8 · левая на месте средней, средней нет: её погасший корпус вытолкнут из-под плитки левой", MonitorFixtures.ghostShifted, [:], false),
     ]
     return [
         Sheet(
@@ -89,7 +89,7 @@ func canvasSheets() -> [Sheet] {
         Sheet(
             name: "canvas-missing-with-windows", width: 700,
             view: AnyView(
-                SheetFrame(title: "Холст · правой нет, её четыре окна ждут на пунктире", subtitle: "Окна вернутся, когда экран появится") {
+                SheetFrame(title: "Макет · правой нет, на её погасшем экране — «4 окна ждут»", subtitle: "Окна вернутся, когда экран появится") {
                     CanvasCard(canvas: MonitorFixtures.missingRightWithWindows, now: now, icons: icons, wallpapers: DemoWallpapers())
                         .frame(width: 640)
                 }

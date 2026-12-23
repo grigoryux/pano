@@ -4,7 +4,7 @@ import SwiftUI
 // ═══════════════════════════════════════════════════════════════════════════════
 // Шапка окна — системная полоса инструментов в строке светофора (как у DeskOS): слева слово «pano», справа «⚙» — «Настройки» правой
 // панелью (владелец 09.11.2026: «тут только настройки вообще оставить можно»; значка «Права» и капсул профилей в шапке больше нет —
-// доступ к окнам живёт строкой в «Настройках» и полосой над профилями, профили — блоком на странице). «Перезапустить» появляется слева
+// доступ к окнам живёт строкой в «Настройках» и крупным вопросом наверху страницы, пока не выдан, профили — блоком на странице). «Перезапустить» появляется слева
 // от «⚙», только когда поверх открытой программы поставили новую сборку. Стекло кнопок рисует сама macOS 26.
 //
 // Что в шапке — чистое описание `WindowToolbarSpec` (проверяется без экрана). Кнопки — отдельные виды, которые стоят и в
@@ -157,24 +157,21 @@ public struct WindowHeaderRow: View {
         self.model = model
     }
 
-    /// Высота строки светофора у окна с полосой инструментов macOS 26.
+    /// Высота строки светофора у окна с полосой инструментов macOS 26. Все размеры шапки — замер настоящей полосы (24.12.2026): светофор
+    /// кончается на 79, слово «pano» начинается со 104, круглая кнопка 36 стоит в 8 от края окна.
     public static let height: CGFloat = 52
-    /// Сторона круглой кнопки шапки (как стеклянная кнопка полосы инструментов).
-    static let buttonSide: CGFloat = 34
-    static let edgePadding: CGFloat = 14
-    /// Светофор окна.
-    static let trafficLights: CGFloat = 64
+    static let buttonSide: CGFloat = 36
+    static let leading: CGFloat = 104
+    static let trailing: CGFloat = 8
     static let gap: CGFloat = 12
 
     public var body: some View {
         let spec = model.toolbarSpec
         HStack(spacing: 0) {
-            // Светофор системы (на листе его рисует макет окна).
-            Color.clear.frame(width: Self.trafficLights, height: 1)
+            // Слева — светофор системы (на листе его рисует макет окна).
             PanoWordmark(xHeight: 14)
                 .padding(.vertical, PanoWordmark.descender(xHeight: 14))
                 .registerFrame("toolbar.wordmark")
-                .padding(.leading, Self.gap)
             // Свободное место — за него окно тянут мышью.
             Spacer(minLength: 40)
             HStack(spacing: Self.gap) {
@@ -186,7 +183,8 @@ public struct WindowHeaderRow: View {
                 }
             }
         }
-        .padding(.horizontal, Self.edgePadding)
+        .padding(.leading, Self.leading)
+        .padding(.trailing, Self.trailing)
         .frame(maxWidth: .infinity)
         .frame(height: Self.height)
     }

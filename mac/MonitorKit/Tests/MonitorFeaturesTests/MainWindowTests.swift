@@ -20,8 +20,11 @@ import Testing
 
 /// Окно для теста: рисованная шапка над окном программы — как в живом окне, где шапка над страницей.
 /// - Parameter drawnGlass: снимок для глаз — вместо стекла, которого на снимке не видно, его рисованный двойник.
+/// - Parameter drawnControls: картинка для страницы проекта — переключатель и ползунок такие, как в действующем окне, а не серые.
 @MainActor
-func stage(_ rig: ModelRig, size: NSSize = NSSize(width: 1320, height: 1300), drawnGlass: Bool = false) -> HiddenWindow {
+func stage(
+    _ rig: ModelRig, size: NSSize = NSSize(width: 1320, height: 1300), drawnGlass: Bool = false, drawnControls: Bool = false
+) -> HiddenWindow {
     HiddenWindow(
         VStack(spacing: 0) {
             WindowHeaderRow(model: rig.model)
@@ -30,7 +33,8 @@ func stage(_ rig: ModelRig, size: NSSize = NSSize(width: 1320, height: 1300), dr
             MainWindow(model: rig.model)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .environment(\.drawnGlass, drawnGlass),
+        .environment(\.drawnGlass, drawnGlass)
+        .environment(\.drawnControls, drawnControls),
         size: size
     )
 }

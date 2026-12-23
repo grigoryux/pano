@@ -219,10 +219,9 @@ final class HiddenWindow {
         window.contentView = nil
     }
 
-    /// Снимок настоящей отрисовки окна (как его рисует AppKit с системными списками и ползунками, а не `ImageRenderer` листов) — в PNG.
+    /// Снимок настоящей отрисовки окна (как его рисует AppKit с системными списками и ползунками, а не `ImageRenderer` листов).
     /// Окно за экранами и прозрачное: снимок берётся из слоёв самого вида, экран владельца не читается.
-    @discardableResult
-    func snapshot(to url: URL, scale: CGFloat = 2) -> Bool {
+    func image(scale: CGFloat = 2) -> CGImage? {
         host.layoutSubtreeIfNeeded()
         let size = host.bounds.size
         guard size.width > 0, size.height > 0, let layer = host.layer,
@@ -230,7 +229,7 @@ final class HiddenWindow {
                 data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8, bytesPerRow: 0,
                 space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return false }
+        else { return nil }
         context.scaleBy(x: scale, y: scale)
         // Под видом — цвет окна в его теме: у окна тестов фона нет, и прозрачное на снимке читалось бы белым (шапка — белым по белому).
         var fill = CGColor(gray: 0.5, alpha: 1)
@@ -241,9 +240,17 @@ final class HiddenWindow {
         context.translateBy(x: 0, y: size.height)
         context.scaleBy(x: 1, y: -1)
         layer.render(in: context)
-        guard let image = context.makeImage() else { return false }
-        let rep = NSBitmapImageRep(cgImage: image)
-        guard let data = rep.representation(using: .png, properties: [:]) else { return false }
+        return context.makeImage()
+    }
+
+    /// Тот же снимок — в PNG.
+    @discardableResult
+    func snapshot(to url: URL, scale: CGFloat = 2) -> Bool {
+        image(scale: scale).map { Self.write($0, to: url) } ?? false
+    }
+
+    static func write(_ image: CGImage, to url: URL) -> Bool {
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return false }
         return (try? data.write(to: url)) != nil
     }
 }

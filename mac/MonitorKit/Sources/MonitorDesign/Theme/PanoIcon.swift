@@ -44,8 +44,8 @@ public enum PanoIcon {
     public static let busy = "ellipsis"
     /// Разрешение экрана (список на карточке экрана).
     public static let resolution = "aspectratio"
-    /// DisplayLink: монитор через USB-драйвер («Включить DisplayLink»).
-    public static let displayLink = "cable.connector"
+    /// DisplayLink: картинка идёт монитору по USB — кабель с видеоразъёмом и USB на концах («Запустить DisplayLink Manager»).
+    public static let displayLink = "cable.connector.video"
     /// Второй вход монитора: тот же монитор подключён дважды («TriFold-M подключён дважды», «Спрятать»).
     public static let duplicate = "rectangle.on.rectangle"
 

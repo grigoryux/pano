@@ -96,8 +96,9 @@ public final class DemoWallpapers: WallpaperProviding {
         let span = max(1, whole.width / whole.height / 1.6)
         let radius = whole.height * 0.15
         fill(colors.disc)
+        // На панораме — у левого края среднего из трёх мониторов, но целиком на нём: край диска на соседнем читался бы браком.
         context.fillEllipse(in: CGRect(
-            x: whole.width * (span > 1.5 ? 0.36 : 0.66) - radius - shift.x, y: whole.height * 0.70 - radius - shift.y,
+            x: whole.width * (span > 1.5 ? 0.373 : 0.66) - radius - shift.x, y: whole.height * 0.70 - radius - shift.y,
             width: radius * 2, height: radius * 2))
         for (index, color) in colors.ridges.enumerated() {
             fill(color)

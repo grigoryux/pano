@@ -20,7 +20,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/window-dark.png">
-    <img src="docs/images/window-light.png" width="800" alt="PANO window: profiles, the monitors with their windows, and a card for each monitor">
+    <img src="docs/images/window-light.png" width="800" alt="PANO window: status, profiles, a live model of the desk — monitors with their wallpapers and windows — and the desktops, resolution and brightness of each monitor">
   </picture>
 </p>
 
@@ -48,14 +48,15 @@ Then you put it all back by hand. PANO does it for you.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/menu-dark.png">
-  <img align="right" src="docs/images/menu-light.png" width="300" alt="PANO menu-bar panel: status, a small map of the monitors, profiles, Remember and Restore, Restore after sleep, brightness">
+  <img align="right" src="docs/images/menu-light.png" width="300" alt="PANO menu-bar panel: status, a small model of the desk, profiles, Remember and Restore, Restore after sleep, brightness">
 </picture>
 
+- **A live model of your desk.** Your monitors with your own wallpapers, and your windows where they stand right now. Hover over *Restore* and the windows on the model show where they will go.
 - **Profiles** — several window layouts for one set of monitors ("Work", "Evening"). One click puts the monitors and the windows of a profile in place.
-- **Remember / Restore / Undo.** *Remember* («Запомнить») saves how everything stands now; *Restore* («Вернуть») puts it back; right after a restore the status line offers *Undo* («Отменить»).
+- **Remember / Restore / Undo.** *Remember* («Запомнить») saves how everything stands now; *Restore* («Вернуть») puts it back; right after a restore, *Undo* («Отменить») appears next to the time.
 - **Honest results:** a list of the windows PANO couldn't put back, each with the reason.
 - **Restore after sleep** («Возвращать после сна») — automatic, once you switch it on. Until then PANO only writes to its log what it would have done.
-- **Spaces-aware.** Windows on a desktop that isn't open yet wait and are placed when you switch to it.
+- **Spaces-aware.** Every monitor shows its desktops as small pictures; windows on a desktop that isn't open yet wait and are placed when you switch to it.
 - **Resolution** picker for every monitor, remembered together with the arrangement.
 - **Dimming** as "brightness" for monitors without hardware brightness control: a software overlay that ignores clicks and focus, down to 30 %.
 - **DisplayLink helpers:** shows how each monitor is connected (directly or through DisplayLink), starts DisplayLink Manager when it isn't running, and on a new Mac downloads the official installer and opens it.
@@ -103,7 +104,8 @@ The project is signed with its maintainer's certificate by default, so choose yo
 
 - **Network:** none, except one button. *Install* («Установить») in the DisplayLink setup step downloads the official DisplayLink Manager installer from synaptics.com, checks that it is signed by DisplayLink Corp and notarized by Apple, and opens it in the macOS Installer. No analytics, no crash reports, no update checks.
 - **Your data stays on your Mac.** Monitor arrangements and profiles live in `~/Library/Application Support/agency.uxcode.monitor/`; profiles keep window titles and document paths so that windows can be recognized. The event log, `~/Library/Logs/Monitor/events.jsonl`, contains no app names and no window titles.
-- **Permissions:** only Accessibility. PANO never reads window titles from the window server, so macOS never asks it for Screen Recording. (DisplayLink Manager itself needs Screen Recording; PANO shows where to grant it.)
+- **Permissions:** only Accessibility. PANO never reads window titles from the window server, so macOS never asks it for Screen Recording — which is also why the model shows app icons and colors instead of what's inside the windows. (DisplayLink Manager itself needs Screen Recording; PANO shows where to grant it.)
+- **Wallpapers** are read to draw the model, and only from the macOS folders, the shared folders and Pictures, where macOS doesn't ask for permission. A wallpaper stored anywhere else is drawn as a plain color. They are never copied or sent anywhere.
 - **Private API, read-only:** three SkyLight calls — `SLSMainConnectionID`, `SLSCopyManagedDisplaySpaces`, `SLSCopySpacesForWindows` — to know which desktop (Space) each window is on. Nothing that moves windows between desktops or writes anything. If a macOS update removes them, PANO falls back to the public `com.apple.spaces` preferences.
 - **Pointer speed:** only when you switch it on, PANO adds one steeper acceleration curve through IOKit; quitting PANO puts the system's own back.
 - **Not sandboxed:** Accessibility doesn't work in the App Sandbox — which is also why PANO can't be in the Mac App Store.

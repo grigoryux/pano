@@ -71,7 +71,7 @@ public final class AppModel {
     public internal(set) var banner: Banner?
     /// Что сделано последним и чем кончилось: меню показывает это строкой 10 минут (окна при этом может не быть).
     public internal(set) var lastAction: LastAction?
-    /// Результат «Показать, что изменится» — и того же сухого прогона, пока мышь над «Вернуть» (`beginReturnPreview`): схема показывает,
+    /// Результат «Показать, что изменится» — и того же сухого прогона, пока мышь над «Вернуть» (`beginReturnPreview`): макет показывает,
     /// куда встанут окна.
     public internal(set) var preview: ChangePreview?
     /// Почему окна макета стоят там, куда их вернут, а не там, где они сейчас (`stageShowsReturned`).
@@ -612,7 +612,7 @@ public final class AppModel {
     func updatePolling() {
         guard started else { return }
         // Владелец переключает рабочие столы и двигает окна, а слои сообщают об этом не событием, а при следующем своём опросе:
-        // без перечитывания стол и карточки экранов показывали бы вчерашнее.
+        // без перечитывания макет и модули мониторов показывали бы вчерашнее.
         let wantsWatch = isDeskShown
         if wantsWatch, windowWatch == nil {
             windowWatch = Task { [weak self] in

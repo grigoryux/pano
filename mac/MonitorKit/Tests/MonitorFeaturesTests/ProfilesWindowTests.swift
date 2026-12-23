@@ -323,7 +323,8 @@ struct ProfilesWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(rig.model.newProfileHint == "Нужен доступ к окнам — без него профиль был бы пустым")
+        #expect(rig.model.newProfileHint == "Сначала выдайте доступ к окнам")
+        #expect(!rig.model.newProfileIsNextStep, "шаг — выдать доступ, «+» не зовёт")
         _ = await window.click("profiles.new")
         await window.settle(200)
         #expect(!rig.model.newProfileOpen, "поле не открылось")
@@ -415,6 +416,7 @@ struct ProfilesWindowTests {
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
         #expect(rig.model.profileStatus == ProfileStatusLine.noProfiles)
+        #expect(rig.model.newProfileIsNextStep, "первый шаг — «Новый профиль»: «+» цветом акцента")
         #expect(await window.frame("profiles.status") != nil)
         #expect(await window.frame("profiles.new") != nil)
         #expect(window.frames.frame("action.remember") == nil && window.frames.frame("action.restore") == nil, "без выбранного профиля их нет")

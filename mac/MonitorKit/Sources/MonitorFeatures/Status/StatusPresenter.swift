@@ -184,7 +184,7 @@ public enum StatusPresenter {
     }
 
     /// О чём говорит состояние — по старшинству (первое подходящее): шаг настройки DisplayLink, «не узнан», второй вход, перенос профилей,
-    /// сдвинутые окна, само состояние. Одно правило у строки состояния (`present`) и у полосы системного вопроса (`SystemBanner`).
+    /// сдвинутые окна, само состояние. Одно правило у состояния (`present`) и у вопроса системы (`SystemBanner`).
     enum Topic: Equatable {
         case setup(DisplayLinkSetup)
         case unrecognized(String)
@@ -405,8 +405,8 @@ public enum StatusPresenter {
     private static let failureGlyph = MenuBarGlyph(symbol: "display.trianglebadge.exclamationmark")
 
     /// Пояснение к «Подключено 3 из 4 мониторов»: выключен DisplayLink Manager — почему монитора нет; иначе — подключить недостающий или
-    /// (`otherwise`) запомнить эти мониторы отдельно: «нажмите «Запомнить»» в строке состояния, «создайте новый профиль» в полосе над
-    /// профилями. Большой набор при этом остаётся как был. Не хватает нескольких — во множественном числе (на снимке владельца
+    /// (`otherwise`) запомнить эти мониторы отдельно: «нажмите «Запомнить»» в панели из строки меню, «создайте новый профиль» на
+    /// странице. Большой набор при этом остаётся как был. Не хватает нескольких — во множественном числе (на снимке владельца
     /// 07.11.2026 при трёх пропавших было «недостающий монитор»).
     static func incompleteSubtitle(have: Int, want: Int, missing: MissingScreen?, otherwise: String) -> String {
         if let missing, missing.displayLinkOff { return "Выключен DisplayLink Manager — без него \(missing.name) не появится" }

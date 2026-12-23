@@ -16,6 +16,8 @@
 #      (`OwnerAction`) и в слое затемнения (`MonitorMac/Dimming/`, окно без мыши и фокуса, по выбору владельца).
 #   ⛔ Области экранов: живой слой и оболочка берут видимые области у ScreenAreaProvider (со строкой меню и Dock), а не
 #      целые границы (BoundsDisplayAreas): иначе «сдвинула бы N» в сухом прогоне расходится с настоящим планом.
+#   ⛔ Обои: спросить macOS, какие обои стоят, можно только в Ports/Wallpapers.swift — там белый список папок: чтение из остальных вызвало
+#      бы у владельца запрос доступа, — и в самопроверке `--smoke-wallpapers`. Менять обои нельзя нигде.
 #   ⛔ Градиентов нет нигде — ни в программе, ни в значке (решение владельца 20.10.2026: «градиенты ненавижу»). Цвет — ровный,
 #      по смыслу.
 #   ⛔ Системные переключатель, ползунок и стекло — только через обёртки оформления (`NativeControls`, `FloatingGlass`): на листах
@@ -83,6 +85,10 @@ forbid "запись скорости курсора, launchctl и замена 
 forbid "целые границы экранов (BoundsDisplayAreas) в живом слое и оболочке: сухой прогон и слой окон обязаны видеть строку меню и Dock (ScreenAreaProvider)" \
   'BoundsDisplayAreas' \
   'MonitorKit/Sources/MonitorWindows/|MonitorKit/Tests/'
+forbid "вопрос macOS об обоях вне Ports/Wallpapers.swift (белый список папок) и самопроверки --smoke-wallpapers" \
+  'desktopImageURL|desktopImageOptions' \
+  'MonitorKit/Sources/MonitorFeatures/Ports/Wallpapers\.swift|App/WallpaperSmoke\.swift'
+forbid "смена обоев владельца" 'setDesktopImageURL'
 forbid "градиент (владелец: «градиенты ненавижу»): цвет только ровный, по смыслу" \
   'Gradient|\.gradient\b|CGShading'
 forbid "системные переключатель, ползунок, список, поле ввода и стекло в обход обёрток (PanoSwitchStyle, PanoSlider, PanoPopUp, PanoTextField, .panoGlass, FloatingGlass): на листах состояний они не рисуются" \

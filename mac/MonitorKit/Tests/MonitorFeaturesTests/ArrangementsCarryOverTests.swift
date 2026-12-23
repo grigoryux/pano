@@ -84,6 +84,7 @@ struct ArrangementsCarryOverTests {
         #expect(source.setID == F.oldSetID && source.arrangements.map(\.name) == ["Первая", "Вторая"])
         #expect(rig.model.canCarryOver)
         #expect(rig.model.carryOverPrompt?.title == "Взять прежние профили?", "прежние профили — вопросом, а не пунктиром (он возвращал удалённое)")
+        #expect(rig.model.newProfileHint == nil && !rig.model.newProfileIsNextStep, "синий призыв один — «Взять»: «+» спокойный")
         #expect(rig.model.carryOverPrompt?.subtitle.hasPrefix("«Первая» и «Вторая» остались от прежних мониторов") == true)
         #expect(rig.model.hasCurrentSet)
         #expect(rig.model.profileStatus == ProfileStatusLine.noProfiles)

@@ -13,6 +13,9 @@ import SwiftUI
 // Стекло (`.glassEffect`, кнопки `.glass`) на листе пропадает целиком, вместе с надписью, а на снимке настоящего окна — без надписи, но
 // и без капсулы (стекло накладывает оконный сервер, когда окно уже на экране). Поэтому у стеклянной кнопки двойник не только на листе, но
 // и на таком снимке (`drawnGlass`): без него кнопка на картинке — голое слово. Плавающие плашки — `FloatingGlass`, по тому же правилу.
+//
+// Окно тестов никогда не бывает действующим, и системные переключатель и ползунок на его снимке серые, хотя включены. На картинках для
+// страницы проекта (`drawnControls`) вместо них те же двойники; их размеры — замер системных у каждого `controlSize` (24.12.2026).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Стеклянная кнопка macOS 26 («Запомнить», «Вернуть», главная кнопка вопроса); заметная — стекло цвета акцента. Размер — `.controlSize`.
@@ -105,12 +108,13 @@ public struct PanoSwitchStyle: ToggleStyle {
 private struct PanoSwitchBody: View {
     let configuration: ToggleStyleConfiguration
     @Environment(\.staticRender) private var staticRender
+    @Environment(\.drawnControls) private var drawnControls
     @Environment(\.controlSize) private var controlSize
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.labelsVisibility) private var labelsVisibility
 
     var body: some View {
-        if staticRender {
+        if staticRender || drawnControls {
             HStack(spacing: 10) {
                 // Подпись скрыта (`.labelsHidden()`) — как у системного: только сам переключатель.
                 if labelsVisibility != .hidden {
@@ -125,20 +129,25 @@ private struct PanoSwitchBody: View {
         }
     }
 
-    /// Двойник системного переключателя macOS 26: капсула цвета акцента, белый ползунок.
+    /// Двойник системного переключателя macOS 26: капсула цвета акцента и широкий белый ползунок.
     private var track: some View {
-        let small = controlSize == .small || controlSize == .mini
-        let width: CGFloat = small ? 32 : 40
-        let height: CGFloat = small ? 18 : 22
-        return ZStack {
-            Capsule().fill(configuration.isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Palette.track))
-            Circle()
-                .fill(Color.white)
-                .shadow(color: .black.opacity(0.22), radius: 1, y: 0.5)
-                .padding(2)
-                .offset(x: configuration.isOn ? (width - height) / 2 : -(width - height) / 2)
+        let (size, knob, inset): (CGSize, CGSize, CGFloat) = switch controlSize {
+        case .mini: (CGSize(width: 36, height: 16), CGSize(width: 21, height: 13), 1.5)
+        case .small: (CGSize(width: 44, height: 20), CGSize(width: 26, height: 16), 2)
+        case .large: (CGSize(width: 64, height: 28), CGSize(width: 38, height: 24), 2)
+        case .extraLarge: (CGSize(width: 80, height: 36), CGSize(width: 47, height: 30), 3)
+        default: (CGSize(width: 54, height: 24), CGSize(width: 32, height: 20), 2)
         }
-        .frame(width: width, height: height)
+        return Capsule()
+            .fill(configuration.isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Palette.track))
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                Capsule()
+                    .fill(Color.white)
+                    .shadow(color: .black.opacity(0.22), radius: 1, y: 0.5)
+                    .frame(width: knob.width, height: knob.height)
+                    .padding(.horizontal, inset)
+            }
     }
 }
 
@@ -155,6 +164,7 @@ public struct PanoSlider: View {
     /// Цвет заполненной части; `nil` — цвет акцента, как у системного.
     private let tint: Color?
     @Environment(\.staticRender) private var staticRender
+    @Environment(\.drawnControls) private var drawnControls
     @Environment(\.isEnabled) private var isEnabled
 
     public init(
@@ -185,7 +195,7 @@ public struct PanoSlider: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            if staticRender {
+            if staticRender || drawnControls {
                 DrawnSlider(fraction: fraction(value), isEnabled: isEnabled, tint: tint ?? Color.accentColor)
             } else {
                 Slider(value: quantized, in: range, onEditingChanged: onEditingChanged) {
@@ -223,29 +233,35 @@ public struct PanoSlider: View {
     }
 }
 
-/// Двойник системного ползунка macOS 26 для листа: тонкая дорожка, залитая цветом акцента до ползунка, белый ползунок.
+/// Двойник системного ползунка macOS 26: тонкая дорожка, залитая цветом акцента до ползунка, белый ползунок.
 private struct DrawnSlider: View {
     let fraction: Double
     let isEnabled: Bool
     let tint: Color
+    @Environment(\.controlSize) private var controlSize
 
     var body: some View {
+        let (knob, line): (CGSize, CGFloat) = switch controlSize {
+        case .mini: (CGSize(width: 16, height: 12), 4)
+        case .small: (CGSize(width: 18, height: 14), 4)
+        case .large, .extraLarge: (CGSize(width: 24, height: 20), 6)
+        default: (CGSize(width: 20, height: 16), 6)
+        }
         GeometryReader { proxy in
-            let knob: CGFloat = 20
-            let travel = max(1, proxy.size.width - knob)
-            let x = knob / 2 + travel * fraction
+            let travel = max(1, proxy.size.width - knob.width)
+            let x = knob.width / 2 + travel * fraction
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.track).frame(height: 5)
-                Capsule().fill(tint).frame(width: max(5, x), height: 5).opacity(isEnabled ? 1 : 0.4)
+                Capsule().fill(Palette.track).frame(height: line)
+                Capsule().fill(tint).frame(width: max(line, x), height: line).opacity(isEnabled ? 1 : 0.4)
                 Capsule()
                     .fill(Color.white)
-                    .frame(width: knob + 6, height: knob)
+                    .frame(width: knob.width, height: knob.height)
                     .shadow(color: .black.opacity(0.22), radius: 1.5, y: 0.5)
                     .overlay(Capsule().strokeBorder(Color.black.opacity(0.06), lineWidth: 0.5))
                     .position(x: x, y: proxy.size.height / 2)
             }
         }
-        .frame(height: 22)
+        .frame(height: knob.height)
     }
 }
 

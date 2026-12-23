@@ -18,10 +18,16 @@ struct DesktopStrip: View {
     /// Больше картинок — уже не картинки, а рябь: остальные — словами «и ещё 3 стола».
     static let limit = 10
 
+    private var strip: DesktopStripLayout {
+        DesktopStripLayout(
+            aspect: DesktopStripLayout.aspect(monitor.bounds.size),
+            reference: DesktopStripLayout.reference(for: model.canvas.monitors.filter { $0.presence == .active }.map(\.bounds.size)))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let desktops, !desktops.desktops.isEmpty {
-                DesktopStripLayout {
+                strip {
                     ForEach(desktops.desktops.prefix(Self.limit)) { desktop in
                         thumb(desktop, isOnly: desktops.desktops.count == 1, shared: desktops.sharedAcrossScreens)
                     }
@@ -43,8 +49,9 @@ struct DesktopStrip: View {
             } else {
                 // Нет сведений о столах этого экрана (набор экранов ещё собирается или не опознан) — это не «окон нет». Место — как у
                 // картинок: они появятся через секунду, и модуль не вздрогнет.
-                words(desktops == nil ? "Столы пока неизвестны" : "Окон не видно")
-                    .frame(minHeight: DesktopStripLayout.typicalHeight, alignment: .leading)
+                strip { DesktopThumb.outline(aspect: strip.aspect, title: Text(" ")) }
+                    .hidden()
+                    .overlay(alignment: .leading) { words(desktops == nil ? "Столы пока неизвестны" : "Окон не видно") }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -149,23 +156,30 @@ private struct DesktopThumb: View {
     private static let radius: CGFloat = 5
 
     var body: some View {
-        VStack(spacing: 6) {
-            Color.clear
-                .aspectRatio(max(monitor.bounds.width, 1) / max(monitor.bounds.height, 1), contentMode: .fit)
-                .overlay {
-                    GeometryReader { proxy in
-                        picture(proxy.size)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
-                .overlay { outline }
-            Text(title)
+        Self.outline(
+            aspect: DesktopStripLayout.aspect(monitor.bounds.size),
+            title: Text(title)
                 .font(.system(size: 11, weight: isOpen ? .semibold : .regular))
                 .foregroundStyle(titleStyle)
+        ) { size in
+            picture(size)
+                .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+                .overlay { ringShape }
+        }
+        .contentShape(Rectangle())
+    }
+
+    /// Место под картинку в пропорциях экрана и подпись под ним.
+    static func outline(aspect: CGFloat, title: Text, @ViewBuilder picture: @escaping (CGSize) -> some View = { _ in EmptyView() }) -> some View {
+        VStack(spacing: 6) {
+            Color.clear
+                .aspectRatio(aspect, contentMode: .fit)
+                .overlay { GeometryReader { proxy in picture(proxy.size) } }
+            title
+                .font(.system(size: 11))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
         }
-        .contentShape(Rectangle())
     }
 
     private func picture(_ size: CGSize) -> some View {
@@ -205,7 +219,7 @@ private struct DesktopThumb: View {
     }
 
     @ViewBuilder
-    private var outline: some View {
+    private var ringShape: some View {
         let outset: CGFloat = 3.5
         let shape = RoundedRectangle(cornerRadius: Self.radius + outset, style: .continuous)
         Group {
@@ -242,47 +256,72 @@ private struct ThumbBody: View {
 
 // MARK: - Ряд картинок
 
-/// Картинки столов в ряд с переносом, все одной ширины. Место делится на четыре: у соседних модулей картинки одинаковые, сколько бы столов
-/// у монитора ни было. Столов больше — они мельче, но не мельче `widths.lowerBound`, дальше — вторая строка.
+/// Картинки столов в ряд с переносом, все одной высоты — и у соседних модулей тоже, как в Mission Control: экраны разных пропорций, а подписи
+/// под их столами стоят на одной линии. Место делится на четыре: сколько бы столов у монитора ни было, картинки у соседей одинаковые.
+/// Столов больше — они мельче, но не мельче `widths.lowerBound`, дальше — вторая строка.
 struct DesktopStripLayout: Layout {
+    /// Пропорции экрана этого монитора (ширина к высоте).
+    let aspect: CGFloat
+    /// Пропорции, от которых считается общая высота картинок (`reference(for:)`).
+    let reference: CGFloat
+
     static let widths: ClosedRange<CGFloat> = 38...68
     static let usualCount = 4
     /// Кольца соседних картинок не касаются друг друга.
     static let spacing: CGFloat = 10
     static let lineSpacing: CGFloat = 9
-    /// Высота ряда у монитора 16:10 — место под столы, пока они неизвестны.
-    static let typicalHeight: CGFloat = 54
 
-    /// Сколько картинок в ряду и какой они ширины.
-    static func cells(for width: CGFloat, count: Int) -> (columns: Int, width: CGFloat) {
-        guard count > 0, width.isFinite, width > 0 else { return (max(count, 1), widths.upperBound) }
-        let columns = max(1, min(max(count, usualCount), Int((width + spacing) / (widths.lowerBound + spacing))))
-        return (columns, min(widths.upperBound, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns)))
+    static func aspect(_ size: CGSize) -> CGFloat { max(size.width, 1) / max(size.height, 1) }
+
+    /// Самый широкий из экранов: его картинка занимает место целиком, у остальных она той же высоты и уже. Не шире 16:9 — рядом со
+    /// сверхшироким монитором картинки остальных стали бы крошечными, и не уже 4:3 — у одних повёрнутых мониторов они вытянулись бы вниз.
+    static func reference(for screens: [CGSize]) -> CGFloat {
+        min(max(screens.map(aspect).max() ?? 1.6, 4.0 / 3), 16.0 / 9)
     }
 
-    private func rows(_ subviews: Subviews, width: CGFloat) -> (cell: CGFloat, rows: [Range<Int>], heights: [CGFloat]) {
-        let (columns, cell) = Self.cells(for: width, count: subviews.count)
+    /// Сколько картинок в ряду, ширина места под каждую и высота картинки. Место — не уже подписи «Стол 2»: повёрнутый монитор уже неё.
+    static func cells(for width: CGFloat, count: Int, aspect: CGFloat, reference: CGFloat) -> (columns: Int, cell: CGFloat, height: CGFloat) {
+        guard count > 0, width.isFinite, width > 0 else {
+            return (max(count, 1), widths.upperBound / reference * aspect, widths.upperBound / reference)
+        }
+        let usual = max(1, min(max(count, usualCount), Int((width + spacing) / (widths.lowerBound + spacing))))
+        let height = min(widths.upperBound, (width - spacing * CGFloat(usual - 1)) / CGFloat(usual)) / reference
+        let cell = min(max(height * aspect, widths.lowerBound), width)
+        // Запас — на округление: место, поделённое ровно на четыре, вмещает четыре.
+        return (max(1, Int((width + spacing + 0.01) / (cell + spacing))), cell, height)
+    }
+
+    private struct Plan {
+        var cell: CGFloat
+        var rows: [Range<Int>]
+        var heights: [CGFloat]
+    }
+
+    private func plan(_ subviews: Subviews, width: CGFloat) -> Plan {
+        let (columns, cell, height) = Self.cells(for: width, count: subviews.count, aspect: aspect, reference: reference)
         let rows = stride(from: 0, to: subviews.count, by: columns).map { $0..<min($0 + columns, subviews.count) }
         let heights = rows.map { row in
-            subviews[row].map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+            // Подпись — всё, что в месте кроме картинки во всю его ширину.
+            let caption = subviews[row].map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height - cell / aspect }.max() ?? 0
+            return height + caption
         }
-        return (cell, rows, heights)
+        return Plan(cell: cell, rows: rows, heights: heights)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? CGFloat(subviews.count) * (Self.widths.upperBound + Self.spacing)
-        let heights = rows(subviews, width: width).heights
+        let heights = plan(subviews, width: width).heights
         return CGSize(width: width, height: heights.reduce(0, +) + Self.lineSpacing * CGFloat(max(heights.count - 1, 0)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let (cell, rows, heights) = rows(subviews, width: bounds.width)
+        let plan = plan(subviews, width: bounds.width)
         var y = bounds.minY
-        for (row, height) in zip(rows, heights) {
+        for (row, height) in zip(plan.rows, plan.heights) {
             for (column, index) in row.enumerated() {
                 subviews[index].place(
-                    at: CGPoint(x: bounds.minX + CGFloat(column) * (cell + Self.spacing), y: y),
-                    proposal: ProposedViewSize(width: cell, height: height))
+                    at: CGPoint(x: bounds.minX + CGFloat(column) * (plan.cell + Self.spacing), y: y),
+                    proposal: ProposedViewSize(width: plan.cell, height: height))
             }
             y += height + Self.lineSpacing
         }

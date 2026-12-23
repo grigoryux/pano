@@ -56,7 +56,7 @@ public enum MonitorFixtures {
         MonitorsCanvasModel(monitors: monitors(), displayLink: displayLinkOn)
     }
 
-    /// Правой панели нет: пунктиром на её месте.
+    /// Правой панели нет: погасший корпус на её месте.
     public static var missingRight: MonitorsCanvasModel {
         MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: nil)), displayLink: displayLinkOn)
     }
@@ -72,7 +72,7 @@ public enum MonitorFixtures {
     }
 
     /// После перезагрузки 24.10.2026: средняя по HDMI прислала macOS запасной паспорт без имени — система показывает её безымянным
-    /// «Монитором» 1920×1080 над ноутбуком, а TriFold-M ждём пунктиром. Её сохранённое место занято безымянным, и пунктир стоит рядом,
+    /// «Монитором» 1920×1080 над ноутбуком, а TriFold-M ждём погасшим корпусом. Её сохранённое место занято безымянным, и корпус стоит рядом,
     /// как его ставит мост (`AbsentMonitorLayout`), а не под ним.
     public static func middleNotRecognized(waitingFor seconds: TimeInterval = 7) -> MonitorsCanvasModel {
         var screens = monitors()
@@ -269,14 +269,14 @@ public enum MonitorFixtures {
         MonitorsCanvasModel(monitors: monitors(), ghosts: windowGhosts(), desks: desks(), displayLink: displayLinkOn)
     }
 
-    /// Правой нет, её четыре окна ждут на пунктирном экране.
+    /// Правой нет, её четыре окна ждут на погасшем экране.
     public static var missingRightWithWindows: MonitorsCanvasModel {
         MonitorsCanvasModel(monitors: monitors(right: .ghost(waitingSince: nil)), ghosts: windowGhosts(rightState: .waiting), displayLink: displayLinkOn)
     }
 
     // MARK: Мониторов нет на месте (07.11.2026)
 
-    /// Ноутбук без панелей (в дороге): левая, средняя и правая — пунктиром на своих местах, их окна ждут (у левой и средней по два, у
+    /// Ноутбук без панелей (в дороге): левая, средняя и правая — погасшие, на своих местах, их окна ждут (у левой и средней по два, у
     /// правой четыре), столы — только у ноутбука. Адаптера DisplayLink нет; `displayLinkOff` — DisplayLink Manager к тому же выключен:
     /// у правой (через DisplayLink) карточка говорит «Выключен DisplayLink Manager».
     public static func missingThree(displayLinkOff: Bool = false) -> MonitorsCanvasModel {
@@ -298,7 +298,7 @@ public enum MonitorFixtures {
     }
 
     /// После сна macOS поставила левую на место средней, а средняя ещё не пришла (её ждут 7 с): сохранённое место средней занято левой, и
-    /// пунктир средней стоит рядом (вытолкнут из-под плитки), как его ставит мост. Окна левой — на её новом месте.
+    /// погасший корпус средней стоит рядом (вытолкнут из-под плитки), как его ставит мост. Окна левой — на её новом месте.
     public static var ghostShifted: MonitorsCanvasModel {
         var screens = monitors()
         screens[0].bounds.origin = middleBounds.origin

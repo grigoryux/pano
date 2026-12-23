@@ -37,6 +37,8 @@ public extension EnvironmentValues {
     @Entry var staticRender: Bool = false
     /// Снимок настоящего окна в PNG: всё настоящее, кроме стекла, — его на такой снимок не попадает, и вместо него рисованный двойник.
     @Entry var drawnGlass: Bool = false
+    /// Картинка для страницы проекта: переключатель и ползунок тоже двойники — у окна тестов, которое не бывает действующим, системные серые.
+    @Entry var drawnControls: Bool = false
 }
 
 public extension View {

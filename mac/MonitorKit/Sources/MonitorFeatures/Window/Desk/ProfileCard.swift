@@ -457,8 +457,9 @@ private struct ProfileCardStyle: ButtonStyle {
 // MARK: - «Новый профиль»
 
 /// Последняя карточка ряда: «+», «Новый профиль» и «как всё стоит сейчас». Нажатие — поле имени прямо в карточке и «Создать» (Return тоже
-/// создаёт, Esc — отмена); пустое имя — по порядку («Третий»: оно и стоит в пустом поле серым). Профилей ещё нет — «+» цветом акцента:
-/// первый шаг здесь. Нельзя сейчас (второй вход не решён, нет доступа к окнам) — «+» и название бледные, а почему — подпись карточки.
+/// создаёт, Esc — отмена); пустое имя — по порядку («Третий»: оно и стоит в пустом поле серым). Следующий шаг — здесь
+/// (`newProfileIsNextStep`), «+» — цветом акцента. Нельзя сейчас (второй вход не решён, нет доступа к окнам) — «+» и название бледные, а почему
+/// — подпись карточки.
 struct NewProfileCard: View {
     let model: AppModel
     @State private var hovering = false
@@ -506,7 +507,7 @@ struct NewProfileCard: View {
             ProfilePlate(hovering: hovering && !dimmed && !busy) {
                 Image(systemName: busy ? PanoIcon.busy : "plus")
                     .font(.system(size: 24, weight: .regular))
-                    .foregroundStyle(model.arrangements.isEmpty && !dimmed ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    .foregroundStyle(model.newProfileIsNextStep ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
                     .opacity(dimmed ? 0.45 : 1)
             }
             ProfileCaption(title: Self.title, detail: caption, dimmed: dimmed, detailFrameID: "profiles.new.caption")

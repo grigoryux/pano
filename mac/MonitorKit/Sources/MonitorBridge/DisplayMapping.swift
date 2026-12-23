@@ -115,10 +115,10 @@ enum DisplayMapping {
             let shown = Set(monitors.map(\.slot))
             // Подключён, но не на рабочем столе (видеоповтор, закрытая крышка): не «нет на месте» — призраком не рисуется.
             let switchedOff = ProfileMatcher.switchedOffMembers(of: profile, in: snapshot)
-            // Выключенный экран (закрытая крышка) уже нарисован как выключенный: второго, пунктирного, не нужно.
+            // Выключенный экран (закрытая крышка) уже нарисован как выключенный: второго, отсутствующего, не нужно.
             for layout in profile.layouts
             where !present.contains(layout.token) && !shown.contains(layout.slot) && !switchedOff.contains(layout.token) {
-                // Экран из профиля, которого сейчас нет: пунктиром по сохранённой раскладке; «ждём» — только пока набор собирается.
+                // Экран из профиля, которого сейчас нет: погасшим корпусом по сохранённой раскладке; «ждём» — только пока набор собирается.
                 away.append((monitors.count, profile))
                 monitors.append(CanvasMonitor(
                     slot: layout.slot, name: label(for: layout), bounds: frame(of: layout), presence: .ghost(waitingSince: waitingSince),
