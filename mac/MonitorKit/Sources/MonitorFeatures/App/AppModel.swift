@@ -98,6 +98,11 @@ public final class AppModel {
     /// итогом не считается и прежний итог не вытесняет.
     public internal(set) var lastWriteCheck: WriteCheckRecord?
     public internal(set) var isWindowVisible = false
+    /// Панель из строки меню открыта.
+    public internal(set) var isPanelVisible = false
+    /// Стол где-то показан — в окне или в панели из строки меню. Пока показан, слой окон следит за столами, а обои, окна на макете и число
+    /// окон не на месте — свежие; спрятано и то и другое — ничего этого программа не читает.
+    public var isDeskShown: Bool { isWindowVisible || isPanelVisible }
     /// Расстановка, удаление которой ждёт подтверждения (те же правила, что у `pendingDeletion`).
     public internal(set) var pendingArrangementDeletion: String? {
         didSet { pendingArrangementDeletionSince = pendingArrangementDeletion == nil ? nil : time.now() }
@@ -256,13 +261,14 @@ public final class AppModel {
     }
 
     public var presentation: StatusPresentation {
-        // Окна не на своих местах — только пока окно открыто: тогда слой окон следит за столами и число свежее. С закрытым окном
-        // слой окна не держит (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
         StatusPresenter.present(
-            status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore,
-            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, missing: missingScreen, setup: displayLinkSetup,
-            duplicate: duplicateScreen, carryOver: carryOverOffer)
+            status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore, misplacedWindows: shownMisplacedWindows,
+            missing: missingScreen, setup: displayLinkSetup, duplicate: duplicateScreen, carryOver: carryOverOffer)
     }
+
+    /// Окна не на своих местах — только пока стол показан: тогда слой окон следит за столами и число свежее. Спрятан — слой окна не держит
+    /// (только раскладку столов), и заголовок говорит без числа, а не по старому снимку.
+    var shownMisplacedWindows: Int { isDeskShown ? canvas.desks.misplacedOnOpenDesktops : 0 }
 
     /// Второй вход монитора, о котором не решено, — для состояния: чей он и где его плитка. Спрятанный по решению, но показанный macOS
     /// снова, сюда не попадает: вопроса к владельцу нет, PANO спрячет его сама.
@@ -302,7 +308,7 @@ public final class AppModel {
     }
 
     public var menuSpec: MenuSpec {
-        MenuSpec.make(status: status, presentation: presentation, context: actionContext, timeZone: timeZone)
+        MenuSpec.make(status: status, headline: panelHeadline, context: actionContext, timeZone: timeZone)
     }
 
     /// Почему кнопки группы «Мониторы» не нажимаются (нет — всё доступно). Кого не хватает — тот же, что у состояния:
@@ -390,7 +396,8 @@ public final class AppModel {
         desksWatchPush = nil
     }
 
-    /// Первичная загрузка: настройки уходят слою экранов, проверяется право, читаются экраны и профили.
+    /// Первичная загрузка: настройки уходят слою экранов, проверяется право, читаются экраны и профили, а за ними — обои: первое же
+    /// открытие окна или панели — сразу с ними, а не с пустыми экранами на полсекунды.
     func bootstrap() async {
         pushAutoRestore()
         pushTuning()
@@ -398,6 +405,8 @@ public final class AppModel {
         await recheckPermission()
         await reloadCanvas()
         await reloadProfiles()
+        guard !Task.isCancelled else { return }
+        wallpapers.prepare(for: canvas)
     }
 
     // MARK: События служб
@@ -452,7 +461,7 @@ public final class AppModel {
         // Не менять значение, когда оно то же: опрос раз в 4 с иначе перерисовывал бы страницу впустую.
         let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList, displayLink: shown.displayLink)
         if fresh != canvas { canvas = fresh }
-        if isWindowVisible { wallpapers.refresh(for: canvas) }
+        if isDeskShown { wallpapers.refresh(for: canvas) }
         updateDisplayLinkPicture()
         updateNamelessMonitor()
         dropStalePreview()
@@ -497,7 +506,38 @@ public final class AppModel {
         }
     }
 
-    // MARK: Окно
+    // MARK: Окно и панель из строки меню
+
+    /// Панель из строки меню открылась: стол на ней — как сейчас, а не как при прошлом открытии. Окно уже открыто — всё и так свежее.
+    public func panelAppeared() {
+        guard !isPanelVisible else { return }
+        let wasShown = isDeskShown
+        isPanelVisible = true
+        refreshClock()
+        refreshInstalled()
+        guard !wasShown else { return }
+        pushDesksWatch()
+        background { model in
+            await model.reloadCanvas()
+            guard !Task.isCancelled else { return }
+            await model.reloadProfiles()
+            guard !Task.isCancelled else { return }
+            await model.recheckPermission()
+        }
+        updatePolling()
+    }
+
+    public func panelDisappeared() {
+        guard isPanelVisible else { return }
+        isPanelVisible = false
+        // Ползунок яркости могли бросить, не отпустив: недописанное пишется сейчас.
+        persistDimming()
+        guard !isWindowVisible else { return }
+        // Панель закрылась, пока мышь была над «Вернуть»: ухода мыши уже не будет.
+        endReturnPreview()
+        pushDesksWatch()
+        updatePolling()
+    }
 
     /// Окно появилось на экране: «сейчас» обновляется, данные перечитываются, опросы включаются.
     public func windowAppeared() {
@@ -566,14 +606,14 @@ public final class AppModel {
         }
     }
 
-    /// Опросы живут, только пока открыто окно: стол (экраны, окна, рабочие столы) и тихая проверка права — раз в 4 с, право, пока открыты
-    /// «Настройки» со строкой «Доступ к окнам», — раз в 2 с до 2 минут. Остановленная модель опросов не заводит (иначе они пережили бы
-    /// `stop()` и никто их не отменил бы).
+    /// Опросы живут, только пока стол показан (окно или панель из строки меню): стол (экраны, окна, рабочие столы) и тихая проверка права —
+    /// раз в 4 с, право, пока открыты «Настройки» со строкой «Доступ к окнам», — раз в 2 с до 2 минут. Остановленная модель опросов не
+    /// заводит (иначе они пережили бы `stop()` и никто их не отменил бы).
     func updatePolling() {
         guard started else { return }
         // Владелец переключает рабочие столы и двигает окна, а слои сообщают об этом не событием, а при следующем своём опросе:
         // без перечитывания стол и карточки экранов показывали бы вчерашнее.
-        let wantsWatch = isWindowVisible
+        let wantsWatch = isDeskShown
         if wantsWatch, windowWatch == nil {
             windowWatch = Task { [weak self] in
                 while !Task.isCancelled {
@@ -581,8 +621,8 @@ public final class AppModel {
                     do { try await sleep(.seconds(4)) } catch { return }
                     guard let self, !Task.isCancelled else { return }
                     await self.reloadCanvas()
-                    // Право могли выдать прямо в «Системных настройках», не открывая «Настройки» PANO: пока окно открыто и доступа нет,
-                    // оно перепроверяется тихо (без системного запроса), и полоса «Нужен доступ к окнам» уходит сама.
+                    // Право могли выдать прямо в «Системных настройках», не открывая «Настройки» PANO: пока стол показан и доступа нет,
+                    // оно перепроверяется тихо (без системного запроса), и «Нужен доступ к окнам» уходит сам.
                     if self.permission != .granted, !Task.isCancelled { await self.recheckPermission() }
                 }
             }

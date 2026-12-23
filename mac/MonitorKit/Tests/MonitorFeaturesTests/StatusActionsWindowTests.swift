@@ -304,26 +304,31 @@ struct StatusActionsWindowTests {
 
     // MARK: Одна синяя кнопка
 
-    @Test("Синяя на странице одна: у состояния свой призыв — «Запомнить» и «Вернуть» обычные; иначе синяя — главная по состоянию")
+    @Test("Синяя в панели одна: у вопроса своя кнопка — «Запомнить» и «Вернуть» обычные; ответ, который и есть «Вернуть» или «Запомнить», второй кнопкой не повторяется; спокойно — ни одной")
     func oneProminentButton() {
-        let now = F.referenceNow
-        func main(_ status: RestoreStatus, _ presentation: StatusPresentation) -> (Bool, Bool) {
-            let result = HeroButtons.prominent(status: status, presentation: presentation)
-            return (result.remember, result.restore)
+        let nothing = DeskHeadline.panel(.noProfile, profile: nil)
+        #expect(nothing.primary == nil && nothing.main == .remember, "карточки «Новый профиль» в панели нет — запоминает «Запомнить»")
+        let setup = DeskHeadline.panel(.noProfile, profile: nil, setup: .notInstalled)
+        #expect(setup.primary?.command == .installDisplayLink && setup.main == nil, "«Установить» синяя — «Запомнить» обычная")
+        let old = CarryOverSource(setID: "old", arrangements: [ArrangementInfo(id: "arr-first", name: "Первый")], sharedScreens: 3)
+        let carry = DeskHeadline.panel(.noProfile, profile: nil, carryOver: old)
+        #expect(carry.primary?.title == "Взять" && carry.main == nil)
+        let duplicate = DeskHeadline.panel(.layoutDiffers(changes: 2), duplicate: .init(name: "TriFold-M", slot: F.middleDuplicate))
+        #expect(duplicate.primary?.title == "Спрятать" && duplicate.main == nil, "«Спрятать» синяя — «Вернуть» обычная")
+        let differs = DeskHeadline.panel(.layoutDiffers(changes: 2))
+        #expect(differs.primary == nil && differs.main == .restore)
+        let failed = DeskHeadline.panel(.failed(.displayApplyFailed(reason: "панель не ответила")))
+        #expect(failed.primary == nil && failed.main == .restore, "«Повторить» — это «Вернуть» под макетом")
+        let corrupt = DeskHeadline.panel(.failed(.storeCorrupt))
+        #expect(corrupt.primary == nil && corrupt.main == .remember, "«Запомнить заново» — это «Запомнить»")
+        let permission = DeskHeadline.panel(.needsPermission(.notGranted))
+        #expect(permission.primary?.command == .requestPermission && permission.main == nil)
+        let calm = DeskHeadline.panel(.idle)
+        #expect(calm.primary == nil && calm.main == nil)
+        #expect(DeskHeadline.panel(.idle, misplacedWindows: 2).main == .restore)
+        for (name, status) in F.allStatuses(now: F.referenceNow) {
+            let headline = DeskHeadline.panel(status)
+            #expect(headline.primary == nil || headline.main == nil, "\(name): две синих сразу")
         }
-        let noProfile = StatusPresenter.present(.noProfile, now: now)
-        #expect(main(.noProfile, noProfile) == (true, false), "«Запомнить» — призыв самой кнопки, синяя она")
-        let setup = StatusPresenter.present(.noProfile, now: now, setup: .notInstalled)
-        #expect(setup.callToAction?.command == .installDisplayLink)
-        #expect(main(.noProfile, setup) == (false, false), "«Установить» синяя — «Запомнить» обычная (прежде было две синих)")
-        let carry = StatusPresenter.present(.noProfile, now: now, carryOver: .init(setID: "old", names: ["Первая"]))
-        #expect(main(.noProfile, carry) == (false, false))
-        let duplicate = StatusPresenter.present(.layoutDiffers(changes: 2), now: now, duplicate: .init(name: "TriFold-M", slot: F.middleDuplicate))
-        #expect(main(.layoutDiffers(changes: 2), duplicate) == (false, false), "«Спрятать» синяя — «Вернуть» обычная")
-        let differs = StatusPresenter.present(.layoutDiffers(changes: 2), now: now)
-        #expect(main(.layoutDiffers(changes: 2), differs) == (false, true), "«Вернуть» — призыв самой кнопки")
-        let permission = StatusPresenter.present(.needsPermission(.notGranted), now: now)
-        #expect(main(.needsPermission(.notGranted), permission) == (false, false))
-        #expect(main(.idle, StatusPresenter.present(.idle, now: now)) == (false, false))
     }
 }

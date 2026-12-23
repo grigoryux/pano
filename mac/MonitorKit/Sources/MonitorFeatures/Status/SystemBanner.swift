@@ -10,6 +10,13 @@ import Foundation
 // показывает никогда: его говорит строка блока «Профили» (`ProfileStatusLine`). Нет вопроса — полосы нет (`nil`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/// Где сказано: на странице окна или в панели из строки меню. В панели есть «Запомнить», но нет карточки «Новый профиль», а имя выбранного
+/// профиля стоит на его капсуле.
+public enum HeadlinePlace: Sendable, Equatable {
+    case page
+    case panel
+}
+
 public struct SystemBanner: Sendable, Equatable {
     public var title: String
     public var subtitle: String?
@@ -38,10 +45,11 @@ public struct SystemBanner: Sendable, Equatable {
     /// - Parameters:
     ///   - appName: как программа называется в списке «Универсального доступа» («PANO (dev)» у отладочной сборки): «Включите доступ
     ///     заново» говорит, кого выключить и включить.
+    ///   - place: чем запомнить мониторы неполного набора — «Новым профилем» (страница) или «Запомнить» (панель).
     public static func make(
         _ status: RestoreStatus, now: Date, timeZone: TimeZone = .current, autoRestore: Bool = false,
         missing: StatusPresenter.MissingScreen? = nil, setup: DisplayLinkSetup? = nil, duplicate: StatusPresenter.DuplicateScreen? = nil,
-        appName: String = "PANO"
+        appName: String = "PANO", place: HeadlinePlace = .page
     ) -> SystemBanner? {
         let shown = StatusPresenter.present(
             status, now: now, timeZone: timeZone, autoRestore: autoRestore, missing: missing, setup: setup, duplicate: duplicate)
@@ -65,9 +73,10 @@ public struct SystemBanner: Sendable, Equatable {
             // Ждём — нейтрально; выключен DisplayLink Manager — это уже дело человека (кнопка «Запустить DisplayLink Manager»).
             return banner(shown.callToAction == nil ? .neutral : .attention)
         case .incompleteSet(let have, let want):
-            // «Запомнить» в блоке профилей стоит только у выбранного профиля, а у этих мониторов профилей нет: запомнить их — «Новый
-            // профиль». Кнопка в полосе — только когда без неё монитор не появится (выключен DisplayLink Manager).
-            let subtitle = StatusPresenter.incompleteSubtitle(have: have, want: want, missing: missing, otherwise: "создайте новый профиль")
+            // «Запомнить» на странице стоит только у выбранного профиля, а у этих мониторов профилей нет: запомнить их — «Новый профиль».
+            // Кнопка у вопроса — только когда без неё монитор не появится (выключен DisplayLink Manager).
+            let remember = place == .page ? "создайте новый профиль" : "нажмите «Запомнить»"
+            let subtitle = StatusPresenter.incompleteSubtitle(have: have, want: want, missing: missing, otherwise: remember)
             return banner(.attention, subtitle: subtitle, primary: missing?.displayLinkOff == true ? StatusPresenter.startDisplayLink : nil)
         case .failed(.storeCorrupt):
             return banner(.bad, subtitle: "Запомненное положение мониторов потерялось")

@@ -18,7 +18,9 @@ struct TextsTests {
     }
 
     func menu(_ status: RestoreStatus, _ context: ActionContext = ActionContext()) -> MenuSpec {
-        MenuSpec.make(status: status, presentation: present(status, autoRestore: context.autoRestore), context: context, timeZone: zone)
+        let headline = DeskHeadline.panel(
+            status, profile: context.hasWindowProfile ? "Работа" : nil, autoRestore: context.autoRestore, now: now, timeZone: zone)
+        return MenuSpec.make(status: status, headline: headline, context: context, timeZone: zone)
     }
 
     // MARK: Обещания

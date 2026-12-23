@@ -596,16 +596,54 @@ struct AppModelTests {
 
     // MARK: Журнал
 
-    @Test("Окна не на своих местах — в заголовке, только пока окно открыто: с закрытым окном столы не свежие, заголовок без числа")
-    func misplacedOnlyWhileWindowIsOpen() async {
+    @Test("Окна не на своих местах — в заголовке, только пока стол показан, в окне или в панели из строки меню: иначе столы не свежие, заголовок без числа")
+    func misplacedOnlyWhileDeskIsShown() async {
         let rig = ModelRig()  // «Возвращать после сна» включено, возвратов не было — спокойное состояние; в заготовке два окна в рамке
         await rig.start()
         #expect(await eventually { rig.model.canvas.desks.misplacedOnOpenDesktops == 2 })
         #expect(rig.model.presentation.title == "Всё на месте", "окно закрыто — слой окон столы не держит, число не свежее")
         rig.model.windowAppeared()
-        #expect(rig.model.presentation.title == "2 окна сдвинуты")
+        #expect(rig.model.presentation.title == "2 окна не на месте" && rig.model.headline.title == "2 окна не на месте")
         rig.model.windowDisappeared()
         #expect(rig.model.presentation.title == "Всё на месте")
+        rig.model.panelAppeared()
+        #expect(rig.model.panelHeadline.title == "2 окна не на месте", "панель открыта — те же слова, что в окне")
+        #expect(rig.model.panelHeadline.main == .restore, "«Вернуть» синяя: поправит она")
+        rig.model.panelDisappeared()
+        #expect(rig.model.panelHeadline.title == "Всё на месте")
+        rig.model.stop()
+    }
+
+    @Test("Панель из строки меню открыта — слой окон следит за столами и стол перечитывается раз в 4 с; закрыта — ничего не читается; окно при этом открыто — слежение остаётся за ним")
+    func panelKeepsTheDeskLive() async {
+        let rig = ModelRig()
+        await rig.start()
+        #expect(rig.time.clock.sleeperCount == 0, "закрыто всё — программа ничего не ждёт")
+        rig.model.panelAppeared()
+        await rig.model.desksWatchPush?.value
+        #expect(rig.windows.desksWatchChanges.last == true)
+        #expect(await eventually { rig.model.backgroundTasks.isEmpty })
+        await rig.waitForSleepers()
+        // Владелец переставил монитор, пока панель открыта.
+        let changed = MonitorFixtures.lateRight(waitingFor: 7)
+        rig.displays.monitors = changed
+        await rig.time.advance(4)
+        #expect(await eventually { rig.model.canvas.monitors == changed.monitors }, "стол перечитан сам")
+
+        rig.model.panelDisappeared()
+        await rig.model.desksWatchPush?.value
+        #expect(rig.windows.desksWatchChanges.last == false, "панель закрыта — слой не следит")
+        #expect(await eventually { rig.time.clock.sleeperCount == 0 }, "и модель не опрашивает")
+
+        rig.model.windowAppeared()
+        rig.model.panelAppeared()
+        rig.model.panelDisappeared()
+        await rig.model.desksWatchPush?.value
+        #expect(rig.windows.desksWatchChanges.last == true, "панель закрылась, а окно открыто: следить дальше")
+        #expect(rig.model.isDeskShown)
+        rig.model.windowDisappeared()
+        await rig.model.desksWatchPush?.value
+        #expect(rig.windows.desksWatchChanges.last == false)
         rig.model.stop()
     }
 

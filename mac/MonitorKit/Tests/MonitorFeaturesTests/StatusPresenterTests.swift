@@ -68,19 +68,18 @@ struct StatusPresenterTests {
         }
     }
 
-    @Test("Спокойно по экранам, но окна открытых столов не на своих местах: заголовок про окна, цвет «не на месте», выбор — вопросом под двумя кнопками")
+    @Test("Спокойно по экранам, но окна открытых столов не на своих местах: теми же словами, что крупно на странице; пояснения нет — ответ говорят кнопки рядом")
     func calmWithMisplacedWindows() {
         for status in [RestoreStatus.idle, .paused, .applied(at: now.addingTimeInterval(-120))] {
             let two = StatusPresenter.present(status, now: now, timeZone: zone, misplacedWindows: 2)
-            #expect(two.title == "2 окна сдвинуты", "\(status): зелёная галочка спорила бы с оранжевыми рамками")
-            #expect(two.subtitle == "Вернуть их на места или запомнить так?")
-            #expect(two.tone == .attention && two.symbol == "macwindow")
+            #expect(two.title == "2 окна не на месте", "\(status): зелёная галочка спорила бы с оранжевыми рамками")
+            #expect(two.title == ProfileStatusLine.make(status: status, profile: "Работа", misplacedWindows: 2, now: now, timeZone: zone).title)
+            #expect(two.subtitle == nil && two.tone == .attention && two.symbol == "exclamationmark.circle.fill")
             #expect(two.glyph == MenuBarGlyph(symbol: "display.2"), "значок в строке меню не мигает от того, открыто ли окно")
         }
-        let one = StatusPresenter.present(.idle, now: now, misplacedWindows: 1)
-        #expect(one.title == "1 окно сдвинуто" && one.subtitle == "Вернуть его на место или запомнить так?")
-        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 21).title == "21 окно сдвинуто")
-        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 5).title == "5 окон сдвинуто")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 1).title == "1 окно не на месте")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 21).title == "21 окно не на месте")
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 5).title == "5 окон не на месте")
         #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 0).title == "Всё на месте")
         #expect(StatusPresenter.present(.layoutDiffers(changes: 1), now: now, misplacedWindows: 2).title == "Мониторы стоят не так", "другие состояния важнее")
     }
@@ -288,7 +287,7 @@ struct StatusPresenterTests {
                 "второй вход важнее переноса: пока не решено, мониторы не запомнить")
         #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 2, duplicate: duplicate).title == "TriFold-M подключён дважды")
         #expect(StatusPresenter.present(.noProfile, now: now, misplacedWindows: 2, carryOver: offer).title == "Новые мониторы")
-        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 2, carryOver: offer).title == "2 окна сдвинуты",
+        #expect(StatusPresenter.present(.idle, now: now, misplacedWindows: 2, carryOver: offer).title == "2 окна не на месте",
                 "перенос — только у «Мониторы ещё не запомнены»")
     }
 
@@ -336,7 +335,7 @@ struct StatusPresenterTests {
         }
         for pane in Pane.allCases { symbols.insert(pane.symbol) }
         for symbol in PanoIcon.all { symbols.insert(symbol) }
-        let spec = MenuSpec.make(status: .idle, presentation: present(.idle), context: ActionContext(updateAvailable: true))
+        let spec = MenuSpec.make(status: .idle, headline: .panel(.idle), context: ActionContext(updateAvailable: true))
         for command in spec.commands { if let symbol = command.symbol { symbols.insert(symbol) } }
         let missing = symbols.sorted().filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         #expect(missing.isEmpty, "нет в SF Symbols: \(missing)")

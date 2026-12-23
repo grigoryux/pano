@@ -1,10 +1,11 @@
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Контейнеры строк: группа со скруглением 12 (как в «Защите» DeskOS), разделитель и раскладка «в строку с переносом».
+// Контейнеры строк: группа на ровной подложке без обводки (как в «Системных настройках»), строка, разделитель и раскладка «в строку с
+// переносом».
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// Группа строк на мягкой подложке: между строками — `GroupDivider`.
+/// Группа строк на подложке: строки — `groupRow()`, между ними — `GroupDivider`.
 public struct RowGroup<Content: View>: View {
     private let content: Content
 
@@ -13,29 +14,29 @@ public struct RowGroup<Content: View>: View {
     }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Metrics.groupRadius, style: .continuous)
         VStack(spacing: 0) {
             content
         }
-        .background(shape.fill(Color.primary.opacity(0.05)))
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
+        .plate(cornerRadius: Metrics.groupRadius, on: .panel)
     }
 }
 
-/// Тонкий разделитель между строками группы; `inset` — отступ слева (под значок строки).
-public struct GroupDivider: View {
-    private let inset: CGFloat
-
-    public init(inset: CGFloat = 44) {
-        self.inset = inset
+public extension View {
+    /// Поля строки группы.
+    func groupRow() -> some View {
+        padding(.horizontal, Metrics.rowMargin).padding(.vertical, 12)
     }
+}
+
+/// Тонкий разделитель между строками группы — под текстом строк, не доходя до краёв подложки.
+public struct GroupDivider: View {
+    public init() {}
 
     public var body: some View {
         Rectangle()
             .fill(Palette.hairline)
             .frame(height: 1)
-            .padding(.leading, inset)
+            .padding(.horizontal, Metrics.rowMargin)
     }
 }
 

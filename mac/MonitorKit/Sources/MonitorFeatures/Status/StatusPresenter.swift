@@ -499,15 +499,14 @@ public enum StatusPresenter {
         }
     }
 
-    /// Спокойно по мониторам, но окна открытых столов стоят не там, где запомнены (сдвинули руками, открыли новые): что делать —
-    /// выбор владельца, поэтому вопрос, а не совет — ответ на него две кнопки рядом. Цвет — «не на месте», как рамки на столе.
+    /// Спокойно по мониторам, но окна открытых столов стоят не там, где запомнены (сдвинули руками, открыли новые) — теми же словами, что
+    /// крупная строка (`ProfileStatusLine`). Пояснения нет: что делать, говорит синяя «Вернуть». Цвет — «не на месте», как рамки на макете.
     static func misplaced(_ count: Int) -> StatusPresentation {
-        let one = RussianText.plural(count, one: true, few: false, many: false)
-        return StatusPresentation(
-            title: "\(RussianText.windows(count)) " + RussianText.plural(count, one: "сдвинуто", few: "сдвинуты", many: "сдвинуто"),
-            subtitle: one ? "Вернуть его на место или запомнить так?" : "Вернуть их на места или запомнить так?",
-            compact: "Окна не на местах",
-            symbol: "macwindow",
+        StatusPresentation(
+            title: "\(RussianText.windows(count)) не на месте",
+            subtitle: nil,
+            compact: "Окна не на месте",
+            symbol: "exclamationmark.circle.fill",
             tone: .attention,
             glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol)
         )

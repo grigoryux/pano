@@ -18,10 +18,8 @@ struct SettingsPane: View {
 
     var body: some View {
         PaneContainer(title: "Настройки") {
-            section("Доступ") {
-                RowGroup {
-                    accessRow
-                }
+            RowGroup {
+                accessRow
             }
             RowGroup {
                 toggleRow(
@@ -31,10 +29,10 @@ struct SettingsPane: View {
                     testID: "settings.autoRestore",
                     enabled: model.availability.autoRestore
                 )
-                GroupDivider(inset: 14)
+                GroupDivider()
                 toggleRow(
                     title: "Запускать при входе в Mac",
-                    subtitle: "PANO включится сама — окно не откроется.",
+                    subtitle: "PANO включится сама — окно не откроется",
                     isOn: Binding(get: { model.login.enabled }, set: { model.setLoginItem($0) }),
                     testID: "settings.loginItem"
                 )
@@ -58,7 +56,7 @@ struct SettingsPane: View {
             if !hidden.isEmpty {
                 RowGroup {
                     ForEach(Array(hidden.enumerated()), id: \.element.slot) { index, monitor in
-                        if index > 0 { GroupDivider(inset: 14) }
+                        if index > 0 { GroupDivider() }
                         hiddenDuplicateRow(monitor)
                     }
                 }
@@ -77,7 +75,7 @@ struct SettingsPane: View {
                 section("Запомненные мониторы") {
                     RowGroup {
                         ForEach(Array(remembered.enumerated()), id: \.element.id) { index, row in
-                            if index > 0 { GroupDivider(inset: 14) }
+                            if index > 0 { GroupDivider() }
                             rememberedRow(row)
                         }
                     }
@@ -131,7 +129,7 @@ struct SettingsPane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Значок DisplayLink Manager")
                     .font(Typo.row)
-                Text("Можно убрать из строки меню — DisplayLink продолжит работать.")
+                Text("Можно убрать из строки меню — DisplayLink продолжит работать")
                     .font(Typo.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -143,8 +141,7 @@ struct SettingsPane: View {
                 .help("Откроется «Строка меню» в «Системных настройках»: выключите там DisplayLink Manager")
                 .registerFrame("settings.displayLinkIcon")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .groupRow()
     }
 
     /// Второй вход монитора спрятан по решению владельца («Спрятать»): одна строка и «Показать» — снова отдельным монитором, больше не
@@ -163,8 +160,7 @@ struct SettingsPane: View {
                 .help("Снова показать его отдельным монитором — PANO больше не будет его прятать")
                 .registerFrame("settings.duplicate.show.\(monitor.slot.rawValue)")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .groupRow()
         .accessibilityElement(children: .contain)
     }
 
@@ -205,8 +201,7 @@ struct SettingsPane: View {
                 .padding(.top, 2)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .groupRow()
         .accessibilityElement(children: .contain)
         .registerFrame("settings.access")
     }
@@ -304,8 +299,7 @@ struct SettingsPane: View {
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .groupRow()
         .accessibilityElement(children: .contain)
         .registerFrame("monitors.row.\(row.id)")
     }
@@ -316,7 +310,7 @@ struct SettingsPane: View {
         section("Отдельные шаги") {
             RowGroup {
                 ForEach(Array(Self.steps.enumerated()), id: \.element.title) { index, step in
-                    if index > 0 { GroupDivider(inset: 14) }
+                    if index > 0 { GroupDivider() }
                     stepRow(step)
                 }
             }
@@ -325,7 +319,7 @@ struct SettingsPane: View {
         section("Проверка мониторов") {
             RowGroup {
                 ForEach(Array(WriteCheck.allCases.enumerated()), id: \.element) { index, check in
-                    if index > 0 { GroupDivider(inset: 14) }
+                    if index > 0 { GroupDivider() }
                     writeCheckRow(check)
                 }
             }
@@ -344,7 +338,7 @@ struct SettingsPane: View {
         section("Паузы ожидания") {
             RowGroup {
                 ForEach(Array(RestoreTuning.Field.allCases.enumerated()), id: \.element) { index, field in
-                    if index > 0 { GroupDivider(inset: 14) }
+                    if index > 0 { GroupDivider() }
                     tuningRow(field)
                 }
             }
@@ -391,8 +385,7 @@ struct SettingsPane: View {
             stepButton("Запомнить", step.save, help: "\(step.title): запомнить, как стоят сейчас")
             stepButton("Вернуть", step.restore, help: "\(step.title): вернуть, как запомнено")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .groupRow()
         .accessibilityElement(children: .contain)
     }
 
@@ -416,6 +409,8 @@ struct SettingsPane: View {
                 .accessibilityAddTraits(.isHeader)
             content()
         }
+        // Заголовок ближе к своей группе, чем к предыдущей.
+        .padding(.top, 6)
     }
 
     /// «Стекло окна»: насколько окно прозрачное (как ползунок в DeskOS). Окно меняется сразу, файл пишется, когда ползунок отпустили.
@@ -444,8 +439,7 @@ struct SettingsPane: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .groupRow()
     }
 
     private func toggleRow(title: String, subtitle: String, isOn: Binding<Bool>, testID: String, enabled: Bool = true) -> some View {
@@ -464,8 +458,7 @@ struct SettingsPane: View {
         }
         .toggleStyle(PanoSwitchStyle())
         .disabled(!enabled)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .groupRow()
         .registerFrame(testID)
     }
 
@@ -516,8 +509,7 @@ struct SettingsPane: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .groupRow()
         .accessibilityElement(children: .contain)
     }
 
@@ -554,8 +546,7 @@ struct SettingsPane: View {
             )
             .registerFrame("settings.tuning.\(field)")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .groupRow()
         .accessibilityElement(children: .contain)
     }
 

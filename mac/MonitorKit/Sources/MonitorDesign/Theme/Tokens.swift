@@ -15,8 +15,10 @@ public enum Metrics {
     public static let pictureRadius: CGFloat = 16
     /// Поле страницы окна.
     public static let pageMargin: CGFloat = 24
-    /// Скругление группы строк.
-    public static let groupRadius: CGFloat = 12
+    /// Скругление группы строк в «Настройках» и плашек панели из строки меню.
+    public static let groupRadius: CGFloat = 16
+    /// Поле строки внутри группы слева и справа.
+    public static let rowMargin: CGFloat = 16
     /// Поле внутри панели.
     public static let panelPadding: CGFloat = 14
     /// Зазор между панелями.
@@ -30,8 +32,8 @@ public enum Typo {
     public static let section = Font.system(size: 15, weight: .semibold)
     /// Заголовок панели.
     public static let title = Font.system(size: 13, weight: .semibold)
-    /// Строка списка: имя экрана, профиля, права.
-    public static let row = Font.system(size: 12, weight: .medium)
+    /// Строка группы: название настройки, запомненные мониторы — кеглем системы.
+    public static let row = Font.system(size: 13, weight: .regular)
     /// Подпись: подробности, время, причина.
     public static let caption = Font.system(size: 11, weight: .regular)
 

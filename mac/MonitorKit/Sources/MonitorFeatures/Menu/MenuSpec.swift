@@ -4,7 +4,8 @@ import MonitorDesign
 // ═══════════════════════════════════════════════════════════════════════════════
 // Панель из строки меню — чистое описание, без единой строчки интерфейса. Живая панель (`MenuPopover`) и её макет на листах
 // состояний рисуются по этому описанию, а правила «что включено, что нет, что показывать» проверяются тестами без экрана.
-// Те же правила ведут кнопки окна (`ActionAvailability`): панель и окно не могут разойтись.
+// Те же правила ведут кнопки окна (`ActionAvailability`), а слова о состоянии — та же крупная строка (`DeskHeadline`): панель и окно не
+// могут разойтись.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Из чего выводятся доступные действия, кроме самого состояния.
@@ -244,9 +245,12 @@ public struct MenuSpec: Equatable, Sendable {
         }
     }
 
+    /// Крупная строка наверху панели (рисует её `HeadlineView`); пункты «состояние», «ответ», «ссылка» — из неё же.
+    public var headline: DeskHeadline
     public var items: [Item]
 
-    public init(items: [Item]) {
+    public init(headline: DeskHeadline, items: [Item]) {
+        self.headline = headline
         self.items = items
     }
 
@@ -288,7 +292,7 @@ public struct MenuSpec: Equatable, Sendable {
         return nil
     }
 
-    /// Описание панели для состояния. Порядок: состояние · призыв (если это не «Запомнить»/«Вернуть») · тихая ссылка второго выхода
+    /// Описание панели для состояния. Порядок: состояние · ответ на вопрос (если это не «Запомнить»/«Вернуть») · тихая ссылка второго выхода
     /// («Это другой монитор») · «Последнее действие»
     /// (10 минут после действия) · «Запомнить» · «Вернуть» · «Отменить» (только когда есть что отменять) · «Возвращать после сна» ·
     /// «Перезапустить» (только если поверх открытой поставили новую сборку) · «Настройки» · «Открыть окно» · «Выйти».
@@ -296,9 +300,11 @@ public struct MenuSpec: Equatable, Sendable {
     /// Отдельные «Сохранить раскладку», «Сохранить окна», «Применить раскладку», «Применить окна» и «Показать, что изменится» в панель
     /// не входят: «Запомнить» и «Вернуть» делают оба шага, а отдельные шаги лежат в окне («Настройки → Для тонкой настройки»).
     ///
-    /// - Parameter timeZone: пояс для времени в строке «Последнее действие» (в тестах и на листах задан явно).
+    /// - Parameters:
+    ///   - headline: крупная строка для панели (`DeskHeadline.make(…, place: .panel)`): слова, значок и ответы.
+    ///   - timeZone: пояс для времени в строке «Последнее действие» (в тестах и на листах задан явно).
     public static func make(
-        status: RestoreStatus, presentation: StatusPresentation, context: ActionContext, timeZone: TimeZone = .current
+        status: RestoreStatus, headline: DeskHeadline, context: ActionContext, timeZone: TimeZone = .current
     ) -> MenuSpec {
         let available = ActionAvailability.make(status: status, context: context)
         func command(_ command: AppCommand, _ title: String, symbol: String?, shortcut: Character? = nil) -> MenuCommand {
@@ -306,11 +312,11 @@ public struct MenuSpec: Equatable, Sendable {
         }
         var items: [Item] = []
 
-        items.append(.status(title: presentation.title, subtitle: presentation.subtitle, symbol: presentation.symbol, tone: presentation.tone))
-        if let action = presentation.callToAction, !action.isCoveredByMainButtons {
+        items.append(.status(title: headline.title, subtitle: headline.detail, symbol: headline.symbol, tone: headline.tone))
+        if let action = headline.primary {
             items.append(.callToAction(command(action.command, action.title, symbol: callToActionSymbol(action.command))))
         }
-        if let secondary = presentation.secondaryAction {
+        if let secondary = headline.secondary {
             items.append(.secondaryAction(command(secondary.command, secondary.title, symbol: callToActionSymbol(secondary.command))))
         }
         if let last = context.lastAction {
@@ -329,7 +335,7 @@ public struct MenuSpec: Equatable, Sendable {
         items.append(.command(command(.openWindow(.settings), "Настройки", symbol: PanoIcon.settings)))
         items.append(.command(command(.openWindow(nil), "Открыть окно", symbol: PanoIcon.openWindow, shortcut: "o")))
         items.append(.command(command(.quit, "Выйти", symbol: PanoIcon.quit, shortcut: "q")))
-        return MenuSpec(items: items)
+        return MenuSpec(headline: headline, items: items)
     }
 
     private static func callToActionSymbol(_ command: AppCommand) -> String {

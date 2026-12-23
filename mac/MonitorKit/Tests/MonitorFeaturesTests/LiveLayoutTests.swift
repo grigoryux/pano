@@ -105,8 +105,15 @@ struct LiveLayoutTests {
     ) async throws -> (live: [String: CGRect], quiet: [String: CGRect]) {
         var full: [String: CGRect] = [:]
         var small: [String: CGRect] = [:]
-        for slot in live { full[slot] = try #require(await window.frame("screen.card.\(slot)"), "карточка «\(slot)»", sourceLocation: sourceLocation) }
-        for slot in quiet { small[slot] = try #require(await window.frame("screen.card.\(slot)"), "карточка «\(slot)»", sourceLocation: sourceLocation) }
+        // Своим именем и типом: присвоенная сразу в словарь, карточка, которой нет, проверку бы не роняла.
+        for slot in live {
+            let card: CGRect = try #require(await window.frame("screen.card.\(slot)"), "карточка «\(slot)»", sourceLocation: sourceLocation)
+            full[slot] = card
+        }
+        for slot in quiet {
+            let card: CGRect = try #require(await window.frame("screen.card.\(slot)"), "карточка «\(slot)»", sourceLocation: sourceLocation)
+            small[slot] = card
+        }
         let margin = Metrics.pageMargin
         for (slot, card) in full {
             #expect(card.width >= 239.5, "«\(slot)» шириной \(card.width) — сжат при ширине \(width)", sourceLocation: sourceLocation)
@@ -250,9 +257,12 @@ struct LiveWindowRenders {
                 .environment(\.drawnGlass, true),
             size: NSSize(width: MenuPopover.width, height: 760))
         themed(panel, theme)
-        await panel.settle(700)
+        // Открытая панель — живая: окна открытых столов и число окон не на месте на ней свежие.
+        rig.model.panelAppeared()
+        await panel.settle(900)
         shoot(panel, name)
         panel.close()
+        rig.model.panelDisappeared()
     }
 
     // MARK: Заготовки

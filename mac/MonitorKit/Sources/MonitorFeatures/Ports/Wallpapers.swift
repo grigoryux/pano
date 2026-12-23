@@ -62,6 +62,13 @@ public protocol WallpaperProviding: AnyObject {
 
     /// Мониторы или открытые столы могли смениться: посмотреть, какие обои стоят. Звать можно часто — лишнего не спрашивает и не читает.
     func refresh(for canvas: MonitorsCanvasModel)
+
+    /// Прочитать обои заранее, пока стол нигде не показан: первое же открытие окна или панели — сразу с ними.
+    func prepare(for canvas: MonitorsCanvasModel)
+}
+
+public extension WallpaperProviding {
+    func prepare(for canvas: MonitorsCanvasModel) { refresh(for: canvas) }
 }
 
 /// Обоев нет (тесты и состояния без системы): экраны ровного цвета.
@@ -227,6 +234,11 @@ public final class SystemWallpapers: WallpaperProviding {
             guard let self, self.asking == turn else { return }
             self.accept(settings)
         }
+    }
+
+    public func prepare(for canvas: MonitorsCanvasModel) {
+        themes.insert(NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+        refresh(for: canvas)
     }
 
     /// Спросили, получили ответ и всё дочитали (этого ждут самопроверка сборки и тесты).

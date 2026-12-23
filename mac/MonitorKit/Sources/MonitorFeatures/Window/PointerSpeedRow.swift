@@ -19,7 +19,7 @@ struct PointerSpeedRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Скорость курсора")
                         .font(Typo.row)
-                    Text("Быстрее, чем позволяет macOS.")
+                    Text("Быстрее, чем позволяет macOS")
                         .font(Typo.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -50,8 +50,7 @@ struct PointerSpeedRow: View {
             }
             note
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
+        .groupRow()
     }
 
     /// Одна строка о ступени. Показывается только то, что подходит выбору: пока слой не ответил на только что нажатый переключатель,

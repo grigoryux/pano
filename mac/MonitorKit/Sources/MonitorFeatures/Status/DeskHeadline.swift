@@ -2,10 +2,14 @@ import Foundation
 import MonitorDesign
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Что крупно сказано наверху страницы — всегда одно: вопрос системы («Нужен доступ к окнам», «Ждём TriFold-R · 7 с»), предложение взять
-// профили прежних мониторов или что с выбранным профилем («Всё на месте»). Старшинство — в этом порядке; вопрос системы один
-// (`StatusPresenter.topic`). Синяя кнопка на странице тоже одна: у вопроса с кнопкой — его, иначе «Вернуть» или «Запомнить», если они
+// Что крупно сказано наверху страницы и панели из строки меню — всегда одно: вопрос системы («Нужен доступ к окнам», «Ждём TriFold-R ·
+// 7 с»), предложение взять профили прежних мониторов или что с выбранным профилем («Всё на месте»). Старшинство — в этом порядке; вопрос
+// системы один (`StatusPresenter.topic`). Синяя кнопка тоже одна: у вопроса с кнопкой — его, иначе «Вернуть» или «Запомнить», если они
 // поправят состояние. Чистая функция: проверяется без окна.
+//
+// В панели слова те же, а отличий три (`HeadlinePlace.panel`): имени профиля в подписи нет — выбранный отмечен капсулой ниже; профилей нет —
+// запоминает «Запомнить», она и синяя (карточки «Новый профиль» в панели нет); ответ «Повторить» или «Запомнить заново» — не отдельная
+// кнопка, а синяя «Вернуть» или «Запомнить» тут же под макетом.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public struct DeskHeadline: Sendable, Equatable {
@@ -32,7 +36,27 @@ public struct DeskHeadline: Sendable, Equatable {
     /// Сказано, что окна не на месте: оранжевые кольца на макете подписи уже не требуют.
     public var explainsRings = false
 
-    public static func make(banner: SystemBanner?, offer: CarryOverPrompt?, line: ProfileStatusLine) -> DeskHeadline {
+    public static func make(
+        banner: SystemBanner?, offer: CarryOverPrompt?, line: ProfileStatusLine, place: HeadlinePlace = .page
+    ) -> DeskHeadline {
+        let page = onPage(banner: banner, offer: offer, line: line)
+        return place == .panel ? page.inPanel(line) : page
+    }
+
+    private func inPanel(_ line: ProfileStatusLine) -> DeskHeadline {
+        var shown = self
+        if kind == .profile {
+            shown.detail = line.note
+            if line == .noProfiles { shown.main = .remember }
+        }
+        if let primary, primary.isCoveredByMainButtons {
+            shown.primary = nil
+            shown.main = primary.command == .restore || primary.command == .applyLayout ? .restore : .remember
+        }
+        return shown
+    }
+
+    private static func onPage(banner: SystemBanner?, offer: CarryOverPrompt?, line: ProfileStatusLine) -> DeskHeadline {
         if let banner {
             return DeskHeadline(
                 kind: .question, title: banner.title, detail: banner.subtitle, symbol: banner.symbol, tone: banner.tone,

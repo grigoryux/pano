@@ -13,24 +13,31 @@ extension AppModel {
     // MARK: Что крупно сказано наверху
 
     /// Крупная строка наверху страницы: вопрос системы, предложение или состояние выбранного профиля — всегда одно.
-    public var headline: DeskHeadline {
-        DeskHeadline.make(banner: systemBanner, offer: carryOverPrompt, line: profileStatus)
+    public var headline: DeskHeadline { headline(in: .page) }
+
+    /// Та же крупная строка в панели из строки меню.
+    public var panelHeadline: DeskHeadline { headline(in: .panel) }
+
+    private func headline(in place: HeadlinePlace) -> DeskHeadline {
+        DeskHeadline.make(banner: systemBanner(in: place), offer: carryOverPrompt, line: profileStatus, place: place)
     }
 
     /// «Всё на месте», «2 окна не на месте» — что с выбранным профилем; профилей нет — «Профилей пока нет». Окна не на своих местах
-    /// считаются, только пока окно открыто (как у строки состояния): тогда слой окон следит за столами, и число свежее.
+    /// считаются, только пока стол показан (как у строки состояния): тогда слой окон следит за столами, и число свежее.
     public var profileStatus: ProfileStatusLine {
         let returning = activity == .restoringAll || activity == .applyingArrangement
         return ProfileStatusLine.make(
-            status: status, profile: activeArrangement?.name,
-            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, returning: returning, now: now, timeZone: timeZone)
+            status: status, profile: activeArrangement?.name, misplacedWindows: shownMisplacedWindows, returning: returning,
+            autoRestore: settings.autoRestore, now: now, timeZone: timeZone)
     }
 
     /// Вопрос системы — один за раз; нет вопроса — `nil`.
-    public var systemBanner: SystemBanner? {
+    public var systemBanner: SystemBanner? { systemBanner(in: .page) }
+
+    private func systemBanner(in place: HeadlinePlace) -> SystemBanner? {
         SystemBanner.make(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore, missing: missingScreen, setup: displayLinkSetup,
-            duplicate: duplicateScreen, appName: appName)
+            duplicate: duplicateScreen, appName: appName, place: place)
     }
 
     // MARK: «Не вернула N окон»

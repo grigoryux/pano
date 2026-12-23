@@ -245,21 +245,31 @@ struct SystemWallpapersTests {
         #expect(SystemWallpapers.backing(NSColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1)) == 0xFF8000)
     }
 
-    @Test("Окно закрыто — обои не спрашиваются; открыто — вместе с макетом")
-    func modelRefreshesWithTheWindow() async {
+    @Test("Обои читаются заранее, один раз после запуска; дальше спрашиваются, только пока стол показан — в панели из строки меню или в окне")
+    func modelRefreshesWhileTheDeskIsShown() async {
         final class Counter: WallpaperProviding {
             var refreshed = 0
+            var prepared: [Int] = []
             func wallpaper(for monitor: CanvasMonitor, dark: Bool) -> Wallpaper? { nil }
             func refresh(for canvas: MonitorsCanvasModel) { refreshed += 1 }
+            func prepare(for canvas: MonitorsCanvasModel) { prepared.append(canvas.monitors.count) }
         }
         let rig = ModelRig()
         let counter = Counter()
         rig.model.wallpapers = counter
         await rig.start()
+        #expect(counter.prepared == [4], "мониторы к этому мигу уже известны")
         await rig.model.reloadCanvas()
-        #expect(counter.refreshed == 0)
+        #expect(counter.refreshed == 0, "закрыто всё — обои не спрашиваются")
+        rig.model.panelAppeared()
+        #expect(await eventually { counter.refreshed > 0 && rig.model.backgroundTasks.isEmpty })
+        rig.model.panelDisappeared()
+        let seen = counter.refreshed
+        await rig.model.reloadCanvas()
+        #expect(counter.refreshed == seen)
         rig.model.windowAppeared()
-        #expect(await eventually { counter.refreshed > 0 })
+        #expect(await eventually { counter.refreshed > seen })
+        #expect(counter.prepared == [4])
         rig.model.stop()
     }
 }

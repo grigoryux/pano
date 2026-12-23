@@ -16,7 +16,7 @@ struct LastActionTests {
 
     func spec(_ context: ActionContext, status: RestoreStatus = .idle) -> MenuSpec {
         MenuSpec.make(
-            status: status, presentation: StatusPresenter.present(status, now: now, timeZone: zone), context: context, timeZone: zone
+            status: status, headline: .panel(status, autoRestore: context.autoRestore, now: now, timeZone: zone), context: context, timeZone: zone
         )
     }
 

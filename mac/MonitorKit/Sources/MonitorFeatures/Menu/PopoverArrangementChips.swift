@@ -3,27 +3,28 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // «Профили» в панели из строки меню — компактными капсулами с именами (владелец 09.11.2026): нажатие — профиль целиком (как карточка в
-// окне), по выбранному — то же, что «Вернуть». Строкой с переносом, у каждой своя мягкая подложка. Без «Новый профиль», меню «···» и
-// предложения взять профили прежних мониторов: это — в окне. Что сказать при наведении и озвучке — то же решение, что у карточки
-// (`ProfileLook`).
+// окне), по выбранному — то же, что «Вернуть». Строкой с переносом, у каждой своя мягкая подложка; выбрали другой — цвет переезжает к нему,
+// как кольцо у карточек. Без «Новый профиль», меню «···» и предложения взять профили прежних мониторов: это — в окне. Что сказать при
+// наведении и озвучке — то же решение, что у карточки (`ProfileLook`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct PopoverArrangementChips: View {
     let model: AppModel
+    @Namespace private var selection
 
     var body: some View {
         let items = model.arrangements
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text("Профили")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .medium))
                     .accessibilityAddTraits(.isHeader)
                 FlowLayout(spacing: 6, lineSpacing: 6) {
                     ForEach(items) { item in
-                        PopoverProfileChip(model: model, item: item)
+                        PopoverProfileChip(model: model, item: item, selection: selection)
                     }
                 }
+                .motion(Motion.glide, value: items.first(where: \.isActive)?.id)
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Профили")
@@ -35,6 +36,7 @@ struct PopoverArrangementChips: View {
 private struct PopoverProfileChip: View {
     let model: AppModel
     let item: ArrangementInfo
+    let selection: Namespace.ID
 
     static let maximumWidth: CGFloat = 150
 
@@ -62,7 +64,7 @@ private struct PopoverProfileChip: View {
             .frame(maxWidth: Self.maximumWidth)
             .fixedSize()
         }
-        .buttonStyle(ChipStyle(selected: look.selected, busy: look.busy))
+        .buttonStyle(ChipStyle(selected: look.selected, busy: look.busy, selection: selection))
         .disabled(!look.enabled)
         .help(look.help)
         .accessibilityLabel(look.accessibilityLabel)
@@ -76,9 +78,10 @@ private struct PopoverProfileChip: View {
 private struct ChipStyle: ButtonStyle {
     let selected: Bool
     let busy: Bool
+    let selection: Namespace.ID
 
     func makeBody(configuration: Configuration) -> some View {
-        ChipBody(configuration: configuration, selected: selected, busy: busy)
+        ChipBody(configuration: configuration, selected: selected, busy: busy, selection: selection)
     }
 }
 
@@ -86,13 +89,22 @@ private struct ChipBody: View {
     let configuration: ButtonStyleConfiguration
     let selected: Bool
     let busy: Bool
+    let selection: Namespace.ID
     @State private var hovering = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let lift = configuration.isPressed ? 0.08 : (hovering && isEnabled ? 0.04 : 0)
         configuration.label
-            .background(Capsule().fill(selected ? Color.accentColor.opacity(0.14 + lift) : Color.primary.opacity(0.06 + lift)))
+            .background {
+                ZStack {
+                    Capsule().fill(Color.primary.opacity(selected ? 0 : 0.06 + lift))
+                    if selected {
+                        Capsule().fill(Color.accentColor.opacity(0.16 + lift))
+                            .matchedGeometryEffect(id: "выбранный", in: selection)
+                    }
+                }
+            }
             .contentShape(Capsule())
             .opacity(isEnabled || busy ? 1 : 0.45)
             .onHover { hovering = $0 }

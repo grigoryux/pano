@@ -159,6 +159,65 @@ struct PopoverTests {
         #expect(rig.windows.calls.filter { $0 == .undo }.count == 1)
     }
 
+    @Test("Запомнили из панели — кнопка сама говорит «Запомнила» и через полторы секунды снова «Запомнить»; не вышло — не говорит")
+    func rememberConfirms() async {
+        let rig = ModelRig()
+        await rig.start()
+        let window = popover(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle()
+        #expect(await window.click("action.remember"))
+        #expect(await window.frame("action.remember.done") != nil)
+        #expect(await window.gone("action.remember.done"), "сама вернулась к «Запомнить»")
+        #expect(await window.frame("action.remember.label") != nil)
+
+        rig.displays.saveResult = ActionResult(.failed, message: "диск полон")
+        #expect(await window.click("action.remember"))
+        #expect(await eventually { rig.model.lastAction?.tone == .bad })
+        await rig.model.waitForActions()
+        await window.settle(300)
+        #expect(window.frames.frame("action.remember.done") == nil)
+        #expect(await window.frame("popover.lastAction") != nil, "что не вышло — строкой под кнопками")
+    }
+
+    @Test("Мышь над «Вернуть» в панели двигает окна на макете, как в окне; панель закрылась под мышью — макет снова показывает, как всё стоит")
+    func hoverOnRestore() async {
+        let rig = ModelRig()
+        await rig.start()
+        defer { rig.model.stop() }
+        rig.model.panelAppeared()
+        await rig.waitForSleepers()
+        rig.model.beginReturnPreview()
+        #expect(await eventually { rig.time.clock.sleeperCount == 2 }, "пауза наведения")
+        await rig.time.advance(milliseconds: 120)
+        #expect(await eventually { rig.model.stageShowsReturned })
+        rig.model.panelDisappeared()
+        #expect(!rig.model.stageShowsReturned && rig.model.preview == nil)
+    }
+
+    @Test("Крупная строка: вопрос с кнопкой, итог возврата с «Отменить» и длинные слова умещаются в панель и ничего не выталкивают за край")
+    func headlineFits() async throws {
+        for status in [
+            RestoreStatus.needsPermission(.grantedToEarlierBuild), .incompleteSet(have: 1, want: 4), .failed(.storeCorrupt),
+            .partial(placed: 4, total: 9, reasons: [PartialReason(.appNotRunning, 3), PartialReason(.otherSpace, 2)]),
+        ] {
+            let model = AppModel.showcase {
+                $0.setStatus(status)
+                $0.windowVisible = false
+                $0.panelVisible = true
+            }
+            let window = HiddenWindow(
+                MenuPopover(model: model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading),
+                size: NSSize(width: MenuPopover.width, height: 860))
+            await window.settle(300)
+            let headline = try #require(await window.frame("popover.status"), "\(status)")
+            #expect(headline.minX >= 15.5 && headline.maxX <= MenuPopover.width - 15.5, "\(status): \(headline)")
+            let restore = try #require(await window.frame("action.restore"))
+            #expect(headline.maxY < restore.minY && restore.maxX <= MenuPopover.width - 15.5, "\(status): \(restore)")
+            window.close()
+        }
+    }
+
     @Test("«Возвращать после сна»: системный переключатель достижим и включает автовосстановление")
     func autoRestoreSwitch() async throws {
         let rig = ModelRig(settings: AppSettingsValues(autoRestore: false))
@@ -189,6 +248,57 @@ struct PopoverTests {
         slider.sendAction(slider.action, to: slider.target)
         #expect(await eventually { rig.model.brightness(for: MonitorFixtures.right) == 65 }, "середина 30…100 % — 65 %")
         #expect(rig.model.brightness(for: MonitorFixtures.left) == 100, "соседний экран не тронут")
+    }
+
+    @Test("Подпись у ползунка — то же имя, что у монитора на странице; у двух одинаковых мониторов — местом, иначе их не различить")
+    func brightnessNames() {
+        let set = MonitorFixtures.monitors()
+        #expect(set.map { MenuPopover.brightnessLabel($0, among: set) }.contains("TriFold-L"))
+        #expect(set.first { $0.slot == MonitorFixtures.laptop }.map { MenuPopover.brightnessLabel($0, among: set) } == "Экран ноутбука")
+        var twins = set.filter { $0.slot == MonitorFixtures.left || $0.slot == MonitorFixtures.right }
+        for index in twins.indices { twins[index].name = "DELL U2723QE" }
+        #expect(Set(twins.map { MenuPopover.brightnessLabel($0, among: twins) }) == ["Левая", "Правая"])
+        twins[0].name = ""
+        #expect(MenuPopover.brightnessLabel(twins[0], among: twins) == twins[0].slot.rawValue.capitalizedFirst, "имя ещё не пришло")
+    }
+
+    @Test("Открыта ли панель, говорит её окно: показалось — «открыта», скрылось или вид убрали — «закрыта»; новое открытие замечается, даже если о закрытии система промолчала")
+    func visibilityFollowsThePanelWindow() async {
+        /// Окно, которое только говорит, что его видно: на экран владельца не выходит.
+        final class PretendWindow: NSWindow {
+            var shown = false
+            override var isVisible: Bool { shown }
+            override var occlusionState: NSWindow.OcclusionState { shown ? [.visible] : [] }
+        }
+        final class Log { var seen: [Bool] = [] }
+        let log = Log()
+        let window = PretendWindow(contentRect: NSRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let probe = PanelVisibility.Probe { log.seen.append($0) }
+        window.contentView?.addSubview(probe)
+        let center = NotificationCenter.default
+        func say(_ name: Notification.Name) async {
+            center.post(name: name, object: window)
+            for _ in 0..<5 { await Task.yield() }
+        }
+        await say(NSWindow.didChangeOcclusionStateNotification)
+        #expect(log.seen.isEmpty, "панель ещё не открывали")
+        window.shown = true
+        await say(NSWindow.didChangeOcclusionStateNotification)
+        #expect(await eventually { log.seen == [true] })
+        await say(NSWindow.didChangeOcclusionStateNotification)
+        #expect(log.seen == [true], "повторяться незачем")
+        window.shown = false
+        await say(NSWindow.didChangeOcclusionStateNotification)
+        #expect(await eventually { log.seen == [true, false] })
+        window.shown = true
+        await say(NSWindow.didBecomeKeyNotification)
+        await say(NSWindow.didBecomeKeyNotification)
+        #expect(await eventually { log.seen == [true, false, true, true] }, "открыли снова: \(log.seen)")
+        probe.removeFromSuperview()
+        #expect(await eventually { log.seen.last == false }, "вид убрали")
+        await say(NSWindow.didBecomeKeyNotification)
+        #expect(log.seen.last == false, "чужое окно больше не слушает")
     }
 
     @Test("«Последнее действие» — до двух строк: короткое целиком, длинное обрезано по границе слова и умещается в две строки")

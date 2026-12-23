@@ -1,23 +1,32 @@
 import AppKit
+import MonitorCore
 import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Панель из строки меню (`MenuBarExtra` со стилем `.window`): состояние, малый стол, «Запомнить» и «Вернуть», «Возвращать после сна»
-// и яркость каждого экрана — то, ради чего человек тянется к значку, без открытия окна (как модуль «Дисплей» в Пункте управления).
-// Текста — минимум (владелец 22.10.2026: «тут текста многовато»): отмена возврата — словом «Отменить» в строке «Вернула …», последнее
-// действие — только когда что-то не вышло (удача уже видна по состоянию).
-// Фон — системный (macOS 26 рисует панель сама), своего нет. Кнопки, переключатель и ползунки — системные.
-// Открывает её нажатие владельца на значок; окно панели, как у любого поповера, берёт ввод, но сама программа `activate` не зовёт
-// (за этим следит scripts/lint.sh). Что показывать — чистое описание `MenuSpec` (проверено тестами без экрана).
+// Панель из строки меню (`MenuBarExtra` со стилем `.window`) — то, ради чего человек тянется к значку, без открытия окна: крупно —
+// состояние, малый живой макет стола с обоями и окнами, профили капсулами, «Запомнить» и «Вернуть», «Возвращать после сна» и яркость
+// каждого монитора (как модуль «Дисплей» в Пункте управления).
+//
+// Тот же язык, что у окна: крупная строка — та же (`HeadlineView`), макет — тот же (`MonitorsCanvas`), мышь над «Вернуть» — окна на нём
+// уезжают на места; ниже — спокойные плашки без рамок и линий. Пока панель открыта, стол на ней живой (`AppModel.panelAppeared`).
+//
+// Текста — минимум (владелец 22.10.2026: «тут текста многовато»): имени профиля в подписи нет — выбранный отмечен капсулой; отмена возврата —
+// словом «Отменить» в подписи «Вернула …»; последнее действие — только когда что-то не вышло (удачу видно по состоянию и по кнопке).
+//
+// Фон — системный (macOS 26 рисует панель сама), своего нет. Кнопки, переключатель и ползунки — системные. Открывает её нажатие
+// владельца на значок; окно панели, как у любого поповера, берёт ввод, но сама программа `activate` не зовёт (за этим следит
+// scripts/lint.sh). Что показывать — чистое описание `MenuSpec` (проверено тестами без экрана).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public struct MenuPopover: View {
-    /// Ширина панели: две равные кнопки и строки яркости помещаются без сжатия подписей.
-    public static let width: CGFloat = 340
+    /// Ширина панели: на макете четырёх мониторов видно значки окон, а имя монитора, ползунок и проценты помещаются в строку.
+    public static let width: CGFloat = 360
+    private static let margin: CGFloat = 16
 
     private let model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.staticRender) private var staticRender
 
     public init(model: AppModel) {
         self.model = model
@@ -27,25 +36,40 @@ public struct MenuPopover: View {
         let spec = model.menuSpec
         VStack(alignment: .leading, spacing: 14) {
             header(spec)
-            if let status = spec.status {
-                statusLine(status, callToAction: spec.callToAction, secondary: spec.secondaryAction)
-            }
+            HeadlineView(model: model, headline: spec.headline, place: .panel)
+                .frame(maxWidth: .infinity, alignment: .leading)
             MonitorsCanvas(
                 canvas: model.canvas, now: model.now, icons: model.icons, wallpapers: model.wallpapers, dimming: model.settings.dimming,
-                limits: 64...150, compact: true, unrecognized: model.unrecognizedSlot)
+                limits: 64...190, compact: true, unrecognized: model.unrecognizedSlot, returning: model.stageShowsReturned)
             PopoverArrangementChips(model: model)
-            HeroButtons(model: model, expands: true)
-            hairline
-            AutoRestoreSwitch(model: model)
-            brightnessSection
-            if let last = spec.lastAction, let action = model.lastAction, last.tone != .good, last.tone != .neutral {
-                lastActionLine(last, action: action)
+            VStack(alignment: .leading, spacing: 9) {
+                HeroButtons(model: model, main: spec.headline.main, expands: true)
+                if let last = spec.lastAction, let action = model.lastAction, last.tone != .good, last.tone != .neutral {
+                    lastActionLine(last, action: action)
+                }
             }
-            if let relaunch = spec.command(.relaunch) { relaunchRow(relaunch) }
+            VStack(spacing: 10) {
+                AutoRestoreSwitch(model: model, expands: true)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 10)
+                    .plate(cornerRadius: Metrics.groupRadius, on: .panel)
+                brightness
+                if let relaunch = spec.command(.relaunch) { relaunchRow(relaunch) }
+            }
         }
-        .padding(16)
+        .padding(Self.margin)
         .frame(width: Self.width)
+        .motion(Motion.appear, value: spec.headline)
         .onAppear { registerOpener(force: false) }
+        .onDisappear { model.panelDisappeared() }
+        .background {
+            // На листе состояний вида AppKit быть не должно, и следить там не за чем.
+            if !staticRender {
+                PanelVisibility { shown in
+                    if shown { model.panelAppeared() } else { model.panelDisappeared() }
+                }
+            }
+        }
     }
 
     // MARK: Части
@@ -60,6 +84,8 @@ public struct MenuPopover: View {
             iconButton(spec.command(.openWindow(.settings)), id: "settings")
             iconButton(spec.command(.quit), id: "quit")
         }
+        // Круг под значком при наведении шире самого значка: крайний значок стоит у того же края, что кнопки и плашки ниже.
+        .padding(.trailing, -6)
     }
 
     @ViewBuilder
@@ -80,73 +106,48 @@ public struct MenuPopover: View {
         }
     }
 
-    private func statusLine(
-        _ status: (title: String, subtitle: String?, symbol: String, tone: StatusTone), callToAction: MenuCommand?, secondary: MenuCommand?
-    ) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: status.symbol)
-                .font(.system(size: 15, weight: .regular))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(status.tone.palette)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(status.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                if let subtitle = status.subtitle {
-                    SubtitleWithUndo(model: model, presentation: model.presentation, subtitle: subtitle, size: 11, frameID: "popover.undo")
-                }
-                if callToAction != nil || secondary != nil {
-                    // Призыв и, если есть, второй выход тихой ссылкой рядом: «Спрятать» · «Это другой монитор».
-                    HStack(alignment: .center, spacing: 10) {
-                        if let action = callToAction {
-                            CallToActionLink(title: model.callToActionTitle(StatusCallToAction(title: action.title, command: action.command))) {
-                                perform(action.command)
-                            }
-                            .disabled(!action.enabled || model.activity != nil)
-                        }
-                        if let action = secondary {
-                            SecondaryActionLink(
-                                title: model.callToActionTitle(StatusCallToAction(title: action.title, command: action.command)), size: 12
-                            ) {
-                                perform(action.command)
-                            }
-                            .disabled(!action.enabled || model.activity != nil)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .contain)
-        }
-    }
+    // MARK: Яркость
 
-    /// Яркость подключённых экранов — по строке с системным ползунком: путь к яркости — два нажатия, без окна.
+    /// Яркость подключённых мониторов — по строке с системным ползунком: путь к яркости — два нажатия, без окна. Двигают ползунок — монитор
+    /// на макете выше темнеет так же, как настоящий.
     @ViewBuilder
-    private var brightnessSection: some View {
-        // Второй вход монитора — не отдельный экран: его яркость — это яркость оригинала.
+    private var brightness: some View {
+        // Второй вход монитора — не отдельный монитор: его яркость — это яркость оригинала.
         let monitors = ScreenCards.ordered(model.canvas.monitors).filter { $0.presence == .active && $0.duplicateOf == nil }
         if !monitors.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 7) {
                 Text("Яркость")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 13, weight: .medium))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 1)
                 ForEach(monitors) { monitor in
-                    brightnessRow(monitor)
+                    brightnessRow(monitor, label: Self.brightnessLabel(monitor, among: monitors))
                 }
             }
+            .padding(.horizontal, 13)
+            .padding(.top, 10)
+            .padding(.bottom, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .plate(cornerRadius: Metrics.groupRadius, on: .panel)
         }
     }
 
-    private func brightnessRow(_ monitor: CanvasMonitor) -> some View {
+    /// Монитор — тем же именем, что на странице («TriFold-L», «Экран ноутбука»); у двоих оно одно и то же — местом: «Левая».
+    static func brightnessLabel(_ monitor: CanvasMonitor, among monitors: [CanvasMonitor]) -> String {
+        let shared = monitors.contains { $0.slot != monitor.slot && $0.name == monitor.name }
+        return shared || monitor.name.isEmpty ? monitor.slot.rawValue.capitalizedFirst : monitor.name
+    }
+
+    private func brightnessRow(_ monitor: CanvasMonitor, label: String) -> some View {
         let slot = monitor.slot
-        return HStack(spacing: 8) {
-            // Подпись — место экрана, как на плитках схемы выше («левая», «ноутбук»): одно имя у одного экрана.
-            Text(monitor.slot.rawValue.capitalizedFirst)
-                .font(.system(size: 11))
+        return HStack(spacing: 10) {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .frame(width: 66, alignment: .leading)
+                .truncationMode(.middle)
+                .frame(width: Self.brightnessLabelWidth, alignment: .leading)
+                .help(monitor.name)
             PanoSlider(
                 value: Binding(
                     get: { Double(model.brightness(for: slot)) },
@@ -167,18 +168,19 @@ public struct MenuPopover: View {
             Text("\(model.brightness(for: slot)) %")
                 .font(Typo.number(11, weight: .medium))
                 .foregroundStyle(.secondary)
+                .contentTransition(.numericText())
                 .frame(width: 38, alignment: .trailing)
         }
     }
 
-    private var hairline: some View {
-        Rectangle().fill(Palette.hairline).frame(height: 1)
-    }
+    /// «Экран ноутбука» — целиком.
+    private static let brightnessLabelWidth: CGFloat = 94
 
-    /// Что программа сделала последним: значок по смыслу, текст до двух строк (числа не отрываются от слов), время справа. Влезает в
-    /// две строки — целиком; нет — обрезан по границе слова с «…» так, чтобы уместиться в две (раньше резался на 72 знаках, даже когда
-    /// вторая строка была почти пуста). Без приставки «Последнее действие:» — это видно по месту и значку (она нужна строке
-    /// системного меню).
+    // MARK: Последнее действие
+
+    /// Что не вышло — сразу под кнопками, которые нажали: значок по смыслу, текст до двух строк (числа не отрываются от слов), время справа.
+    /// Влезает в две строки — целиком; нет — обрезан по границе слова с «…» так, чтобы уместиться в две. Без приставки «Последнее
+    /// действие:» — это видно по месту и значку (она нужна строке системного меню).
     private func lastActionLine(_ last: (title: String, symbol: String, tone: StatusTone), action: LastAction) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Self.lastActionSpacing) {
             Image(systemName: last.symbol)
@@ -207,13 +209,15 @@ public struct MenuPopover: View {
     static let lastActionTimeWidth: CGFloat = 36
     /// Ширина текста строки «Последнее действие»: панель без полей, значок, время и два промежутка.
     static var lastActionTextWidth: CGFloat {
-        width - 32 - lastActionIconWidth - lastActionTimeWidth - lastActionSpacing * 2
+        width - margin * 2 - lastActionIconWidth - lastActionTimeWidth - lastActionSpacing * 2
     }
 
     /// Текст строки «Последнее действие» для двух строк панели.
     static func lastActionText(_ text: String) -> String {
         LastActionFit.text(RussianText.keepingNumbersWithWords(text), width: lastActionTextWidth, font: .systemFont(ofSize: 11))
     }
+
+    // MARK: Новая сборка
 
     private func relaunchRow(_ command: MenuCommand) -> some View {
         Button {
@@ -224,7 +228,8 @@ public struct MenuPopover: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.panoGlass())
+        .controlSize(.large)
         .disabled(!command.enabled || model.relaunching)
         .registerFrame("popover.relaunch")
     }

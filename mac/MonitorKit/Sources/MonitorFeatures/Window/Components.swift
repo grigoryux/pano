@@ -40,7 +40,7 @@ struct PaneContainer<Content: View>: View {
     }
 
     var body: some View {
-        let column = VStack(alignment: .leading, spacing: 14) {
+        let column = VStack(alignment: .leading, spacing: 16) {
             if let title, !inDrawer {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
@@ -130,39 +130,6 @@ struct HintLine: View {
     }
 }
 
-/// Призыв под состоянием в панели из строки меню — синяя системная кнопка обычного размера («Выдать доступ…», «Перезапустить PANO»): в
-/// сбое это главное действие, и маленькая серая кнопка его прятала (проверка дизайна 21.10.2026). Для того, что не решается кнопками
-/// «Запомнить» и «Вернуть»; тогда они не заметные, и синий в панели один. В окне то же самое говорит верх страницы (`DeskHeader`).
-struct CallToActionLink: View {
-    let title: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(title, action: action)
-            .buttonStyle(.borderedProminent)
-            .padding(.top, 6)
-            .registerFrame("status.callToAction")
-    }
-}
-
-/// Второй выход из состояния — тихой ссылкой рядом с синим призывом («Спрятать» · «Это другой монитор»): синяя кнопка на странице одна,
-/// а второй путь виден, но не спорит с главным. Поле сверху — как у призыва: они стоят в одной строке.
-struct SecondaryActionLink: View {
-    let title: String
-    var size: CGFloat = 13
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: size, weight: .medium))
-        }
-        .buttonStyle(QuietLinkButtonStyle())
-        .padding(.top, 6)
-        .registerFrame("status.secondaryAction")
-    }
-}
-
 /// Строка-«дверь»: название, пояснение и шеврон; по нажатию раскрывает или сворачивает блок под ней. Своя, а не `DisclosureGroup`:
 /// системная стоит на AppKit и на листах состояний рисуется «запрещающим знаком».
 struct FoldRow: View {
@@ -189,8 +156,7 @@ struct FoldRow: View {
                     .foregroundStyle(.secondary)
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
+            .groupRow()
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }

@@ -3,45 +3,33 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Общие действия страницы и панели из строки меню: главные кнопки «Запомнить» и «Вернуть» (стеклянные; заметная — та, что сейчас
-// главная), «Отменить» словом в строке о возврате и переключатель «Возвращать после сна».
+// Общие действия страницы и панели из строки меню: главные кнопки «Запомнить» и «Вернуть» (стеклянные; синяя — та, что поправит
+// состояние), «Отменить» словом в строке о возврате и переключатель «Возвращать после сна».
+//
+// Мышь над «Вернуть»: окна на макете сами уезжают туда, куда встанут настоящие (через короткую паузу — пролёт мимо не опрашивает).
 // ═══════════════════════════════════════════════════════════════════════════════
 
-/// «Запомнить» и «Вернуть» в панели из строки меню: системные кнопки, делят ширину поровну. Отмена возврата — не здесь, а словом
-/// «Отменить» в строке «Вернула …» (`SubtitleWithUndo`): рядом с «Вернуть» она читалась как вторая кнопка того же.
+/// «Запомнить» и «Вернуть» — всегда рядом и в одном порядке. Отмена возврата — не здесь, а словом «Отменить» в подписи «Вернула …»
+/// (`HeadlineView`): рядом с «Вернуть» она читалась как вторая кнопка того же.
 struct HeroButtons: View {
     let model: AppModel
+    /// Какая из них синяя (`DeskHeadline.main`); `nil` — ни одна.
+    let main: ProfileStatusLine.Main?
+    /// Поделить всю ширину поровну (панель из строки меню).
     var expands = false
 
     var body: some View {
-        let main = Self.prominent(status: model.status, presentation: model.presentation)
-        HStack(alignment: .center, spacing: 10) {
+        HStack(spacing: 10) {
             HeroButton(
                 model: model, command: .remember, title: "Запомнить", symbol: PanoIcon.remember, activity: .remembering,
-                prominent: main.remember, expands: expands
-            )
+                prominent: main == .remember, expands: expands, confirms: expands)
             HeroButton(
                 model: model, command: .restore, title: "Вернуть", symbol: PanoIcon.restore, activity: .restoringAll,
-                prominent: main.restore, expands: expands
-            )
+                prominent: main == .restore, expands: expands)
+                .onHover { inside in
+                    if inside { model.beginReturnPreview() } else { model.endReturnPreview() }
+                }
         }
-    }
-
-    /// Какая из главных кнопок заметная (синяя). Синяя кнопка одна: у состояния свой призыв («Спрятать», «Взять», «Установить», «Выдать
-    /// доступ…») — обе главные обычные (раньше «Мониторы ещё не запомнены» с шагом настройки DisplayLink давали две синие). Иначе
-    /// «Запомнить» — пока для набора ничего не сохранено, «Вернуть» — когда есть что возвращать: мониторы стоят не так или окна вернулись
-    /// не все.
-    static func prominent(status: RestoreStatus, presentation: StatusPresentation) -> (remember: Bool, restore: Bool) {
-        if let action = presentation.callToAction, !action.isCoveredByMainButtons { return (false, false) }
-        let remember: Bool = switch status {
-        case .noProfile: true
-        default: false
-        }
-        let restore: Bool = switch status {
-        case .layoutDiffers, .partial, .failed(.displayApplyFailed): true
-        default: false
-        }
-        return (remember, restore)
     }
 }
 
@@ -55,24 +43,42 @@ struct HeroButton: View {
     var prominent = false
     /// Растянуть кнопку на всю отведённую ширину (панель из строки меню).
     var expands = false
+    /// Удачу кнопка говорит сама: «Запомнила» с галочкой на полторы секунды. В окне её показывает снимок стола, улетевший в карточку, и
+    /// сообщение внизу, а в панели из строки меню без этого нажатие «Запомнить» ничем не кончалось бы.
+    var confirms = false
+    @State private var isDone = false
+
+    /// Сколько стоит «Запомнила».
+    static let confirmation: Duration = .milliseconds(1600)
 
     var body: some View {
         let busy = model.activity == activity
         let enabled = model.availability.isEnabled(command) && (model.activity == nil || busy)
+        let done = isDone && !busy
         Button {
             model.perform(command)
         } label: {
-            Label(busy ? activity.title : title, systemImage: busy ? PanoIcon.busy : symbol)
+            Label(busy ? activity.title : done ? "Запомнила" : title, systemImage: busy ? PanoIcon.busy : done ? "checkmark" : symbol)
                 .labelStyle(.titleAndIcon)
+                .contentTransition(.symbolEffect(.replace))
                 .lineLimit(1)
                 .frame(maxWidth: expands ? .infinity : nil)
                 // Значки разной высоты, а стеклянная кнопка растёт по содержимому: без общей высоты соседние разнились бы на полточки.
                 .frame(height: 18)
+                .registerFrame("action.\(command.testName).\(busy ? "busy" : done ? "done" : "label")")
         }
         .buttonStyle(.panoGlass(prominent: prominent))
         .controlSize(.extraLarge)
         .disabled(!enabled)
         .help(helpText)
+        .onChange(of: busy) { was, busy in
+            if confirms { isDone = was && !busy && model.lastAction?.tone == .good }
+        }
+        .task(id: isDone) {
+            guard isDone else { return }
+            do { try await Task.sleep(for: Self.confirmation) } catch { return }
+            isDone = false
+        }
         .registerFrame("action.\(command.testName)")
     }
 
@@ -83,40 +89,6 @@ struct HeroButton: View {
         case .remember: return "Запомнить, как стоят мониторы и окна" + (profile.map { ", — в профиль «\($0)»" } ?? "")
         case .restore: return "Вернуть мониторы и окна на места" + (profile.map { ", как в профиле «\($0)»" } ?? "")
         default: return title
-        }
-    }
-}
-
-/// Пояснение состояния и, когда оно говорит о возврате и есть что отменять, — «Отменить» тихим словом: «Вернула сегодня в 23:20 ·
-/// Отменить». Отмена привязана к тому, что отменяет; отдельный значок ↶ рядом с ↻ «Вернуть» владелец прочитал как две кнопки на одно
-/// действие (22.10.2026). Короткое пояснение — в одну строку со словом, длинное (что не нашлось) — словом под ним.
-struct SubtitleWithUndo: View {
-    let model: AppModel
-    let presentation: StatusPresentation
-    let subtitle: String
-    let size: CGFloat
-    let frameID: String
-
-    var body: some View {
-        let undo = presentation.offersUndo && (model.availability.undo || model.activity == .undoing)
-        let text = Text(subtitle)
-            .font(.system(size: size))
-            .foregroundStyle(.secondary)
-            .lineLimit(4)
-            .fixedSize(horizontal: false, vertical: true)
-        if undo, subtitle.count <= 32 {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                text
-                Text("·")
-                    .font(.system(size: size))
-                    .foregroundStyle(.tertiary)
-                UndoLink(model: model, size: size, frameID: frameID)
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 3) {
-                text
-                if undo { UndoLink(model: model, size: size, frameID: frameID) }
-            }
         }
     }
 }
@@ -145,12 +117,12 @@ struct UndoLink: View {
     }
 }
 
-/// «Возвращать после сна»: переключатель автовосстановления. Прежнее «Возвращать само» не говорило, что возвращается и когда (владелец
-/// 22.10.2026: «не доходит, что это»): заголовок — когда, пояснение — что и как (по выбранному профилю).
+/// «Возвращать после сна»: переключатель автовосстановления одной строкой — заголовок говорит когда, а что и как встанет — подсказка при
+/// наведении и «Настройки». Прежнее «Возвращать само» не говорило, что возвращается и когда (владелец 22.10.2026: «не доходит, что это»).
 struct AutoRestoreSwitch: View {
     let model: AppModel
-    /// Одной строкой под главными кнопками страницы: пояснение — при наведении. Иначе (панель из строки меню) — под заголовком.
-    var compact = false
+    /// Подпись слева, переключатель у правого края (панель из строки меню); иначе — рядом, тихо под главными кнопками страницы.
+    var expands = false
 
     var body: some View {
         let binding = Binding(
@@ -158,18 +130,11 @@ struct AutoRestoreSwitch: View {
             set: { model.perform(.setAutoRestore($0)) }
         )
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(Self.title)
-                    .font(.system(size: 13, weight: compact ? .regular : .medium))
-                    .foregroundStyle(compact ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-                if !compact {
-                    Text(Self.subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if !compact { Spacer(minLength: 8) }
+            Text(Self.title)
+                .font(.system(size: 13, weight: expands ? .medium : .regular))
+                .foregroundStyle(expands ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .lineLimit(1)
+            if expands { Spacer(minLength: 8) }
             Toggle(Self.title, isOn: binding)
                 .labelsHidden()
                 .toggleStyle(PanoSwitchStyle())
@@ -177,11 +142,11 @@ struct AutoRestoreSwitch: View {
                 .disabled(!model.availability.autoRestore)
                 .registerFrame("action.autoRestore.switch")
         }
-        .help(compact ? Self.subtitle : "")
+        .help(Self.subtitle)
         .registerFrame("action.autoRestore")
         .accessibilityElement(children: .contain)
     }
 
-    static let title = "Возвращать после сна"
-    static let subtitle = "После сна мониторы и окна сами встанут, как в выбранном профиле"
+    nonisolated static let title = "Возвращать после сна"
+    nonisolated static let subtitle = "После сна мониторы и окна сами встанут, как в выбранном профиле"
 }

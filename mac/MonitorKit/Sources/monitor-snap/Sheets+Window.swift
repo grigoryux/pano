@@ -41,7 +41,7 @@ func windowSheets() -> [Sheet] {
             values.canvas.desks = MonitorFixtures.desks().withoutMisplaced
         },
 
-        windowSheet(name: "window-now-misplaced", title: "Окно · страница · два окна сдвинуты", subtitle: "Мониторы на месте, а два окна сдвинули: оранжевые рамки на схеме, «Включён «Работа» · 2 окна не на месте» и «Вернуть» синяя") { _ in },
+        windowSheet(name: "window-now-misplaced", title: "Окно · страница · два окна сдвинуты", subtitle: "Мониторы на месте, а два окна сдвинули: крупно «2 окна не на месте», на макете они в оранжевых рамках, «Вернуть» синяя") { _ in },
 
         windowSheet(name: "window-profiles-three", title: "Окно · профили · обычный день", subtitle: "Три профиля карточками с картинкой (мониторы этого набора и окна профиля — как на схеме, настоящие значки), «Новый профиль» последней; «Запомнить» и «Вернуть» — в блоке справа сверху") { values in
             values.threeProfiles()

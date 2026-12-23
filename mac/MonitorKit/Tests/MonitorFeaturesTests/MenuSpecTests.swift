@@ -8,7 +8,8 @@ struct MenuSpecTests {
     let now = MonitorFixtures.referenceNow
 
     func spec(_ status: RestoreStatus, _ context: ActionContext = ActionContext()) -> MenuSpec {
-        MenuSpec.make(status: status, presentation: StatusPresenter.present(status, now: now, timeZone: MonitorFixtures.timeZone), context: context)
+        let headline = DeskHeadline.panel(status, profile: context.hasWindowProfile ? "Работа" : nil, autoRestore: context.autoRestore)
+        return MenuSpec.make(status: status, headline: headline, context: context)
     }
 
     func enabled(_ spec: MenuSpec) -> Set<String> {
@@ -237,8 +238,8 @@ struct MenuSpecTests {
     @Test("Второй вход: призыв «Спрятать» и тихая ссылка «Это другой монитор» сразу за ним; обе выключены, пока мониторы меняются; значки по смыслу")
     func duplicateSecondaryAction() throws {
         let duplicate = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
-        let presentation = StatusPresenter.present(.idle, now: now, duplicate: duplicate)
-        let menu = MenuSpec.make(status: .idle, presentation: presentation, context: ActionContext(duplicateUndecided: true))
+        let headline = DeskHeadline.panel(.idle, duplicate: duplicate)
+        let menu = MenuSpec.make(status: .idle, headline: headline, context: ActionContext(duplicateUndecided: true))
         let primary = try #require(menu.callToAction)
         let secondary = try #require(menu.secondaryAction)
         #expect(primary.title == "Спрятать" && primary.command == .hideDuplicate(MonitorFixtures.middleDuplicate) && primary.enabled)
@@ -248,12 +249,15 @@ struct MenuSpecTests {
         #expect(Array(menu.items.map(\.id).prefix(3)) == ["status", "callToAction.\(primary.id)", "secondaryAction.\(secondary.id)"],
                 "состояние · призыв · ссылка: \(menu.items.map(\.id))")
         #expect(Set(menu.items.map(\.id)).count == menu.items.count)
-        let busy = MenuSpec.make(status: .idle, presentation: presentation, context: ActionContext(displayBusy: true, duplicateUndecided: true))
+        let busy = MenuSpec.make(status: .idle, headline: headline, context: ActionContext(displayBusy: true, duplicateUndecided: true))
         #expect(busy.callToAction?.enabled == false && busy.secondaryAction?.enabled == false, "мониторы меняются — решать нельзя")
         #expect(spec(.idle).secondaryAction == nil, "у прочих состояний второй ссылки нет")
 
-        let carry = StatusPresenter.present(.noProfile, now: now, carryOver: .init(setID: "old", names: ["Первая"]))
-        let carryMenu = MenuSpec.make(status: .noProfile, presentation: carry, context: ActionContext(hasLayoutProfile: false, hasWindowProfile: false))
+        let carry = DeskHeadline.panel(
+            .noProfile, profile: nil,
+            carryOver: CarryOverSource(setID: "old", arrangements: [ArrangementInfo(id: "arr-first", name: "Первый")], sharedScreens: 3))
+        let carryMenu = MenuSpec.make(status: .noProfile, headline: carry, context: ActionContext(hasLayoutProfile: false, hasWindowProfile: false))
+        #expect(carryMenu.status?.title == "Взять прежний профиль?", "те же слова, что наверху страницы")
         #expect(carryMenu.callToAction?.title == "Взять" && carryMenu.callToAction?.command == .carryOverArrangements(from: "old"))
         #expect(carryMenu.callToAction?.symbol == PanoIcon.profiles && carryMenu.callToAction?.enabled == true)
         #expect(carryMenu.secondaryAction?.title == "Не нужно" && carryMenu.secondaryAction?.command == .declineCarryOver("old"))

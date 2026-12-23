@@ -10,11 +10,15 @@ import SwiftUI
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Модель, в которой состояние встречается на деле: у «нужен доступ» права нет, у «нет раскладки» нет профиля, у «ждём экраны» набор
-/// неполный и на столе пунктир, после «вернула» есть что отменять. Имя ячейки выбирает и остальное: «duplicate», «newSet», «carried» —
-/// новый тройной монитор по шагам владельца (второй вход не решён → перенести расстановки → перенесено).
+/// неполный и монитор на макете погашен, после «вернула» есть что отменять. Окна не на месте — только в своей ячейке («misplaced»).
+/// Имя ячейки выбирает и остальное: «duplicate», «newSet», «carried» — новый тройной монитор по шагам владельца (второй вход не решён →
+/// взять прежние профили → взяли).
 @MainActor
 private func model(for name: String, status: RestoreStatus) -> AppModel {
-    AppModel.showcase { values in
+    dressed(AppModel.showcase { values in
+        values.windowVisible = false
+        values.panelVisible = true
+        if name != "misplaced" { values.canvas.desks = values.canvas.desks.withoutMisplaced }
         values.setStatus(status)
         switch name {
         case "assembling-shadow": values.settings.autoRestore = false
@@ -32,7 +36,7 @@ private func model(for name: String, status: RestoreStatus) -> AppModel {
         }
         // Средняя пришла безымянной (замер 24.10.2026): «TriFold-M не узнан».
         if name.hasSuffix("-unrecognized") { values.canvas = MonitorFixtures.middleNotRecognized(waitingFor: 20) }
-    }
+    })
 }
 
 private struct StatusCell: View {
@@ -73,6 +77,7 @@ private func statusSheet(name: String, title: String, subtitle: String, statuses
 func statusSheets() -> [Sheet] {
     // Состояния, которых нет среди заготовок: те же, но с другим значением переключателя или с числом ноль.
     let all = MonitorFixtures.allStatuses() + [
+        (name: "misplaced", status: RestoreStatus.idle),
         (name: "assembling-shadow", status: RestoreStatus.assembling(have: 3, want: 4, since: MonitorFixtures.ago(7))),
         (name: "restoring-zero", status: RestoreStatus.restoring(done: 0, total: 2)),
         (name: "assembling-unrecognized", status: RestoreStatus.assembling(have: 3, want: 4, since: MonitorFixtures.ago(20))),
@@ -98,12 +103,12 @@ func statusSheets() -> [Sheet] {
         ),
         statusSheet(
             name: "statuses-c", title: "Состояния · ждём монитор, частично, ничего не запомнено",
-            subtitle: "«Ждём экраны 3 из 4 · 7 с», «Вернула 7 окон из 9» и призыв «Сохранить»",
+            subtitle: "«Ждём TriFold-R · 7 с», «Вернула 7 окон из 9» с причинами и «Профилей пока нет» — «Запомнить» синяя",
             statuses: pick(["assembling", "partial", "noProfile"])
         ),
         statusSheet(
             name: "statuses-d", title: "Состояния · отказы",
-            subtitle: "Файл повреждён, Accessibility молчит, «Программа не следит за экранами»",
+            subtitle: "Файл повреждён, окна не отвечают, PANO не видит мониторы",
             statuses: pick(["failed-storeCorrupt", "failed-axUnresponsive", "failed-displayLayer"])
         ),
         statusSheet(
@@ -112,9 +117,9 @@ func statusSheets() -> [Sheet] {
             statuses: pick(["needsPermission-earlier-build", "failed-displayApply", "failed-windowLayer"])
         ),
         statusSheet(
-            name: "statuses-f", title: "Состояния · режим тени и неполный набор",
-            subtitle: "«Возвращать после сна» выключено: «Всё на месте» с паузой на значке, «стоят не так» — «Нажмите «Вернуть»»; неполный набор — «Подключите … или нажмите «Запомнить»»",
-            statuses: pick(["paused", "layoutDiffers", "incompleteSet"])
+            name: "statuses-f", title: "Состояния · не на месте",
+            subtitle: "Окна сдвинули или мониторы стоят не так — «Вернуть» синяя; неполный набор — «Проверьте провод … или нажмите «Запомнить»»",
+            statuses: pick(["misplaced", "layoutDiffers", "incompleteSet"])
         ),
         statusSheet(
             name: "statuses-g", title: "Состояния · ждём монитор и «Возвращаю…» без счётчика",
@@ -128,7 +133,7 @@ func statusSheets() -> [Sheet] {
         ),
         statusSheet(
             name: "statuses-i", title: "Состояния · новый тройной монитор",
-            subtitle: "Второй вход TriFold-M не решён — «Спрятать» и тихая ссылка «Это другой монитор»; второй вход спрятан — «Новые мониторы · Взять» и «Не нужно»; взяли — «Всё на месте» и профили нового набора капсулами",
+            subtitle: "Второй вход TriFold-M не решён — «Спрятать» и тихая ссылка «Это другой монитор»; второй вход спрятан — «Взять прежние профили?»; взяли — «Всё на месте» и профили нового набора капсулами",
             statuses: pick(["duplicate", "newSet", "carried"])
         ),
         glyphSheet(),
