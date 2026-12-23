@@ -2,25 +2,31 @@ import Foundation
 import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Блок «Профили» на странице (решение владельца 09.11.2026): строка состояния выбранного профиля, полоса системного вопроса над ним,
-// список «Не вернула N окон» после «Вернуть», «куда встанут окна», пока мышь над «Вернуть», нажатие на карточку, её меню «···», поле
-// «Новый профиль» и «Запомненные мониторы» для «Настроек». Всё — производное от состояния модели или короткие задачи без собственных
-// решений: решают чистые функции рядом (`ProfileStatusLine`, `SystemBanner`, `MissingWindowsPresenter`, `RememberedMonitors`).
+// Верх страницы и «Профили» (решение владельца 09.11.2026): что крупно сказано наверху — вопрос системы, предложение взять прежние профили
+// или что с выбранным; список «Не вернула N окон» после «Вернуть», «куда встанут окна», пока мышь над «Вернуть», нажатие на карточку, её
+// меню «···», поле «Новый профиль» и «Запомненные мониторы» для «Настроек». Всё — производное от состояния модели или короткие задачи без
+// собственных решений: решают чистые функции рядом (`DeskHeadline`, `ProfileStatusLine`, `SystemBanner`, `MissingWindowsPresenter`,
+// `RememberedMonitors`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 extension AppModel {
-    // MARK: Строка состояния и полоса вопроса
+    // MARK: Что крупно сказано наверху
 
-    /// «Включён «Работа» · всё на месте» — что с выбранным профилем; профилей нет — «У этих мониторов пока нет профилей». Окна не на своих
-    /// местах считаются, только пока окно открыто (как у строки состояния): тогда слой окон следит за столами, и число свежее.
+    /// Крупная строка наверху страницы: вопрос системы, предложение или состояние выбранного профиля — всегда одно.
+    public var headline: DeskHeadline {
+        DeskHeadline.make(banner: systemBanner, offer: carryOverPrompt, line: profileStatus)
+    }
+
+    /// «Всё на месте», «2 окна не на месте» — что с выбранным профилем; профилей нет — «Профилей пока нет». Окна не на своих местах
+    /// считаются, только пока окно открыто (как у строки состояния): тогда слой окон следит за столами, и число свежее.
     public var profileStatus: ProfileStatusLine {
         let returning = activity == .restoringAll || activity == .applyingArrangement
         return ProfileStatusLine.make(
             status: status, profile: activeArrangement?.name,
-            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, returning: returning)
+            misplacedWindows: isWindowVisible ? canvas.desks.misplacedOnOpenDesktops : 0, returning: returning, now: now, timeZone: timeZone)
     }
 
-    /// Полоса системного вопроса над профилями — одна за раз; нет вопроса — `nil`.
+    /// Вопрос системы — один за раз; нет вопроса — `nil`.
     public var systemBanner: SystemBanner? {
         SystemBanner.make(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore, missing: missingScreen, setup: displayLinkSetup,

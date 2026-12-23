@@ -104,11 +104,11 @@ struct TextsTests {
         #expect(permissionItem?.title == "Выдать доступ…" && permissionItem?.command == .requestPermission, "в панели из меню — тот же призыв")
         let earlierItem = menu(.needsPermission(.grantedToEarlierBuild), ActionContext(permission: .grantedToEarlierBuild)).callToAction
         #expect(earlierItem?.title == "Открыть настройки" && earlierItem?.command == .openAccessibilitySettings)
-        // У полосы над профилями — те же кнопки, что у строки состояния.
+        // У вопроса наверху — те же кнопки, что у строки состояния.
         for (_, status) in MonitorFixtures.allStatuses(now: now) {
             guard let banner = SystemBanner.make(status, now: now, timeZone: zone) else { continue }
             for action in [banner.primary, banner.secondary].compactMap({ $0 }) where action.title.contains("Выдать доступ") {
-                #expect(action.command == .requestPermission, "«\(action.title)» в полосе обещает запрос, а команда — \(action.command)")
+                #expect(action.command == .requestPermission, "«\(action.title)» наверху обещает запрос, а команда — \(action.command)")
             }
         }
     }
@@ -209,7 +209,7 @@ struct TextsTests {
             clean(activity.title, "идёт: \(activity)")
         }
         for kind in [ArrangementApply.Kind.switching, .reapplying, .remembering] { clean(ArrangementApply(id: "a", kind: kind).title, "карточка: \(kind)") }
-        // Блок «Профили»: строка состояния, полоса вопроса, «Не вернула N окон», «Запомненные мониторы», карточки, их меню и подсказки.
+        // Блок «Профили»: строка состояния, вопрос наверху, «Не вернула N окон», «Запомненные мониторы», карточки, их меню и подсказки.
         let duplicateScreen = StatusPresenter.DuplicateScreen(name: "TriFold-M", slot: MonitorFixtures.middleDuplicate)
         let unrecognized = StatusPresenter.MissingScreen(name: "TriFold-M", viaDisplayLink: false, displayLinkOff: false, unrecognized: true)
         for (name, status) in MonitorFixtures.allStatuses(now: now) {
@@ -217,7 +217,7 @@ struct TextsTests {
                 for misplaced in [0, 2] {
                     for returning in [false, true] {
                         let line = ProfileStatusLine.make(status: status, profile: profile, misplacedWindows: misplaced, returning: returning)
-                        clean(line.text, "\(name) строка профиля")
+                        clean(line.title, "\(name) что с профилем"); clean(line.detail, "\(name) подпись профиля")
                     }
                 }
             }
@@ -226,8 +226,8 @@ struct TextsTests {
                     for duplicate in [nil, duplicateScreen] as [StatusPresenter.DuplicateScreen?] {
                         guard let banner = SystemBanner.make(status, now: now, timeZone: zone, missing: who, setup: setup, duplicate: duplicate)
                         else { continue }
-                        clean(banner.title, "\(name) полоса"); clean(banner.subtitle, "\(name) пояснение полосы")
-                        clean(banner.primary?.title, "\(name) кнопка полосы"); clean(banner.secondary?.title, "\(name) ссылка полосы")
+                        clean(banner.title, "\(name) вопрос"); clean(banner.subtitle, "\(name) пояснение вопроса")
+                        clean(banner.primary?.title, "\(name) кнопка вопроса"); clean(banner.secondary?.title, "\(name) ссылка вопроса")
                     }
                 }
             }

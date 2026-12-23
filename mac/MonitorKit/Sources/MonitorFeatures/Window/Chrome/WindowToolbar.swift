@@ -207,6 +207,10 @@ private struct DrawnToolbarGlass: ViewModifier {
         let dark = scheme == .dark
         content
             .background(Capsule().fill(dark ? Color.white.opacity(selected ? 0.16 : 0.10) : Color.white.opacity(selected ? 0.9 : 0.7)))
-            .overlay(Capsule().strokeBorder(dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 1).allowsHitTesting(false))
+            // Дуги — круговые: у капсулы с непрерывными углами снимок слоёв рисует обводку с хвостами у краёв.
+            .overlay(
+                Capsule(style: .circular)
+                    .strokeBorder(dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08), lineWidth: 1)
+                    .allowsHitTesting(false))
     }
 }

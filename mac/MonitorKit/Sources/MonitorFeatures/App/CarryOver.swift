@@ -66,8 +66,8 @@ public enum CarryOver {
     }
 }
 
-/// Предложение в блоке «Профили» (владелец 09.11.2026): «От прежних мониторов остались «Первая» и «Вторая»» / «Взять их сюда? Окна встанут
-/// на те же места.» и две кнопки — «Взять» и «Не нужно». Решение — навсегда (`AppSettingsValues.carryOverHandled`).
+/// Предложение наверху страницы: крупно — вопрос «Взять прежние профили?», под ним — чьи они и что будет с окнами, и два ответа: «Взять» и
+/// «Не нужно». Решение — навсегда (`AppSettingsValues.carryOverHandled`).
 public struct CarryOverPrompt: Sendable, Equatable {
     public var title: String
     public var subtitle: String
@@ -86,14 +86,14 @@ public struct CarryOverPrompt: Sendable, Equatable {
     /// Один — по имени, два — оба по имени, больше — числом.
     public static func make(_ source: CarryOverSource) -> CarryOverPrompt {
         let names = source.arrangements.map(\.name)
-        let title: String = switch names.count {
-        case 1: "От прежних мониторов остался профиль «\(names[0])»"
-        case 2: "От прежних мониторов остались \(RussianText.quotedNames(names))"
-        default: "От прежних мониторов остались \(RussianText.profiles(names.count))"
+        let whose: String = switch names.count {
+        case 1: "«\(names[0])» остался от прежних мониторов"
+        case 2: "\(RussianText.quotedNames(names)) остались от прежних мониторов"
+        default: "\(RussianText.profiles(names.count)) \(RussianText.plural(names.count, one: "остался", few: "остались", many: "осталось")) от прежних мониторов"
         }
         return CarryOverPrompt(
-            title: title,
-            subtitle: names.count == 1 ? "Взять его сюда? Окна встанут на те же места." : "Взять их сюда? Окна встанут на те же места.",
+            title: names.count == 1 ? "Взять прежний профиль?" : "Взять прежние профили?",
+            subtitle: "\(whose) — окна встанут на те же места",
             take: StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: source.setID)),
             decline: StatusCallToAction(title: "Не нужно", command: .declineCarryOver(source.setID)))
     }

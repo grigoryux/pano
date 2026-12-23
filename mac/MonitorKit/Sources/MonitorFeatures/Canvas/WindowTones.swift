@@ -3,11 +3,11 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Цвета окна на макете: тело — графит (в светлой теме — почти белое) с едва заметным оттенком своей программы, строка заголовка — тот же
-// оттенок в полный голос. Так окно узнаётся по цвету, а развёрнутые во весь экран окна не превращают макет в пёстрые заплаты.
+// Цвета окна на макете: тело — графит (в светлой теме — белое), как у настоящих окон macOS, а цвет программы живёт в строке заголовка. Так
+// окно узнаётся по цвету, а развёрнутые во весь экран окна не превращают макет в пёстрые заплаты.
 //
 // Цвет считается по восприятию (OKLCH), а не по RGB: при одинаковой светлоте жёлтое, синее и красное окно для глаза одинаково светлые.
-// В HSB тёмно-жёлтое выходило оливковым, а тёмно-красное — бурым и ярче соседей (снимок настоящих мониторов, 24.12.2026).
+// В HSB тёмно-жёлтое выходило оливковым, а тёмно-красное — бурым и ярче соседей. Сравнение на снимках — 24.12.2026.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Цвет, заданный так, как его видит глаз: светлота 0…1, насыщенность (0 — серый, 0,2 — сочный), оттенок в градусах.
@@ -63,11 +63,31 @@ struct PerceivedColor: Equatable {
 /// Цвета окна на макете.
 enum WindowTones {
     static func body(_ tint: IconTint?) -> Tone {
-        Tone(light: shade(tint, lightness: 0.975, chroma: 0.012).color, dark: shade(tint, lightness: 0.285, chroma: 0.016).color)
+        Tone(light: bodyShade(tint, dark: false).color, dark: bodyShade(tint, dark: true).color)
     }
 
     static func title(_ tint: IconTint?) -> Tone {
-        Tone(light: shade(tint, lightness: 0.90, chroma: 0.050).color, dark: shade(tint, lightness: 0.42, chroma: 0.075).color)
+        Tone(light: titleShade(tint, dark: false).color, dark: titleShade(tint, dark: true).color)
+    }
+
+    /// Тело. В темноте холодным программам достаётся чуть их оттенка, тёплым — почти ничего: на графите он выходит бурым.
+    static func bodyShade(_ tint: IconTint?, dark: Bool) -> PerceivedColor {
+        let warm = tint.map { warmth(hue($0)) } ?? 0
+        return dark ? shade(tint, lightness: 0.275, chroma: 0.009 * (1 - 0.8 * warm)) : shade(tint, lightness: 0.985, chroma: 0.005)
+    }
+
+    /// Строка заголовка. Тёплое (красный, оранжевый, жёлтый) — чуть светлее холодного: тёмно-оранжевое глаз читает коричневым.
+    static func titleShade(_ tint: IconTint?, dark: Bool) -> PerceivedColor {
+        let warm = tint.map { warmth(hue($0)) } ?? 0
+        return dark
+            ? shade(tint, lightness: 0.47 + 0.08 * warm, chroma: 0.095 + 0.010 * warm)
+            : shade(tint, lightness: 0.86 + 0.025 * warm, chroma: 0.075)
+    }
+
+    /// Насколько оттенок тёплый: 1 — от красного до янтарного (10…90° круга восприятия), 0 — зелёные, синие и лиловые.
+    static func warmth(_ hue: Double) -> Double {
+        let distance = min(abs(hue - 50), 360 - abs(hue - 50))
+        return max(0, min(1, (70 - distance) / 30))
     }
 
     /// Оттенок программы нужной светлоты. Программа без цвета (чёрно-белый значок) — нейтральная, чуть холодная, как окна macOS.

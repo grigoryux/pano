@@ -4,67 +4,120 @@ import Testing
 @testable import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Блок «Профили» (владелец 09.11.2026) — чистые функции без экрана: строка состояния выбранного профиля, полоса системного вопроса над
+// Блок «Профили» (владелец 09.11.2026) — чистые функции без экрана: строка состояния выбранного профиля, системный вопрос наверху над
 // блоком (одна за раз, не повторяет состояние профиля), «Не вернула N окон» по окну с причиной словами и «Запомненные мониторы» для
 // «Настроек».
 // ═══════════════════════════════════════════════════════════════════════════════
 
-@Suite("Строка профиля: «Включён «Работа» · всё на месте» — что с выбранным профилем, без вопросов системы")
+@Suite("Что с выбранным профилем: «Всё на месте» крупно, «Профиль «Работа»» подписью — без вопросов системы")
 struct ProfileStatusLineTests {
     private let now = MonitorFixtures.referenceNow
+    private let zone = MonitorFixtures.timeZone
 
     private func line(_ status: RestoreStatus, misplaced: Int = 0, returning: Bool = false) -> ProfileStatusLine {
-        ProfileStatusLine.make(status: status, profile: "Работа", misplacedWindows: misplaced, returning: returning)
+        ProfileStatusLine.make(status: status, profile: "Работа", misplacedWindows: misplaced, returning: returning, now: now, timeZone: zone)
     }
 
-    @Test("Всё на месте — зелёная; окна не на месте — оранжевая и «Вернуть» главная; спокойные состояния и после возврата — одинаково")
+    @Test("Всё на месте — зелёная; окна не на месте — оранжевая и «Вернуть» главная; спокойные состояния — одинаково, после возврата — ещё и когда")
     func calm() {
-        for status in [RestoreStatus.idle, .paused, .applied(at: now)] {
-            #expect(line(status) == ProfileStatusLine(text: "Включён «Работа» · всё на месте", tone: .good), "\(status)")
-            #expect(line(status, misplaced: 2) == ProfileStatusLine(text: "Включён «Работа» · 2 окна не на месте", tone: .attention, wantsReturn: true))
+        for status in [RestoreStatus.idle, .paused] {
+            let calm = line(status)
+            #expect(calm.title == "Всё на месте" && calm.detail == "Профиль «Работа»" && calm.tone == .good && calm.main == nil, "\(status)")
         }
-        #expect(line(.idle, misplaced: 1).text == "Включён «Работа» · 1 окно не на месте")
-        #expect(line(.idle, misplaced: 5).text == "Включён «Работа» · 5 окон не на месте")
+        let returned = line(.applied(at: MonitorFixtures.ago(120)))
+        #expect(returned.title == "Всё на месте" && returned.tone == .good)
+        #expect(returned.detail == "Профиль «Работа» · вернула \(RussianText.dayAndClock(MonitorFixtures.ago(120), now: now, timeZone: zone))")
+        #expect(line(.applied(at: nil)).detail == "Профиль «Работа» · вернула только что")
+        for status in [RestoreStatus.idle, .paused, .applied(at: now)] {
+            let moved = line(status, misplaced: 2)
+            #expect(moved.title == "2 окна не на месте" && moved.detail == "Профиль «Работа»", "\(status)")
+            #expect(moved.tone == .attention && moved.main == .restore, "\(status)")
+        }
+        #expect(line(.idle, misplaced: 1).title == "1 окно не на месте")
+        #expect(line(.idle, misplaced: 5).title == "5 окон не на месте")
     }
 
-    @Test("Возвращаю — синяя (и по нажатию, пока слой ещё молчит); вернула не все — «вернула 3 окна из 8», ни одного — «окна не вернулись»; мониторы стоят не так")
+    @Test("Возвращаю — синяя (и по нажатию, пока слой ещё молчит), со счётом, когда он есть; вернула не все — «Вернула 3 окна из 8», ни одного — «Окна не вернулись»; мониторы стоят не так")
     func work() {
-        #expect(line(.restoring(done: 1, total: 9)) == ProfileStatusLine(text: "Включён «Работа» · возвращаю…", tone: .progress))
-        #expect(line(.idle, misplaced: 3, returning: true) == ProfileStatusLine(text: "Включён «Работа» · возвращаю…", tone: .progress),
-                "нажали «Вернуть» — «возвращаю…», а не «3 окна не на месте»")
-        #expect(line(.partial(placed: 3, total: 8, reasons: [])) == ProfileStatusLine(
-            text: "Включён «Работа» · вернула 3 окна из 8", tone: .attention, wantsReturn: true))
-        #expect(line(.partial(placed: 0, total: 5, reasons: [])).text == "Включён «Работа» · окна не вернулись")
-        #expect(line(.layoutDiffers(changes: 2)) == ProfileStatusLine(
-            text: "Включён «Работа» · мониторы стоят не так", tone: .attention, wantsReturn: true))
+        let counting = line(.restoring(done: 1, total: 9))
+        #expect(counting.title == "Возвращаю окна · 1 из 9" && counting.tone == .progress && counting.main == nil)
+        #expect(line(.restoring(done: 0, total: 9)).title == "Возвращаю на места…")
+        let pressed = line(.idle, misplaced: 3, returning: true)
+        #expect(pressed.title == "Возвращаю на места…" && pressed.tone == .progress && pressed.main == nil,
+                "нажали «Вернуть» — «возвращаю», а не «3 окна не на месте»")
+        let partly = line(.partial(placed: 3, total: 8, reasons: []))
+        #expect(partly.title == "Вернула 3 окна из 8" && partly.tone == .attention && partly.main == .restore)
+        #expect(line(.partial(placed: 0, total: 5, reasons: [])).title == "Окна не вернулись")
+        let monitors = line(.layoutDiffers(changes: 2))
+        #expect(monitors.title == "Мониторы стоят не так" && monitors.tone == .attention && monitors.main == .restore)
+        let unwritten = line(.noProfile)
+        #expect(unwritten.title == "Мониторы ещё не запомнены" && unwritten.main == .remember, "положение мониторов запишет «Запомнить»")
     }
 
-    @Test("Вопросы системы (доступ, ожидание мониторов, сбои) говорит полоса сверху — строка только называет профиль, серая; «Вернуть» не главная")
+    @Test("Вопросы системы (доступ, ожидание мониторов, сбои) стоят на том же месте вместо неё — сама она только называет профиль; «Вернуть» не главная")
     func systemStatesOnlyNameTheProfile() {
         let system: [RestoreStatus] = [
             .needsPermission(.notGranted), .needsPermission(.grantedToEarlierBuild), .settling, .assembling(have: 3, want: 4, since: now),
             .incompleteSet(have: 3, want: 4), .failed(.storeCorrupt), .failed(.axUnresponsive), .failed(.displayLayer(reason: "x")),
-            .failed(.displayApplyFailed(reason: "x")), .failed(.windowLayer(reason: "x")), .noProfile,
+            .failed(.displayApplyFailed(reason: "x")), .failed(.windowLayer(reason: "x")),
         ]
         for status in system {
-            #expect(line(status, misplaced: 2) == ProfileStatusLine(text: "Включён «Работа»", tone: .neutral), "\(status)")
+            let quiet = line(status, misplaced: 2)
+            #expect(quiet.title == "Профиль «Работа»" && quiet.detail == nil && quiet.tone == .neutral && quiet.main == nil, "\(status)")
         }
     }
 
-    @Test("Профилей нет — «У этих мониторов пока нет профилей», серая, при любом состоянии")
+    @Test("Профилей нет — «Профилей пока нет» и что сделать, серая, при любом состоянии; синей кнопки нет: шаг — карточка «Новый профиль»")
     func noProfiles() {
         for (_, status) in MonitorFixtures.allStatuses(now: now) {
             let shown = ProfileStatusLine.make(status: status, profile: nil, misplacedWindows: 2, returning: true)
-            #expect(shown == ProfileStatusLine(text: "У этих мониторов пока нет профилей", tone: .neutral), "\(status)")
+            #expect(shown == ProfileStatusLine.noProfiles, "\(status)")
         }
+        #expect(ProfileStatusLine.noProfiles.title == "Профилей пока нет" && ProfileStatusLine.noProfiles.main == nil)
+        #expect(ProfileStatusLine.noProfiles.detail?.contains(NewProfileCard.title) == true, "называет карточку теми же словами")
+    }
+}
+
+@Suite("Крупно наверху — одно: вопрос системы, предложение взять прежние профили или что с профилем; синяя кнопка тоже одна")
+struct DeskHeadlineTests {
+    private let now = MonitorFixtures.referenceNow
+    private let zone = MonitorFixtures.timeZone
+
+    private func headline(_ status: RestoreStatus, misplaced: Int = 0, offer: CarryOverPrompt? = nil) -> DeskHeadline {
+        DeskHeadline.make(
+            banner: SystemBanner.make(status, now: now, timeZone: zone), offer: offer,
+            line: ProfileStatusLine.make(status: status, profile: "Работа", misplacedWindows: misplaced, now: now, timeZone: zone))
     }
 
-    @Test("Строка и полоса не говорят одно и то же: где есть полоса вопроса, строка называет только профиль")
-    func lineAndBannerDoNotRepeat() {
+    private var offer: CarryOverPrompt {
+        CarryOverPrompt.make(CarryOverSource(
+            setID: MonitorFixtures.oldSetID, arrangements: [ArrangementInfo(id: "a", name: "Первая")], sharedScreens: 3))
+    }
+
+    @Test("Старшинство: вопрос системы → прежние профили → что с профилем")
+    func order() {
+        let question = headline(.needsPermission(.notGranted), offer: offer)
+        #expect(question.kind == .question && question.title == SystemBanner.make(.needsPermission(.notGranted), now: now, timeZone: zone)?.title)
+        #expect(question.primary != nil, "ответ на вопрос — кнопкой")
+        let carry = headline(.idle, misplaced: 2, offer: offer)
+        #expect(carry.kind == .offer && carry.title == offer.title && carry.detail == offer.subtitle)
+        #expect(carry.primary == offer.take && carry.secondary == offer.decline)
+        let calm = headline(.idle)
+        #expect(calm.kind == .profile && calm.title == "Всё на месте" && calm.primary == nil && calm.secondary == nil)
+    }
+
+    @Test("Синяя кнопка на странице одна: есть кнопка у вопроса — «Запомнить» и «Вернуть» обычные")
+    func oneBlueButton() {
         for (name, status) in MonitorFixtures.allStatuses(now: now) {
-            guard SystemBanner.make(status, now: now) != nil else { continue }
-            #expect(line(status).text == "Включён «Работа»", "\(name): \(line(status).text)")
+            for misplaced in [0, 2] {
+                for offer in [nil, offer] as [CarryOverPrompt?] {
+                    let shown = headline(status, misplaced: misplaced, offer: offer)
+                    #expect(shown.primary == nil || shown.main == nil, "\(name): \(shown)")
+                }
+            }
         }
+        #expect(headline(.idle, misplaced: 2).main == .restore, "окна не на месте — главная «Вернуть»")
+        #expect(headline(.idle).main == nil, "всё на месте — ни одной")
     }
 }
 
@@ -81,7 +134,7 @@ struct SystemBannerTests {
         SystemBanner.make(status, now: now, timeZone: zone, missing: missing, setup: setup, duplicate: duplicate, appName: appName)
     }
 
-    @Test("Состояние профиля — не вопрос: всё на месте, возвращаю, вернула не всё, мониторы стоят не так, не запомнено — полосы нет")
+    @Test("Состояние профиля — не вопрос: всё на месте, возвращаю, вернула не всё, мониторы стоят не так, не запомнено — вопроса нет")
     func profileStatesHaveNoBanner() {
         for status in [RestoreStatus.idle, .paused, .applied(at: now), .restoring(done: 1, total: 3), .partial(placed: 3, total: 8, reasons: []),
                        .layoutDiffers(changes: 2), .noProfile] {
@@ -169,7 +222,7 @@ struct SystemBannerTests {
         for (name, status) in MonitorFixtures.allStatuses(now: now) {
             guard let shown = banner(status, duplicate: duplicate) else { continue }
             let line = StatusPresenter.present(status, now: now, timeZone: zone, duplicate: duplicate)
-            #expect(shown.title == line.title, "\(name): полоса — то же, о чём строка состояния")
+            #expect(shown.title == line.title, "\(name): вопрос — о том же, о чём строка состояния")
         }
     }
 }
@@ -303,23 +356,25 @@ struct CarryOverPromptTests {
             sharedScreens: 3)
     }
 
-    @Test("Два профиля — оба по имени, один — по имени с «профиль», три и больше — числом; кнопки — «Взять» и «Не нужно» с набором-источником")
+    @Test("Крупно — вопрос; под ним чьи профили: два — оба по имени, один — по имени, три и больше — числом; кнопки — «Взять» и «Не нужно» с набором-источником")
     func wording() {
         let two = CarryOverPrompt.make(source(["Первая", "Вторая"]))
-        #expect(two.title == "От прежних мониторов остались «Первая» и «Вторая»")
-        #expect(two.subtitle == "Взять их сюда? Окна встанут на те же места.")
+        #expect(two.title == "Взять прежние профили?")
+        #expect(two.subtitle == "«Первая» и «Вторая» остались от прежних мониторов — окна встанут на те же места")
         #expect(two.take == StatusCallToAction(title: "Взять", command: .carryOverArrangements(from: F.oldSetID)))
         #expect(two.decline == StatusCallToAction(title: "Не нужно", command: .declineCarryOver(F.oldSetID)))
         let one = CarryOverPrompt.make(source(["Работа"]))
-        #expect(one.title == "От прежних мониторов остался профиль «Работа»" && one.subtitle == "Взять его сюда? Окна встанут на те же места.")
-        #expect(CarryOverPrompt.make(source(["А", "Б", "В"])).title == "От прежних мониторов остались 3 профиля")
+        #expect(one.title == "Взять прежний профиль?")
+        #expect(one.subtitle == "«Работа» остался от прежних мониторов — окна встанут на те же места")
+        #expect(CarryOverPrompt.make(source(["А", "Б", "В"])).subtitle == "3 профиля остались от прежних мониторов — окна встанут на те же места")
+        #expect(CarryOverPrompt.make(source(["А", "Б", "В", "Г", "Д"])).subtitle.hasPrefix("5 профилей осталось от"))
     }
 
     @Test("Модель: предложение — пока есть что брать; про второй вход не решено или уже решено — предложения нет")
     @MainActor
     func model() {
         let carry = AppModel.showcase { $0.newMonitors(.carry) }
-        #expect(carry.carryOverPrompt?.title == "От прежних мониторов остались «Первая» и «Вторая»")
+        #expect(carry.carryOverPrompt?.title == "Взять прежние профили?")
         #expect(AppModel.showcase { $0.newMonitors(.duplicate) }.carryOverPrompt == nil)
         #expect(AppModel.showcase { $0.newMonitors(.carried) }.carryOverPrompt == nil, "взяли — предлагать нечего")
         #expect(AppModel.showcase { _ in }.carryOverPrompt == nil, "у этих мониторов свои профили")

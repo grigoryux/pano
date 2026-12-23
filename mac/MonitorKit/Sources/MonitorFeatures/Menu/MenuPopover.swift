@@ -36,7 +36,7 @@ public struct MenuPopover: View {
             PopoverArrangementChips(model: model)
             HeroButtons(model: model, expands: true)
             hairline
-            AutoRestoreSwitch(model: model, switchOnRight: true)
+            AutoRestoreSwitch(model: model)
             brightnessSection
             if let last = spec.lastAction, let action = model.lastAction, last.tone != .good, last.tone != .neutral {
                 lastActionLine(last, action: action)

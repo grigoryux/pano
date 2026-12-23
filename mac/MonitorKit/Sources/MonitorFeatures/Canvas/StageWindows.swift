@@ -3,8 +3,9 @@ import MonitorCore
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Какое окно где нарисовано на макете: рамка внутри экрана своего монитора, место значка в видимой части окна, переднее ли оно. Одно и
-// то же у макета на странице, у малого макета в панели из строки меню и у картинки профиля. Чистая функция: тест проверяет, что окна
-// не выходят за экраны, а наведение на «Вернуть» переставляет те же самые окна (номера не меняются — окно едет, а не мигает).
+// то же у макета на странице, у малого макета в панели из строки меню, у картинки профиля и у картинок рабочих столов. Чистая функция: тест
+// проверяет, что окна не выходят за экраны, а наведение на «Вернуть» переставляет те же самые окна (номера не меняются — окно едет, а не
+// мигает).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Окно на макете, в точках макета.
@@ -31,12 +32,21 @@ enum StageWindows {
         var cap: CGFloat
         var minimum: CGFloat
 
+        /// Сторона значка в окне такого размера. Маленькому окну положена бы доля мельче читаемого — берётся самый мелкий читаемый, если он
+        /// помещается с полями: пустая плашка не говорит, чьё это окно.
+        func side(_ window: CGRect) -> CGFloat {
+            let short = min(window.width, window.height)
+            return min(max(short * share, min(minimum, short * 0.8)), cap)
+        }
+
         /// Макет на странице: у развёрнутого окна значок крупный — по нему монитор и читается.
-        static let stage = IconSize(share: 0.40, cap: 76, minimum: 11)
+        static let stage = IconSize(share: 0.40, cap: 120, minimum: 11)
         /// Малый макет в панели из строки меню.
         static let small = IconSize(share: 0.5, cap: 26, minimum: 8)
         /// Картинка профиля.
-        static let picture = IconSize(share: 0.55, cap: 20, minimum: 8)
+        static let picture = IconSize(share: 0.55, cap: 22, minimum: 6)
+        /// Картинка рабочего стола в модуле монитора.
+        static let thumb = IconSize(share: 0.56, cap: 16, minimum: 6)
     }
 
     /// Мельче этого окно на макете не видно.
@@ -44,20 +54,23 @@ enum StageWindows {
 
     /// Окна показанных столов, сзади наперёд.
     /// - Parameters:
+    ///   - devices: мониторы, на которых рисуем: весь макет или один экран (картинка рабочего стола).
     ///   - desktop: какой стол показывает монитор (`nil` — столы неизвестны: видны все его окна).
     ///   - returning: мышь над «Вернуть» — окна, которые сдвинутся, стоят уже там, куда встанут.
     static func make(
-        canvas: MonitorsCanvasModel, layout: StageLayout, desktop: (SlotID) -> String?, returning: Bool = false, icons: IconSize = .stage
+        canvas: MonitorsCanvasModel, devices: [StageLayout.Device], desktop: (SlotID) -> String?, returning: Bool = false,
+        icons: IconSize = .stage
     ) -> [StageWindow] {
         var targets: [SlotID: [(order: Int, window: StageWindow)]] = [:]
-        for device in layout.devices where device.monitor.presence == .active {
+        for device in devices where device.monitor.presence == .active {
             let desktopID = desktop(device.id)
             let isFullScreen = canvas.desktops(for: device.id)?.desktop(desktopID)?.kind == .fullScreen
             for window in canvas.desks.windows(on: device.id, desktopID: desktopID) {
                 var shown = window
                 var target = device
                 if returning, let ghostID = window.misplacedGhostID, let ghost = canvas.ghosts.first(where: { $0.id == ghostID }),
-                   let frame = canvas.globalFrame(of: ghost), let place = layout.device(ghost.slot), place.monitor.presence == .active {
+                   let frame = canvas.globalFrame(of: ghost), let place = devices.first(where: { $0.id == ghost.slot }),
+                   place.monitor.presence == .active {
                     shown.frame = frame
                     shown.slot = ghost.slot
                     target = place
@@ -68,7 +81,7 @@ enum StageWindows {
                 targets[target.id, default: []].append((window.order, item))
             }
         }
-        return layout.devices.flatMap { device -> [StageWindow] in
+        return devices.flatMap { device -> [StageWindow] in
             // Порядок наложения общий для всех экранов: переехавшее окно встаёт среди чужих на своё место.
             var windows = (targets[device.id] ?? []).enumerated()
                 .sorted { ($0.element.order, $1.offset) > ($1.element.order, $0.offset) }
@@ -95,8 +108,7 @@ enum StageWindows {
     /// Значок каждого окна — в видимой части; под подписью, которая стоит внутри экрана, он не прячется.
     static func withIcons(_ windows: [StageWindow], size: IconSize, under caption: CGRect? = nil) -> [StageWindow] {
         let spots = IconPlacement.spots(
-            for: windows.map(\.rect), maxSize: { min(min($0.width, $0.height) * size.share, size.cap) }, minSize: size.minimum,
-            overlays: caption.map { [$0] } ?? [])
+            for: windows.map(\.rect), maxSize: size.side, minSize: size.minimum, overlays: caption.map { [$0] } ?? [])
         return zip(windows, spots).map { window, spot in
             var copy = window
             copy.icon = spot

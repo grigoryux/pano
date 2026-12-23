@@ -23,6 +23,8 @@ public extension EnvironmentValues {
     @Entry var liveAnimations: Bool = true
     /// Вид рисуется в PNG (`ImageRenderer`): стекло рисуется имитацией, AppKit-элементы не ставятся.
     @Entry var staticRender: Bool = false
+    /// Снимок настоящего окна в PNG: всё настоящее, кроме стекла, — его на такой снимок не попадает, и вместо него рисованный двойник.
+    @Entry var drawnGlass: Bool = false
 }
 
 public extension View {

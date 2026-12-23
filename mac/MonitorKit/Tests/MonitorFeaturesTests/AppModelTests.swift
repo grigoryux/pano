@@ -96,7 +96,7 @@ struct AppModelTests {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
         #expect(rig.model.status == .needsPermission(.notGranted))
-        #expect(rig.model.systemBanner?.primary?.command == .requestPermission, "полоса над профилями: «Выдать доступ…»")
+        #expect(rig.model.systemBanner?.primary?.command == .requestPermission, "наверху страницы: «Выдать доступ…»")
 
         rig.model.perform(.openAccessibilitySettings)
         #expect(rig.permissions.settingsOpenCount == 1)
@@ -625,7 +625,7 @@ struct AppModelTests {
         rig.model.stop()
     }
 
-    @Test("Право выдали прямо в «Системных настройках», а окно открыто на главной: полоса «Нужен доступ к окнам» уходит сама")
+    @Test("Право выдали прямо в «Системных настройках», а окно открыто на главной: «Нужен доступ к окнам» уходит само")
     func permissionRecheckedWhileWindowIsOpen() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()

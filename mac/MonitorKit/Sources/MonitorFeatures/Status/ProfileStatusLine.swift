@@ -1,55 +1,100 @@
 import Foundation
+import MonitorDesign
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Строка состояния блока «Профили» (решение владельца 09.11.2026): какой профиль включён и что с ним сейчас — «Включён «Работа» · всё
-// на месте». Чистая функция от общего состояния, числа сдвинутых окон и того, идёт ли возврат по нажатию.
+// Что с выбранным профилем — крупной строкой наверху страницы: «Всё на месте», «2 окна не на месте», «Вернула 4 окна из 9», а под ней —
+// какой профиль и когда вернула. Чистая функция от общего состояния, числа сдвинутых окон и того, идёт ли возврат по нажатию.
 //
-// Вопросы системы — доступ к окнам, ожидание мониторов, сбои, DisplayLink, «не узнан», «подключён дважды» — говорит полоса над блоком
-// (`SystemBanner`): строка их не повторяет и в такие минуты называет только профиль.
+// Вопросы системы — доступ к окнам, ожидание мониторов, сбои, DisplayLink, «не узнан», «подключён дважды» — стоят на том же месте вместо
+// неё (`DeskHeadline`): в такие минуты о профиле сказать нечего.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 public struct ProfileStatusLine: Sendable, Equatable {
-    /// «Включён «Работа» · всё на месте»; профилей нет — «У этих мониторов пока нет профилей».
-    public var text: String
-    /// Цвет точки: зелёный — всё на месте, оранжевый — что-то не на месте, синий — возвращаю, серый — профилей нет или говорит полоса.
-    public var tone: StatusTone
-    /// Что-то не на месте, и «Вернуть» это поправит: «Вернуть» — главная (синяя) кнопка блока.
-    public var wantsReturn: Bool
-
-    public init(text: String, tone: StatusTone, wantsReturn: Bool = false) {
-        self.text = text
-        self.tone = tone
-        self.wantsReturn = wantsReturn
+    /// Какая из главных кнопок заметная (синяя): та, что поправит состояние.
+    public enum Main: Sendable, Equatable {
+        case remember
+        case restore
     }
 
-    /// Профилей у этих мониторов нет.
-    public static let noProfiles = ProfileStatusLine(text: "У этих мониторов пока нет профилей", tone: .neutral)
+    /// Состояние в несколько слов: «Всё на месте».
+    public var title: String
+    /// «Профиль «Работа» · вернула сегодня в 23:20».
+    public var detail: String?
+    /// Значок состояния (SF Symbols).
+    public var symbol: String
+    /// Цвет значка: зелёный — всё на месте, оранжевый — что-то не на месте, синий — возвращаю, серый — профилей нет.
+    public var tone: StatusTone
+    public var main: Main?
+    /// Сказано, что окна не на месте: оранжевые кольца на макете подписи уже не требуют.
+    public var explainsRings: Bool
+
+    public init(
+        title: String, detail: String? = nil, symbol: String, tone: StatusTone, main: Main? = nil, explainsRings: Bool = false
+    ) {
+        self.title = title
+        self.detail = detail
+        self.symbol = symbol
+        self.tone = tone
+        self.main = main
+        self.explainsRings = explainsRings
+    }
+
+    /// Профилей у этих мониторов нет: запомнить — карточкой «Новый профиль».
+    public static let noProfiles = ProfileStatusLine(
+        title: "Профилей пока нет", detail: "Расставьте окна и нажмите «Новый профиль»", symbol: PanoIcon.profiles, tone: .neutral)
 
     /// - Parameters:
     ///   - profile: имя выбранного профиля; `nil` — профилей у этих мониторов нет.
-    ///   - misplacedWindows: окна открытых столов не на своих местах (оранжевые рамки на схеме, `DesksSnapshot.misplacedOnOpenDesktops`).
+    ///   - misplacedWindows: окна открытых столов не на своих местах (оранжевые рамки на макете, `DesksSnapshot.misplacedOnOpenDesktops`).
     ///   - returning: идёт возврат по нажатию («Вернуть», нажатие на карточку) — слой может ещё не сказать «возвращаю».
-    public static func make(status: RestoreStatus, profile: String?, misplacedWindows: Int = 0, returning: Bool = false) -> ProfileStatusLine {
+    ///   - now: «сейчас» — от него «сегодня в 23:20».
+    public static func make(
+        status: RestoreStatus, profile: String?, misplacedWindows: Int = 0, returning: Bool = false, now: Date = Date(),
+        timeZone: TimeZone = .current
+    ) -> ProfileStatusLine {
         guard let profile else { return noProfiles }
-        let head = "Включён «\(profile)»"
-        func line(_ state: String, _ tone: StatusTone, wantsReturn: Bool = false) -> ProfileStatusLine {
-            ProfileStatusLine(text: "\(head) · \(state)", tone: tone, wantsReturn: wantsReturn)
+        let name = "Профиль «\(profile)»"
+        if returning {
+            if case .restoring(let done, let total) = status, done > 0 { return progress(done, total, name: name) }
+            return progress(0, 0, name: name)
         }
-        if returning { return line("возвращаю…", .progress) }
         switch status {
-        case .restoring:
-            return line("возвращаю…", .progress)
+        case .restoring(let done, let total):
+            return progress(done, total, name: name)
         case .partial(let placed, let total, _):
-            let state = placed > 0 ? "вернула \(RussianText.windows(placed)) из \(total)" : "окна не вернулись"
-            return line(state, .attention, wantsReturn: true)
+            let title = placed > 0 ? "Вернула \(RussianText.windows(placed)) из \(total)" : "Окна не вернулись"
+            return ProfileStatusLine(title: title, detail: name, symbol: attention, tone: .attention, main: .restore)
         case .layoutDiffers:
-            return line("мониторы стоят не так", .attention, wantsReturn: true)
+            return ProfileStatusLine(
+                title: "Мониторы стоят не так", detail: name, symbol: "arrow.left.arrow.right.circle.fill", tone: .attention, main: .restore)
         case .idle, .paused, .applied:
-            guard misplacedWindows > 0 else { return line("всё на месте", .good) }
-            return line("\(RussianText.windows(misplacedWindows)) не на месте", .attention, wantsReturn: true)
-        case .needsPermission, .settling, .assembling, .incompleteSet, .noProfile, .failed:
-            // Говорит полоса вопроса над блоком (или, у «не запомнено», сам блок): строка называет только профиль.
-            return ProfileStatusLine(text: head, tone: .neutral)
+            guard misplacedWindows == 0 else {
+                return ProfileStatusLine(
+                    title: "\(RussianText.windows(misplacedWindows)) не на месте", detail: name, symbol: attention, tone: .attention,
+                    main: .restore, explainsRings: true)
+            }
+            var detail = name
+            if case .applied(let at) = status {
+                detail += " · вернула " + (at.map { RussianText.dayAndClock($0, now: now, timeZone: timeZone) } ?? "только что")
+            }
+            return ProfileStatusLine(title: "Всё на месте", detail: detail, symbol: "checkmark.circle.fill", tone: .good)
+        case .noProfile:
+            // Окна в профиле есть, а положение мониторов не записано (файл потерялся): «Запомнить» запишет и его.
+            return ProfileStatusLine(
+                title: "Мониторы ещё не запомнены", detail: "\(name) · нажмите «Запомнить»", symbol: attention, tone: .attention,
+                main: .remember)
+        case .needsPermission, .settling, .assembling, .incompleteSet, .failed:
+            // На этом месте стоит вопрос системы (`SystemBanner`).
+            return ProfileStatusLine(title: name, symbol: PanoIcon.profiles, tone: .neutral)
         }
+    }
+
+    private static let attention = "exclamationmark.circle.fill"
+
+    /// «Возвращаю на места…», а когда слой уже считает — «Возвращаю окна · 3 из 9».
+    private static func progress(_ done: Int, _ total: Int, name: String) -> ProfileStatusLine {
+        ProfileStatusLine(
+            title: done > 0 ? "Возвращаю окна · \(RussianText.outOf(done, total))" : "Возвращаю на места…", detail: name,
+            symbol: "arrow.counterclockwise.circle.fill", tone: .progress)
     }
 }

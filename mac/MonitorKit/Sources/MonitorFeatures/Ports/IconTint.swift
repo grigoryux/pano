@@ -2,11 +2,12 @@ import AppKit
 import MonitorDesign
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Цвет программы по её значку: окно на макете — ровная плашка приглушённого цвета своего значка, поэтому Telegram, Figma и Почта
-// узнаются ещё до того, как глаз доберётся до самого значка. Чёрно-белый значок цвета не даёт — окно остаётся нейтральным.
+// Цвет программы по её значку: строка заголовка окна на макете — приглушённого цвета своего значка, поэтому мессенджер, почта и заметки
+// узнаются ещё до того, как глаз доберётся до самого значка. Чёрно-белый и пёстрый значок цвета не даёт — окно остаётся нейтральным.
 //
 // Чистый расчёт: точки значка раскладываются по кругу оттенков (24 дольки), вес точки — насколько она цветная, яркая и непрозрачная;
-// главный цвет — самая тяжёлая долька вместе с соседями. Мало цветного (`minimumShare`) — цвета нет.
+// главный цвет — самая тяжёлая долька вместе с соседями. Мало цветного (`minimumShare`) или цветов несколько поровну
+// (`minimumFocus`) — цвета нет.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Главный цвет значка: оттенок и насыщенность от 0 до 1.
@@ -22,6 +23,9 @@ public struct IconTint: Equatable, Sendable {
     static let slices = 24
     /// Какая часть значка должна быть цветной.
     static let minimumShare = 0.08
+    /// Какая часть цветного должна приходиться на главный цвет. Замер по значкам системы и частых программ (24.12.2026): у одноцветных —
+    /// от 0,69, у пёстрых (браузер из четырёх цветов, «Фото», «Карты») — до 0,48: взять у такого один цвет значило бы угадывать.
+    static let minimumFocus = 0.6
 
     /// - Parameter pixels: точки значка подряд, по четыре байта: красный, зелёный, синий, непрозрачность (умноженная).
     static func dominant(_ pixels: [UInt8]) -> IconTint? {
@@ -53,12 +57,14 @@ public struct IconTint: Equatable, Sendable {
         }
         guard opaque > 0, colourful / opaque >= minimumShare else { return nil }
         func around(_ slice: Int) -> [Int] { [(slice + slices - 1) % slices, slice, (slice + 1) % slices] }
-        guard let best = (0..<slices).max(by: { lhs, rhs in
+        // Середина группы — сама тяжёлая: иначе красный и жёлтый по краям пустой дольки сложились бы в оранжевый, которого в значке нет.
+        let peaks = (0..<slices).filter { slice in weights[slice] > 0 && around(slice).allSatisfy { weights[$0] <= weights[slice] } }
+        guard let best = peaks.max(by: { lhs, rhs in
             around(lhs).reduce(0) { $0 + weights[$1] } < around(rhs).reduce(0) { $0 + weights[$1] }
         }) else { return nil }
         let group = around(best)
         let total = group.reduce(0) { $0 + weights[$1] }
-        guard total > 0 else { return nil }
+        guard total > 0, total / weights.reduce(0, +) >= minimumFocus else { return nil }
         let x = group.reduce(0) { $0 + vectors[$1].x }
         let y = group.reduce(0) { $0 + vectors[$1].y }
         var hue = atan2(y, x) / (2 * .pi)

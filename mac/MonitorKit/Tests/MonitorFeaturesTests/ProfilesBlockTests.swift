@@ -7,7 +7,7 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 // Модель блока «Профили» (владелец 09.11.2026) на подставных службах: «Новый профиль» (имя по умолчанию — мужского рода), «Запомнить
 // сюда» (выбрать без движения окон и запомнить), список «Не вернула N окон» после «Вернуть» (всплывающим сообщением итог не повторяется),
-// «куда встанут окна», пока мышь над «Вернуть», строка профиля и полоса вопроса, имена программ из системы.
+// «куда встанут окна», пока мышь над «Вернуть», строка профиля и вопрос наверху, имена программ из системы.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
@@ -226,7 +226,7 @@ struct ProfilesBlockTests {
 
     // MARK: Куда встанут окна — мышь над «Вернуть»
 
-    @Test("Мышь над «Вернуть»: через 0,3 с — сухой прогон и разница мониторов, схема показывает, куда встанут окна; мышь ушла — убрано")
+    @Test("Мышь над «Вернуть»: через 0,3 с — сухой прогон и разница мониторов, макет показывает, куда встанут окна; мышь ушла — убрано")
     func hoverShowsThenHides() async {
         let rig = ModelRig()
         await rig.start()
@@ -314,31 +314,32 @@ struct ProfilesBlockTests {
         #expect(rig.model.preview == nil, "ушедшая мышь — показанного нет")
     }
 
-    // MARK: Строка профиля и полоса вопроса
+    // MARK: Крупная строка наверху
 
-    @Test("Модель: строка профиля — по выбранному профилю и окнам открытых столов (пока окно открыто); полоса — вопрос системы с именем программы")
-    func lineAndBannerFromTheModel() {
+    @Test("Модель: крупно — по выбранному профилю и окнам открытых столов (пока окно открыто), вместо него — вопрос системы с именем программы или прежние профили")
+    func headlineFromTheModel() {
         let calm = AppModel.showcase { _ in }
-        #expect(calm.profileStatus.text == "Включён «Работа» · 2 окна не на месте", "у заготовки две оранжевые рамки на открытых столах")
-        #expect(calm.profileStatus.tone == .attention && calm.profileStatus.wantsReturn)
+        #expect(calm.headline.title == "2 окна не на месте", "у заготовки две оранжевые рамки на открытых столах")
+        #expect(calm.headline.detail == "Профиль «Работа»")
+        #expect(calm.headline.tone == .attention && calm.headline.main == .restore && calm.headline.kind == .profile)
         #expect(calm.systemBanner == nil)
         let hidden = AppModel.showcase { $0.windowVisible = false }
-        #expect(hidden.profileStatus.text == "Включён «Работа» · всё на месте", "окно закрыто — числа сдвинутых окон нет (как у строки состояния)")
+        #expect(hidden.headline.title == "Всё на месте", "окно закрыто — числа сдвинутых окон нет (как у строки состояния)")
         let busy = AppModel.showcase {
             $0.activity = .applyingArrangement
             $0.applyingArrangement = ArrangementApply(id: "arr-edit", kind: .switching)
         }
-        #expect(busy.profileStatus.text == "Включён «Работа» · возвращаю…")
+        #expect(busy.headline.title == "Возвращаю на места…" && busy.headline.main == nil)
         let empty = AppModel.showcase { $0.noArrangements() }
-        #expect(empty.profileStatus == ProfileStatusLine.noProfiles)
+        #expect(empty.profileStatus == ProfileStatusLine.noProfiles && empty.headline.title == ProfileStatusLine.noProfiles.title)
         let earlier = AppModel.showcase { $0.setStatus(.needsPermission(.grantedToEarlierBuild)) }
         earlier.appName = "PANO (dev)"
-        #expect(earlier.systemBanner?.subtitle == "macOS сбросила его после обновления: выключите и снова включите PANO (dev) в списке")
-        #expect(earlier.profileStatus.text == "Включён «Работа»", "о доступе говорит полоса — строка не повторяет")
+        #expect(earlier.headline.kind == .question)
+        #expect(earlier.headline.detail == "macOS сбросила его после обновления: выключите и снова включите PANO (dev) в списке")
         let duplicate = AppModel.showcase { $0.newMonitors(.duplicate) }
-        #expect(duplicate.systemBanner?.title == "TriFold-M подключён дважды" && duplicate.systemBanner?.secondary?.title == "Это другой монитор")
+        #expect(duplicate.headline.title == "TriFold-M подключён дважды" && duplicate.headline.secondary?.title == "Это другой монитор")
         let carry = AppModel.showcase { $0.newMonitors(.carry) }
-        #expect(carry.systemBanner == nil, "профили прежних мониторов предлагает блок «Профили», не полоса")
+        #expect(carry.systemBanner == nil && carry.headline.kind == .offer, "профили прежних мониторов — предложением, не вопросом системы")
         #expect(carry.carryOverSource?.setID == F.oldSetID && carry.profileStatus == ProfileStatusLine.noProfiles)
     }
 

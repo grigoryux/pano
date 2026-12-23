@@ -34,8 +34,10 @@ public enum PanoIcon {
     public static let fullScreen = "arrow.up.left.and.arrow.down.right"
     /// «Перезапустить» (поверх стоит новая сборка).
     public static let relaunch = "arrow.clockwise.circle.fill"
-    /// Закрыть панель или сообщение.
+    /// Закрыть панель или сообщение, отменить набранное имя.
     public static let close = "xmark.circle.fill"
+    /// Сохранить набранное имя.
+    public static let confirm = "checkmark.circle.fill"
     /// Окно (запасной знак, когда у приложения нет значка).
     public static let window = "macwindow"
     /// Действие идёт.
@@ -50,7 +52,7 @@ public enum PanoIcon {
     /// Все значки словаря — для проверки, что каждый есть в системе.
     public static let all: [String] = [
         remember, restore, undo, profiles, settings, access, openWindow, quit,
-        brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, window, busy, resolution, displayLink,
+        brightnessLow, brightnessHigh, builtInDisplay, externalDisplay, fullScreen, relaunch, close, confirm, window, busy, resolution, displayLink,
         duplicate,
     ]
 }

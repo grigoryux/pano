@@ -3,86 +3,9 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Общие части страницы и панели из строки меню: главные кнопки «Запомнить» и «Вернуть» (системные крупные; заметная — та, что сейчас
-// главная), «Отменить» словом в строке о возврате, переключатель «Возвращать после сна» и раздел «Сейчас на мониторах» — схема на
-// подложке, под ней — что значит оранжевое и, пока мышь над «Вернуть», что сделает «Вернуть» с мониторами.
+// Общие действия страницы и панели из строки меню: главные кнопки «Запомнить» и «Вернуть» (стеклянные; заметная — та, что сейчас
+// главная), «Отменить» словом в строке о возврате и переключатель «Возвращать после сна».
 // ═══════════════════════════════════════════════════════════════════════════════
-
-/// «Сейчас на мониторах»: экраны, окна открытого стола, а пока мышь над «Вернуть» — куда встанут окна (пунктир) и что сдвинется у
-/// мониторов. Переключателя и «Что изменится» здесь нет: переключатель — в блоке «Профили», «что изменится» — наведением на «Вернуть».
-struct CanvasSection: View {
-    let model: AppModel
-
-    var body: some View {
-        PageSection(title: "Сейчас на мониторах", trailing: screensCount, trailingFrameID: "desk.screensCount") {
-            VStack(alignment: .leading, spacing: 10) {
-                MonitorsCanvas(
-                    canvas: model.canvas, now: model.now, icons: model.icons, wallpapers: model.wallpapers, dimming: model.settings.dimming,
-                    limits: 220...520, unrecognized: model.unrecognizedSlot,
-                    viewedDesktops: model.viewedDesktops,
-                    returning: model.preview != nil,
-                    onDropGhost: { id, placement in model.dropGhost(id, at: placement) }
-                )
-                DeskFooter(model: model)
-            }
-        }
-        .motion(Motion.appear, value: model.preview)
-    }
-
-    /// «Подключено 3 из 4 мониторов» — когда не все на месте, а полоса над профилями об этом не говорит (ждём монитор, неполный набор).
-    private var screensCount: String? {
-        let canvas = model.canvas
-        guard !DeskFooter.statusSaysWaiting(model.status), !canvas.monitors.isEmpty, canvas.connectedCount < canvas.monitors.count else {
-            return nil
-        }
-        return "Подключено \(RussianText.monitorsOutOf(canvas.connectedCount, canvas.monitors.count))"
-    }
-}
-
-/// Под схемой: что значит оранжевое (только когда такие окна есть) и, пока мышь над «Вернуть», что «Вернуть» сделает с мониторами.
-struct DeskFooter: View {
-    let model: AppModel
-
-    var body: some View {
-        let misplaced = model.canvas.desks.misplacedOnOpenDesktops
-        let previewing = model.preview != nil
-        let layout = model.preview?.layout.flatMap { $0.isEmpty ? nil : PreviewPresenter.layoutLines($0) } ?? []
-        if misplaced > 0 || !layout.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                if misplaced > 0 {
-                    // Окна в оранжевой рамке: сохранённое место этих окон другое, чем нынешнее (только открытые столы — до окон
-                    // неоткрытого «Вернуть» не дотянется). Значок — та же рамка, что на схеме (точка читалась как индикатор записи), пока
-                    // видно, куда встанут окна, — пунктирная, как место, куда встанет окно.
-                    HintLine(text: Self.misplacedHint(misplaced, preview: previewing), symbol: previewing ? "square.dashed" : "square", tone: Palette.orange)
-                        .registerFrame("desk.misplacedHint")
-                }
-                ForEach(layout) { line in
-                    HintLine(text: line.text, symbol: line.symbol, tone: line.tone.palette)
-                }
-            }
-        }
-    }
-
-    /// Ждём монитор или набор неполный — сколько подключено, уже говорит полоса над профилями.
-    static func statusSaysWaiting(_ status: RestoreStatus) -> Bool {
-        switch status {
-        case .assembling, .incompleteSet: true
-        default: false
-        }
-    }
-
-    /// Что значит оранжевое на схеме: рамка — окно не на месте; пока мышь над «Вернуть», пунктир — куда встанет окно. «Его можно
-    /// перетащить» здесь не обещаем: мышь, уведённая к пунктиру, уходит с «Вернуть», и пунктира не становится.
-    static func misplacedHint(_ count: Int, preview: Bool) -> String {
-        let one = RussianText.plural(count, one: true, few: false, many: false)
-        if preview {
-            return one ? "Пунктир — куда встанет окно" : "Пунктир — куда встанут окна"
-        }
-        return "Оранжевая рамка — окно не на месте"
-    }
-}
-
-// MARK: - Действия
 
 /// «Запомнить» и «Вернуть» в панели из строки меню: системные кнопки, делят ширину поровну. Отмена возврата — не здесь, а словом
 /// «Отменить» в строке «Вернула …» (`SubtitleWithUndo`): рядом с «Вернуть» она читалась как вторая кнопка того же.
@@ -122,7 +45,7 @@ struct HeroButtons: View {
     }
 }
 
-/// Главная кнопка — системная крупная: значок и название; пока действие идёт — «Запоминаю…».
+/// Главная кнопка — стеклянная крупная: значок и название; пока действие идёт — «Запоминаю…».
 struct HeroButton: View {
     let model: AppModel
     let command: AppCommand
@@ -136,23 +59,21 @@ struct HeroButton: View {
     var body: some View {
         let busy = model.activity == activity
         let enabled = model.availability.isEnabled(command) && (model.activity == nil || busy)
-        let button = Button {
+        Button {
             model.perform(command)
         } label: {
             Label(busy ? activity.title : title, systemImage: busy ? PanoIcon.busy : symbol)
                 .labelStyle(.titleAndIcon)
                 .lineLimit(1)
                 .frame(maxWidth: expands ? .infinity : nil)
+                // Значки разной высоты, а стеклянная кнопка растёт по содержимому: без общей высоты соседние разнились бы на полточки.
+                .frame(height: 18)
         }
-        .controlSize(.large)
+        .buttonStyle(.panoGlass(prominent: prominent))
+        .controlSize(.extraLarge)
         .disabled(!enabled)
         .help(helpText)
         .registerFrame("action.\(command.testName)")
-        if prominent {
-            button.buttonStyle(.borderedProminent)
-        } else {
-            button.buttonStyle(.bordered)
-        }
     }
 
     /// Профилей несколько — видно, какой обновит «Запомнить» и какой вернёт «Вернуть» (выбранный), до нажатия, а не из итога после.
@@ -225,39 +146,38 @@ struct UndoLink: View {
 }
 
 /// «Возвращать после сна»: переключатель автовосстановления. Прежнее «Возвращать само» не говорило, что возвращается и когда (владелец
-/// 22.10.2026: «не доходит, что это»): заголовок — когда, подпись — что и как (по выбранному профилю).
+/// 22.10.2026: «не доходит, что это»): заголовок — когда, пояснение — что и как (по выбранному профилю).
 struct AutoRestoreSwitch: View {
     let model: AppModel
-    /// Переключатель справа от подписи (панель из строки меню); по умолчанию слева, как на странице.
-    var switchOnRight = false
+    /// Одной строкой под главными кнопками страницы: пояснение — при наведении. Иначе (панель из строки меню) — под заголовком.
+    var compact = false
 
     var body: some View {
         let binding = Binding(
             get: { model.settings.autoRestore },
             set: { model.perform(.setAutoRestore($0)) }
         )
-        let enabled = model.availability.autoRestore
-        let toggle = Toggle(Self.title, isOn: binding)
-            .labelsHidden()
-            .toggleStyle(PanoSwitchStyle())
-            .controlSize(switchOnRight ? .small : .regular)
-            .disabled(!enabled)
-            .registerFrame("action.autoRestore.switch")
         HStack(spacing: 10) {
-            if !switchOnRight { toggle }
             VStack(alignment: .leading, spacing: 1) {
                 Text(Self.title)
-                    .font(.system(size: 13, weight: .medium))
-                Text(Self.subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 13, weight: compact ? .regular : .medium))
+                    .foregroundStyle(compact ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                if !compact {
+                    Text(Self.subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            if switchOnRight {
-                Spacer(minLength: 8)
-                toggle
-            }
+            if !compact { Spacer(minLength: 8) }
+            Toggle(Self.title, isOn: binding)
+                .labelsHidden()
+                .toggleStyle(PanoSwitchStyle())
+                .controlSize(.small)
+                .disabled(!model.availability.autoRestore)
+                .registerFrame("action.autoRestore.switch")
         }
+        .help(compact ? Self.subtitle : "")
         .registerFrame("action.autoRestore")
         .accessibilityElement(children: .contain)
     }

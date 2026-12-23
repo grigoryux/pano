@@ -30,7 +30,7 @@ struct WindowToolbarSpecTests {
     }
 
     @MainActor
-    @Test("Доступ к окнам в шапке не виден ни в каком состоянии: он — полосой над профилями и строкой в «Настройках»")
+    @Test("Доступ к окнам в шапке не виден ни в каком состоянии: он — вопросом наверху страницы и строкой в «Настройках»")
     func accessIsNotInTheHeader() {
         for permission in PermissionState.allCases {
             let model = AppModel.showcase { $0.permission = permission }

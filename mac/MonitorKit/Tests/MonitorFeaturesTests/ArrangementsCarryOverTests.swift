@@ -74,7 +74,7 @@ struct ArrangementsCarryOverTests {
 
     // MARK: Предложение
 
-    @Test("Новые мониторы: предложены «Первая» и «Вторая» прежних — один раз, вопросом в блоке «Профили» («Взять» / «Не нужно»); пунктирных карточек и капсул нет")
+    @Test("Новые мониторы: предложены «Первая» и «Вторая» прежних — один раз, вопросом наверху («Взять» / «Не нужно»); пунктирных карточек и капсул нет")
     func offersTheCarryOver() async throws {
         let rig = replacedRig()
         await rig.start()
@@ -83,7 +83,8 @@ struct ArrangementsCarryOverTests {
         let source = try #require(rig.model.carryOverSource)
         #expect(source.setID == F.oldSetID && source.arrangements.map(\.name) == ["Первая", "Вторая"])
         #expect(rig.model.canCarryOver)
-        #expect(rig.model.carryOverPrompt?.title == "От прежних мониторов остались «Первая» и «Вторая»", "прежние профили — вопросом, а не пунктиром (он возвращал удалённое)")
+        #expect(rig.model.carryOverPrompt?.title == "Взять прежние профили?", "прежние профили — вопросом, а не пунктиром (он возвращал удалённое)")
+        #expect(rig.model.carryOverPrompt?.subtitle.hasPrefix("«Первая» и «Вторая» остались от прежних мониторов") == true)
         #expect(rig.model.hasCurrentSet)
         #expect(rig.model.profileStatus == ProfileStatusLine.noProfiles)
     }

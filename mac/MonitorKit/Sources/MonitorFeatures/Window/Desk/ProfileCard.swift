@@ -3,16 +3,18 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Карточка профиля в блоке «Профили» (владелец 09.11.2026): картинка — мониторы ЭТОГО набора (подключённые, в тех же местах, что на
-// схеме «Сейчас на мониторах») и окна профиля на них, нарисованные ТЕМ ЖЕ механизмом, что схема (`MiniWindow` + `IconPlacement`):
+// Карточка профиля в блоке «Профили» (владелец 09.11.2026): картинка — мониторы ЭТОГО набора, в тех же местах, что на макете (и того, что
+// ещё не подключился: картинка — память о столе, она не меняется от того, что монитор опаздывает), и окна профиля на них, нарисованные
+// ТЕМ ЖЕ механизмом, что макет (`MiniWindow` + `IconPlacement`):
 // плашка со строкой заголовка и тонким краем, настоящий значок приложения из системы в видимой части окна — не больше окна и не
 // вылезает за край; крошечное окно — без значка; большие окна сзади, мелкие спереди. Свёрнутые окна не рисуются, окно во весь экран —
 // весь экран. Окна разных рабочих столов на одной плитке легли бы друг на друга кашей, поэтому у каждого монитора — один стол: открытый
 // сейчас, если у профиля там есть окна, иначе стол, где у профиля больше всего окон (окна без известного стола видны всегда).
 //
-// Под картинкой — имя (у выбранного — «✓» и обводка цветом акцента), «9 окон на 4 столах» и «···» (меню карточки, `ProfileMenu`).
-// Нажатие на карточку — профиль целиком (`.applyArrangement`; на выбранную — то же, что «Вернуть»); пока идёт — на картинке «Включаю…».
-// «Переименовать…» ставит поле имени прямо на карточку (Return — сохранить, Esc — отмена). Последняя карточка ряда — «Новый профиль».
+// Карточка — картинка на мягкой подложке, под ней имя, «9 окон на 4 столах» и «···» (меню карточки, `ProfileMenu`), как альбом в «Фото»;
+// у выбранного — кольцо цветом акцента вокруг картинки. Нажатие — профиль целиком (`.applyArrangement`; на выбранную — то же, что
+// «Вернуть»); пока идёт — на картинке «Включаю…». «Переименовать…» ставит поле на место имени (Return или ✓ — сохранить, Esc или ✕ —
+// отмена). Последняя карточка ряда — «Новый профиль».
 // ═══════════════════════════════════════════════════════════════════════════════
 
 extension ArrangementInfo {
@@ -81,10 +83,11 @@ struct ProfilePicture: Equatable {
     var windows: [StageWindow] = []
 
     /// - Parameters:
-    ///   - monitors: мониторы макета; на картинке — подключённые и видимые (второй вход монитора картинки не показывает).
+    ///   - monitors: мониторы макета; на картинке — весь набор, кроме второго входа (картинки на нём нет) и выключенного экрана (закрытая
+    ///     крышка — это другой набор).
     ///   - desks: рабочие столы экранов — какой открыт сейчас и порядок Mission Control.
     static func make(windows: [ArrangementWindow], monitors: [CanvasMonitor], desks: DesksSnapshot, size: CGSize) -> ProfilePicture {
-        let shown = monitors.filter { $0.presence == .active && $0.duplicateOf == nil }
+        let shown = monitors.filter { $0.presence != .inactive && $0.duplicateOf == nil }
         var picture = ProfilePicture(layout: StageLayout(monitors: shown, size: size))
         guard !shown.isEmpty, size.width > 0, size.height > 0 else { return ProfilePicture(layout: StageLayout(monitors: [], size: size)) }
         for device in picture.layout.devices {
@@ -169,20 +172,27 @@ struct ProfileCard: View {
     let item: ArrangementInfo
     @State private var hovering = false
 
-    /// Высота картинки и поля карточки.
-    static let thumbnailHeight: CGFloat = 96
-    static let padding: CGFloat = 10
+    /// Картинка шире, чем выше: мониторы стоят в ряд.
+    static let pictureAspect: CGFloat = 2.25
+    /// Поле картинки вокруг мониторов.
+    static let picturePadding: CGFloat = 10
 
     var body: some View {
         let look = ProfileLook.make(
             item: item, canApply: model.canApplyArrangement, hint: model.applyArrangementHint, applying: model.applyingArrangement,
             activity: model.activity)
         if model.renamingArrangement == item.id {
-            renaming(look)
+            VStack(alignment: .leading, spacing: Self.titleGap) {
+                ProfilePlate(selected: look.selected) { thumbnail(look) }
+                editor
+            }
+            .registerFrame("profile.\(item.id)")
         } else {
             card(look)
         }
     }
+
+    static let titleGap: CGFloat = 9
 
     // MARK: Обычный вид
 
@@ -191,54 +201,36 @@ struct ProfileCard: View {
             Button {
                 model.tapProfileCard(item.id)
             } label: {
-                VStack(alignment: .leading, spacing: 8) {
-                    thumbnail(look)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            if look.selected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(Color.accentColor)
-                            }
-                            Text(item.name)
-                                .font(.system(size: 13, weight: .semibold))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        Text(item.summary)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    // Справа — место под «···»: имя не уходит под кнопку.
-                    .padding(.trailing, ProfileMoreButton.side + 4)
-                    .registerFrame("profile.\(item.id).title")
+                VStack(alignment: .leading, spacing: Self.titleGap) {
+                    ProfilePlate(selected: look.selected, hovering: hovering && look.enabled) { thumbnail(look) }
+                    ProfileCaption(title: item.name, detail: item.summary)
+                        // Справа — место под «···»: имя не уходит под кнопку.
+                        .padding(.trailing, ProfileMoreButton.side + 4)
+                        .registerFrame("profile.\(item.id).title")
                 }
-                .padding(Self.padding)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(ProfileCardStyle(selected: look.selected, hovering: hovering && look.enabled))
+            .buttonStyle(ProfileCardStyle())
             .disabled(!look.enabled)
             .help(look.help)
             .accessibilityLabel(look.accessibilityLabel)
             .accessibilityAddTraits(look.selected ? .isSelected : [])
             .registerFrame("profile.\(item.id)")
             ProfileMoreButton(model: model, item: item, open: model.profileMenu == item.id)
-                .padding(7)
+                .padding(.bottom, 3)
         }
         .opacity(look.dimmed && !look.busy ? 0.6 : 1)
         .onHover { hovering = $0 }
     }
 
-    /// Картинка на мягкой подложке; пока с профилем что-то делают — поверх неё «Включаю…».
+    /// Стол профиля; пока с ним что-то делают — поверх «Включаю…».
     private func thumbnail(_ look: ProfileLook) -> some View {
         GeometryReader { proxy in
             ProfileThumbnail(
                 picture: ProfilePicture.make(windows: item.windows, monitors: model.canvas.monitors, desks: model.canvas.desks, size: proxy.size),
                 icons: model.icons, wallpapers: model.wallpapers, frameID: "profile.\(item.id)")
         }
-        .frame(height: Self.thumbnailHeight)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.035)))
+        .padding(Self.picturePadding)
         .overlay {
             if let title = look.busyTitle {
                 BusyCapsule(title: title)
@@ -250,15 +242,38 @@ struct ProfileCard: View {
 
     // MARK: Поле имени
 
-    /// «Переименовать…»: поле имени прямо на карточке, под картинкой. Return — сохранить, Esc — отмена; плохое имя — почему, под полем.
-    private func renaming(_ look: ProfileLook) -> some View {
+    /// «Переименовать…»: поле на месте имени, рядом ✓ и ✕. Return — сохранить, Esc — отмена; плохое имя — почему, под полем.
+    private var editor: some View {
         let draft = Binding(get: { model.arrangementDraft }, set: { model.arrangementDraft = $0 })
         let problem = renameProblem
-        return VStack(alignment: .leading, spacing: 8) {
-            thumbnail(look)
-            PanoTextField(text: draft, prompt: item.name, autoFocus: true, onSubmit: { model.commitRename() })
-                .accessibilityLabel("Новое имя профиля «\(item.name)»")
-                .registerFrame("profile.\(item.id).name")
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                PanoTextField(text: draft, prompt: item.name, autoFocus: true, onSubmit: { model.commitRename() })
+                    .accessibilityLabel("Новое имя профиля «\(item.name)»")
+                    .registerFrame("profile.\(item.id).name")
+                Button { model.commitRenameTapped() } label: {
+                    Image(systemName: PanoIcon.confirm)
+                        .font(.system(size: 17))
+                        .foregroundStyle(problem == nil ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
+                }
+                .buttonStyle(QuietIconButtonStyle(size: 24))
+                .disabled(problem != nil)
+                .help("Сохранить")
+                .accessibilityLabel("Сохранить")
+                .registerFrame("profile.\(item.id).saveName")
+                Button { model.cancelRename() } label: {
+                    Image(systemName: PanoIcon.close)
+                        .font(.system(size: 17))
+                }
+                .buttonStyle(QuietIconButtonStyle(size: 24))
+                // Esc в поле отменяет имя, а не закрывает правую панель.
+                .keyboardShortcut(.cancelAction)
+                .help("Отмена")
+                .accessibilityLabel("Отмена")
+                .registerFrame("profile.\(item.id).cancelName")
+            }
+            // Той же высоты, что имя с подписью: макет ниже не вздрагивает.
+            .frame(minHeight: ProfileCaption.height)
             if let problem {
                 Text(problem)
                     .font(.system(size: 11))
@@ -266,24 +281,7 @@ struct ProfileCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .registerFrame("profile.\(item.id).nameProblem")
             }
-            HStack(spacing: 8) {
-                Button("Сохранить") { model.commitRenameTapped() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(problem != nil)
-                    .registerFrame("profile.\(item.id).saveName")
-                Button("Отмена") { model.cancelRename() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    // Esc в поле отменяет имя, а не закрывает правую панель.
-                    .keyboardShortcut(.cancelAction)
-                    .registerFrame("profile.\(item.id).cancelName")
-            }
         }
-        .padding(Self.padding)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(ProfileCardSurface(selected: look.selected, hovering: false, pressed: false))
-        .registerFrame("profile.\(item.id)")
     }
 
     /// Чем плохо набранное имя — пока набирают (пустое не ругаем: его скажет «Сохранить»).
@@ -294,7 +292,63 @@ struct ProfileCard: View {
     }
 }
 
-/// «···» на карточке: меню профиля (`ProfileMenu`). Постоянная мягкая подложка — кнопку видно и без наведения; открытое меню — цветом акцента.
+/// Имя и строка под картинкой.
+private struct ProfileCaption: View {
+    let title: String
+    let detail: String
+    /// Нажать сейчас нельзя: название бледнее, а подпись под ним — причина — читается как обычно и занимает сколько нужно строк.
+    var dimmed = false
+    var detailFrameID: String?
+
+    static let height: CGFloat = 32
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Text(detail)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(dimmed ? 4 : 1)
+                .fixedSize(horizontal: false, vertical: true)
+                .modifier(OptionalFrame(id: detailFrameID))
+        }
+        .frame(minHeight: Self.height, alignment: .topLeading)
+    }
+}
+
+/// Картинка карточки: мягкая ровная подложка; у выбранного профиля — кольцо цветом акцента вокруг неё, с зазором, как у выбранных обоев в
+/// «Системных настройках».
+private struct ProfilePlate<Content: View>: View {
+    var selected = false
+    var hovering = false
+    @ViewBuilder let content: Content
+
+    private static var ringGap: CGFloat { 2 }
+    private static var ringWidth: CGFloat { 2.5 }
+
+    var body: some View {
+        Color.clear
+            .aspectRatio(ProfileCard.pictureAspect, contentMode: .fit)
+            .overlay { content }
+            .plate(cornerRadius: Metrics.pictureRadius, highlighted: hovering)
+            .overlay {
+                if selected {
+                    let outset = Self.ringGap + Self.ringWidth
+                    RoundedRectangle(cornerRadius: Metrics.pictureRadius + outset, style: .continuous)
+                        .strokeBorder(Color.accentColor, lineWidth: Self.ringWidth)
+                        .padding(-outset)
+                        .allowsHitTesting(false)
+                }
+            }
+            .motion(Motion.hover, value: hovering)
+    }
+}
+
+/// «···» на карточке: меню профиля (`ProfileMenu`). Видно и без наведения; открытое меню — цветом акцента.
 struct ProfileMoreButton: View {
     let model: AppModel
     let item: ArrangementInfo
@@ -307,7 +361,7 @@ struct ProfileMoreButton: View {
             model.toggleProfileMenu(item.id)
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 12, weight: .bold))
+                .font(.system(size: 13, weight: .bold))
                 .frame(width: Self.side, height: Self.side)
         }
         .buttonStyle(MoreButtonStyle(open: open))
@@ -334,7 +388,7 @@ private struct MoreButtonBody: View {
     var body: some View {
         let fill: AnyShapeStyle = open
             ? AnyShapeStyle(Color.accentColor.opacity(0.18))
-            : AnyShapeStyle(Color.primary.opacity(configuration.isPressed ? 0.16 : (hovering ? 0.11 : 0.06)))
+            : AnyShapeStyle(Color.primary.opacity(configuration.isPressed ? 0.16 : (hovering ? 0.10 : 0)))
         configuration.label
             .foregroundStyle(open ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
             .background(Circle().fill(fill))
@@ -358,54 +412,26 @@ private struct BusyCapsule: View {
     }
 }
 
-/// Подложка карточки профиля — вкладыш на подложке блока: у выбранной — мягкий цвет акцента и обводка им же.
-struct ProfileCardSurface: View {
-    let selected: Bool
-    let hovering: Bool
-    let pressed: Bool
-    @Environment(\.colorScheme) private var scheme
-
-    static let radius: CGFloat = 14
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
-        let dark = scheme == .dark
-        let base = dark ? 0.05 : 0.035
-        let lift = pressed ? 0.06 : (hovering ? 0.03 : 0)
-        ZStack {
-            if selected {
-                shape.fill(Color.accentColor.opacity((dark ? 0.16 : 0.08) + lift))
-                shape.strokeBorder(Color.accentColor, lineWidth: 2)
-            } else {
-                shape.fill(dark ? Color.white.opacity(base + lift) : Color.black.opacity(base + lift))
-                shape.strokeBorder(Palette.hairline, lineWidth: 1)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
+/// Карточка при нажатии чуть уходит вглубь.
 private struct ProfileCardStyle: ButtonStyle {
-    let selected: Bool
-    let hovering: Bool
-
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(ProfileCardSurface(selected: selected, hovering: hovering, pressed: configuration.isPressed))
-            .contentShape(RoundedRectangle(cornerRadius: ProfileCardSurface.radius, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .motion(Motion.press, value: configuration.isPressed)
     }
 }
 
 // MARK: - «Новый профиль»
 
-/// Последняя карточка ряда: пунктир, «+», «Новый профиль» и «запомнит, как всё стоит сейчас». Нажатие — поле имени прямо в карточке и
-/// «Создать» (Return тоже создаёт, Esc — отмена); пустое имя — по порядку («Третий»: оно и стоит в пустом поле серым). Нельзя сейчас
-/// (второй вход не решён, нет доступа к окнам) — «+» и название бледные, а почему — подпись карточки.
+/// Последняя карточка ряда: «+», «Новый профиль» и «как всё стоит сейчас». Нажатие — поле имени прямо в карточке и «Создать» (Return тоже
+/// создаёт, Esc — отмена); пустое имя — по порядку («Третий»: оно и стоит в пустом поле серым). Профилей ещё нет — «+» цветом акцента:
+/// первый шаг здесь. Нельзя сейчас (второй вход не решён, нет доступа к окнам) — «+» и название бледные, а почему — подпись карточки.
 struct NewProfileCard: View {
     let model: AppModel
     @State private var hovering = false
 
-    static let caption = "запомнит, как всё стоит сейчас"
+    static let title = "Новый профиль"
+    static let caption = "как всё стоит сейчас"
 
     var body: some View {
         if model.newProfileOpen {
@@ -426,100 +452,73 @@ struct NewProfileCard: View {
             Button {
                 model.beginNewProfile()
             } label: {
-                face(caption: caption, busy: false, dimmed: false, highlighted: hovering)
+                face(caption: caption, busy: false, dimmed: false)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ProfileCardStyle())
             .onHover { hovering = $0 }
             .help("Запомнить, как стоят мониторы и окна, новым профилем")
-            .accessibilityLabel("Новый профиль: \(Self.caption)")
+            .accessibilityLabel("\(Self.title): \(Self.caption)")
             .registerFrame("profiles.new")
         } else {
-            face(caption: caption, busy: busy, dimmed: hint != nil, highlighted: false)
+            face(caption: caption, busy: busy, dimmed: hint != nil)
                 .help(hint ?? caption)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(busy ? Activity.savingArrangement.title : "Новый профиль — сейчас нельзя: \(caption)")
+                .accessibilityLabel(busy ? Activity.savingArrangement.title : "\(Self.title) — сейчас нельзя: \(caption)")
                 .registerFrame("profiles.new")
         }
     }
 
-    private func face(caption: String, busy: Bool, dimmed: Bool, highlighted: Bool) -> some View {
-        VStack(spacing: 5) {
-            Group {
+    private func face(caption: String, busy: Bool, dimmed: Bool) -> some View {
+        VStack(alignment: .leading, spacing: ProfileCard.titleGap) {
+            ProfilePlate(hovering: hovering && !dimmed && !busy) {
                 Image(systemName: busy ? PanoIcon.busy : "plus")
-                    .font(.system(size: 20, weight: .regular))
-                    .foregroundStyle(.secondary)
-                Text("Новый профиль")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 24, weight: .regular))
+                    .foregroundStyle(model.arrangements.isEmpty && !dimmed ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                    .opacity(dimmed ? 0.45 : 1)
             }
-            .opacity(dimmed ? 0.45 : 1)
-            Text(caption)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .registerFrame("profiles.new.caption")
+            ProfileCaption(title: Self.title, detail: caption, dimmed: dimmed, detailFrameID: "profiles.new.caption")
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .frame(minHeight: NewProfileCard.minHeight)
-        .background(dashedSurface(highlighted: highlighted))
-        .contentShape(RoundedRectangle(cornerRadius: ProfileCardSurface.radius, style: .continuous))
+        .contentShape(Rectangle())
     }
-
-    /// Высота карточки без поля имени — как у карточки профиля (картинка, имя и строка), чтобы ряд был ровным, даже если «Новый
-    /// профиль» в нём один.
-    static var minHeight: CGFloat { ProfileCard.thumbnailHeight + ProfileCard.padding * 2 + 8 + 32 }
 
     private var editor: some View {
         let draft = Binding(get: { model.newProfileDraft }, set: { model.newProfileDraft = $0 })
         let problem = model.newProfileNameProblem(model.newProfileDraft)
-        return VStack(spacing: 8) {
-            Text("Новый профиль")
-                .font(.system(size: 13, weight: .semibold))
-            PanoTextField(text: draft, prompt: model.nextArrangementName(), autoFocus: true, onSubmit: { model.commitNewProfile() })
-                .accessibilityLabel("Имя нового профиля")
-                .registerFrame("profiles.new.name")
-            if let problem {
-                Text(problem)
+        return VStack(alignment: .leading, spacing: ProfileCard.titleGap) {
+            ProfilePlate {
+                VStack(spacing: 8) {
+                    PanoTextField(text: draft, prompt: model.nextArrangementName(), autoFocus: true, onSubmit: { model.commitNewProfile() })
+                        .accessibilityLabel("Имя нового профиля")
+                        .registerFrame("profiles.new.name")
+                    HStack(spacing: 8) {
+                        Button("Создать") { model.commitNewProfile() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(problem != nil || model.activity != nil)
+                            .registerFrame("profiles.new.create")
+                        Button("Отмена") { model.cancelNewProfile() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            // Esc в поле закрывает его, а не правую панель.
+                            .keyboardShortcut(.cancelAction)
+                            .registerFrame("profiles.new.cancel")
+                    }
+                    .fixedSize()
+                }
+                .padding(.horizontal, 10)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Self.title)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(problem ?? Self.caption)
                     .font(.system(size: 11))
-                    .foregroundStyle(Palette.orangeText)
-                    .multilineTextAlignment(.center)
+                    .foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Palette.orangeText))
                     .fixedSize(horizontal: false, vertical: true)
-                    .registerFrame("profiles.new.problem")
+                    .modifier(RegisterWhen(active: problem != nil, id: "profiles.new.problem"))
             }
-            HStack(spacing: 8) {
-                Button("Создать") { model.commitNewProfile() }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-                    .disabled(problem != nil || model.activity != nil)
-                    .registerFrame("profiles.new.create")
-                Button("Отмена") { model.cancelNewProfile() }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    // Esc в поле закрывает его, а не правую панель.
-                    .keyboardShortcut(.cancelAction)
-                    .registerFrame("profiles.new.cancel")
-            }
-            Text(Self.caption)
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: ProfileCaption.height, alignment: .topLeading)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .frame(minHeight: Self.minHeight)
-        .background(dashedSurface(highlighted: true))
         .registerFrame("profiles.new")
-    }
-
-    private func dashedSurface(highlighted: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: ProfileCardSurface.radius, style: .continuous)
-        return ZStack {
-            shape.fill(Color.primary.opacity(highlighted ? 0.035 : 0))
-            shape.strokeBorder(Palette.neutral.opacity(0.55), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-        }
-        .allowsHitTesting(false)
     }
 }
 
@@ -527,20 +526,24 @@ struct NewProfileCard: View {
 
 /// Карточки профилей рядом с переносом: колонок столько, сколько влезает карточек не уже `minWidth`; карточка не шире `maxWidth` (одна
 /// карточка не растягивается на весь блок, а новая карточка не меняет ширину прежних); высота ряда — по самой высокой карточке, все
-/// карточки ряда — одной высоты.
+/// карточки ряда — одной высоты. В самом узком окне — четыре в ряд, в окне обычного размера четыре карточки стоят ровно над четырьмя
+/// модулями мониторов (зазор тот же).
 struct ProfileGrid: Layout {
-    var minWidth: CGFloat = 228
-    var maxWidth: CGFloat = 268
+    var minWidth: CGFloat = 140
+    var maxWidth: CGFloat = 260
     var spacing: CGFloat = 12
+    var rowSpacing: CGFloat = 14
 
     func columns(for width: CGFloat) -> Int {
         guard width.isFinite else { return 2 }
         return max(1, Int((width + spacing) / (minWidth + spacing)))
     }
 
-    func cellWidth(for width: CGFloat, columns: Int) -> CGFloat {
+    /// Колонок — по ширине, но не больше, чем карточек: четыре карточки в широком окне не ужимаются под пустые места.
+    func cellWidth(for width: CGFloat, count: Int) -> CGFloat {
         guard width.isFinite else { return maxWidth }
-        return max(min(minWidth, width), min(maxWidth, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns)))
+        let columns = CGFloat(min(columns(for: width), max(count, 1)))
+        return max(min(minWidth, width), min(maxWidth, (width - spacing * (columns - 1)) / columns))
     }
 
     private func rows(_ count: Int, columns: Int) -> [Range<Int>] {
@@ -553,16 +556,14 @@ struct ProfileGrid: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? (maxWidth * 2 + spacing)
-        let columns = columns(for: width)
-        let rows = rows(subviews.count, columns: columns)
-        let heights = heights(subviews, rows: rows, cell: cellWidth(for: width, columns: columns))
-        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(heights.count - 1, 0)))
+        let rows = rows(subviews.count, columns: columns(for: width))
+        let heights = heights(subviews, rows: rows, cell: cellWidth(for: width, count: subviews.count))
+        return CGSize(width: width, height: heights.reduce(0, +) + rowSpacing * CGFloat(max(heights.count - 1, 0)))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let columns = columns(for: bounds.width)
-        let cell = cellWidth(for: bounds.width, columns: columns)
-        let rows = rows(subviews.count, columns: columns)
+        let cell = cellWidth(for: bounds.width, count: subviews.count)
+        let rows = rows(subviews.count, columns: columns(for: bounds.width))
         var y = bounds.minY
         for (row, height) in zip(rows, heights(subviews, rows: rows, cell: cell)) {
             for (column, index) in row.enumerated() {
@@ -570,7 +571,7 @@ struct ProfileGrid: Layout {
                     at: CGPoint(x: bounds.minX + CGFloat(column) * (cell + spacing), y: y),
                     proposal: ProposedViewSize(width: cell, height: height))
             }
-            y += height + spacing
+            y += height + rowSpacing
         }
     }
 }

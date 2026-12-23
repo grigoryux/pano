@@ -85,7 +85,7 @@ forbid "целые границы экранов (BoundsDisplayAreas) в жив�
   'MonitorKit/Sources/MonitorWindows/|MonitorKit/Tests/'
 forbid "градиент (владелец: «градиенты ненавижу»): цвет только ровный, по смыслу" \
   'Gradient|\.gradient\b|CGShading'
-forbid "системные переключатель, ползунок, список, поле ввода и стекло в обход обёрток (PanoSwitchStyle, PanoSlider, PanoPopUp, PanoTextField, FloatingGlass): на листах состояний они не рисуются" \
+forbid "системные переключатель, ползунок, список, поле ввода и стекло в обход обёрток (PanoSwitchStyle, PanoSlider, PanoPopUp, PanoTextField, .panoGlass, FloatingGlass): на листах состояний они не рисуются" \
   '\bSlider\(|toggleStyle\(\.switch\)|SwitchToggleStyle|buttonStyle\(\.glass|Glass(Prominent)?ButtonStyle\(|\.glassEffect\(|GlassEffectContainer|\bNS(Slider|Switch|PopUpButton)\b|\bPicker\(|\bMenu *[({]|\bTextField\(' \
   'MonitorKit/Sources/MonitorDesign/Components/NativeControls\.swift|MonitorKit/Sources/MonitorDesign/Surface/FloatingGlass\.swift|MonitorKit/Tests/'
 forbid "потолок набора тестов голыми минутами — нужен .hangGuard (HangGuard.swift): на машинах GitHub он втрое больше, голая минута роняла там независший тест" \

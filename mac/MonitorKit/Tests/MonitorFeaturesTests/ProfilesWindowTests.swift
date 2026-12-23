@@ -378,29 +378,33 @@ struct ProfilesWindowTests {
 
     // MARK: Рамки
 
-    @Test("Шапка блока: «Запомнить» и «Вернуть» — справа сверху одной строкой при любой ширине окна, строка состояния (и с длинным именем профиля) их не задевает", arguments: [660.0, 760.0, 946.0, 1120.0, 1320.0, 1600.0])
+    @Test("Верх страницы: «Запомнить» и «Вернуть» — справа сверху одной строкой при любой ширине окна и на одном месте при любом тексте (и с длинным именем профиля); крупная строка их не задевает", arguments: [660.0, 760.0, 946.0, 1120.0, 1320.0, 1600.0])
     func headerButtonsTopRight(width: Double) async throws {
-        let rig = threeRig()
-        var infos = F.threeProfileWindowProfiles()
-        infos[0].arrangements[0].name = "Длинное имя профиля ровно в сорок букв!!"
-        rig.windows.infoList = infos
-        await rig.start()
-        let window = stage(rig, size: NSSize(width: width, height: 1500))
-        defer { window.close(); rig.model.stop() }
-        await window.settle(500)
-        let block = try #require(await window.frame("profiles.block"))
-        let remember = try #require(await window.frame("action.remember"))
-        let restore = try #require(await window.frame("action.restore"))
-        let status = try #require(await window.frame("profiles.status"))
-        let padding = PageSection<EmptyView>.padding
-        #expect(abs(restore.maxX - (block.maxX - padding)) < 1.5, "«Вернуть» у правого края блока: \(restore) в \(block) при \(width)")
-        #expect(abs(remember.minY - (block.minY + padding)) < 2.5, "кнопки наверху блока: \(remember) при \(width)")
-        #expect(remember.maxX <= restore.minX && abs(remember.midY - restore.midY) < 1, "одной строкой, «Запомнить» левее")
-        #expect(status.maxX <= remember.minX, "строка состояния не заходит под кнопки: \(status) против \(remember)")
-        #expect(block.minX >= Metrics.pageMargin - 0.5 && block.maxX <= width - Metrics.pageMargin + 0.5, "блок в полях страницы")
+        var places: [CGRect] = []
+        for name in ["Работа", "Длинное имя профиля ровно в сорок букв!!"] {
+            let rig = threeRig()
+            var infos = F.threeProfileWindowProfiles()
+            infos[0].arrangements[0].name = name
+            rig.windows.infoList = infos
+            await rig.start()
+            let window = stage(rig, size: NSSize(width: width, height: 1500))
+            defer { window.close(); rig.model.stop() }
+            await window.settle(500)
+            let header = try #require(await window.frame("desk.header"))
+            let remember = try #require(await window.frame("action.remember"))
+            let restore = try #require(await window.frame("action.restore"))
+            let status = try #require(await window.frame("profiles.status"))
+            #expect(abs(restore.maxX - (width - Metrics.pageMargin)) < 1.5, "«Вернуть» у правого поля страницы: \(restore) при \(width)")
+            #expect(abs(remember.minY - header.minY) < 2.5, "кнопки в самом верху: \(remember) при \(width)")
+            #expect(remember.maxX <= restore.minX && abs(remember.midY - restore.midY) < 1, "одной строкой, «Запомнить» левее")
+            #expect(status.maxX <= remember.minX, "крупная строка не заходит под кнопки: \(status) против \(remember)")
+            #expect(status.minX >= Metrics.pageMargin - 0.5, "и стоит в поле страницы")
+            places.append(restore)
+        }
+        #expect(places[0] == places[1], "имя профиля «Вернуть» не сдвигает: \(places)")
     }
 
-    @Test("Профилей у этих мониторов нет: строка — «У этих мониторов пока нет профилей», «Запомнить» и «Вернуть» нет (запомнить — «Новым профилем»), карточка «Новый профиль» есть")
+    @Test("Профилей у этих мониторов нет: крупно — «Профилей пока нет», «Запомнить» и «Вернуть» нет (запомнить — «Новым профилем»), карточка «Новый профиль» есть")
     func noProfilesNoButtons() async throws {
         let rig = ModelRig()
         var infos = F.windowProfiles()
@@ -416,36 +420,31 @@ struct ProfilesWindowTests {
         #expect(window.frames.frame("action.remember") == nil && window.frames.frame("action.restore") == nil, "без выбранного профиля их нет")
     }
 
-    @Test("Карточки профилей рядами без наложений, в блоке; у узкого окна — по две в ряд, у окна владельца — все в один ряд; «Новый профиль» — последней", arguments: [660.0, 760.0, 946.0, 1120.0, 1320.0, 1600.0])
+    @Test("Карточки профилей без наложений, в полях страницы; три профиля и «Новый профиль» — в один ряд при любой ширине окна; «Новый профиль» — последней", arguments: [660.0, 760.0, 946.0, 1120.0, 1320.0, 1600.0])
     func cardsWrapWithoutOverlap(width: Double) async throws {
         let rig = threeRig()
         await rig.start()
         let window = stage(rig, size: NSSize(width: width, height: 1600))
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        let block = try #require(await window.frame("profiles.block"))
+        let page = CGRect(x: Metrics.pageMargin, y: 0, width: width - Metrics.pageMargin * 2, height: 1600)
         var cards: [(String, CGRect)] = []
         for id in ["arr-work", "arr-evening", "arr-edit"] {
             cards.append((id, try #require(await window.frame("profile.\(id)"), "карточка «\(id)»")))
         }
         cards.append(("new", try #require(await window.frame("profiles.new"))))
         for (index, (id, card)) in cards.enumerated() {
-            #expect(block.insetBy(dx: -0.5, dy: -0.5).contains(card), "«\(id)» \(card) — внутри блока \(block) при \(width)")
-            #expect(card.width >= 200 && card.width <= 280, "«\(id)» шириной \(card.width)")
-            #expect(card.height >= 140, "«\(id)» не сжата по высоте: \(card.height)")
+            #expect(page.insetBy(dx: -0.5, dy: -0.5).contains(card), "«\(id)» \(card) — в полях страницы при \(width)")
+            #expect(card.width >= 139.5 && card.width <= 260.5, "«\(id)» шириной \(card.width)")
+            #expect(card.height >= 100, "«\(id)» не сжата по высоте: \(card.height)")
             for (other, otherCard) in cards[(index + 1)...] {
                 #expect(!card.insetBy(dx: 1, dy: 1).intersects(otherCard.insetBy(dx: 1, dy: 1)), "«\(id)» \(card) налезает на «\(other)» \(otherCard)")
             }
         }
-        let rows = Set(cards.map { Int($0.1.minY.rounded()) }).sorted()
-        if width <= 760 {
-            #expect(rows.count == 2, "по две в ряд: \(cards.map(\.1)) при \(width)")
-        }
-        if width >= 1120 {
-            #expect(rows.count == 1, "в окне владельца и шире — один ряд: \(cards.map(\.1)) при \(width)")
-        }
+        let rows = Set(cards.map { Int($0.1.minY.rounded()) })
+        #expect(rows.count == 1, "один ряд: \(cards.map(\.1)) при \(width)")
         let last = try #require(cards.last?.1)
-        #expect(cards.dropLast().allSatisfy { $0.1.minY < last.minY - 1 || $0.1.maxX <= last.minX + 1 }, "«Новый профиль» — последней")
+        #expect(cards.dropLast().allSatisfy { $0.1.maxX <= last.minX + 1 }, "«Новый профиль» — последней")
     }
 
     @Test("Картинки карточек: каждое окно — внутри картинки своей карточки, значок каждого окна — внутри своего окна и не больше его; свёрнутое окно не рисуется", arguments: [660.0, 1120.0, 1600.0])
@@ -552,13 +551,15 @@ struct ProfilePictureTests {
         #expect(none.layout.devices.isEmpty && none.windows.isEmpty, "мониторов нет — картинки нет")
     }
 
-    @Test("Сетка карточек: колонок — сколько влезает карточек не уже 228; карточка не шире 268; две в ряд у самого узкого окна")
+    @Test("Сетка карточек: колонок — сколько влезает карточек не уже 140; карточка не шире 260; четыре в ряд и у самого узкого окна")
     func gridColumns() {
         let grid = ProfileGrid()
-        #expect(grid.columns(for: 660 - 48 - 36) == 2)
-        #expect(grid.columns(for: 1120 - 48 - 36) == 4)
-        #expect(grid.cellWidth(for: 576, columns: 2) == 268, "шире 268 не тянется")
-        #expect(abs(grid.cellWidth(for: 1036, columns: 4) - 250) < 0.01)
-        #expect(grid.cellWidth(for: 200, columns: 1) == 200, "уже минимума — по месту")
+        #expect(grid.columns(for: 660 - 48) == 4)
+        #expect(grid.cellWidth(for: 660 - 48, count: 4) == 144)
+        #expect(grid.cellWidth(for: 1072, count: 2) == 260, "две карточки — не во всю ширину")
+        #expect(grid.cellWidth(for: 1072, count: 4) == 259, "четыре — ровно над четырьмя модулями мониторов")
+        #expect(grid.cellWidth(for: 1072, count: 5) < 210, "пятая — мельче, а не с новой строки")
+        #expect(grid.columns(for: 1072) == 7)
+        #expect(grid.cellWidth(for: 120, count: 1) == 120, "уже минимума — по месту")
     }
 }

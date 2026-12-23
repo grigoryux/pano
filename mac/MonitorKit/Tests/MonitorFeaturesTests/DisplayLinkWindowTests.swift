@@ -69,29 +69,29 @@ struct DisplayLinkWindowTests {
 
     // MARK: Окно
 
-    @Test("Подпись под именем — как подключён: «левая · напрямую», «правая · через DisplayLink»; у ноутбука — только место; размер — только без списка разрешений")
+    @Test("Подпись под именем — как подключён: «напрямую», «через DisplayLink», «встроенный»; место — только когда по имени монитор не узнать")
     func connectionCaptions() throws {
         let monitors = MonitorFixtures.monitors()
-        func caption(_ slot: SlotID, showsSize: Bool = false) throws -> String {
-            ScreenCard.caption(for: try #require(monitors.first { $0.slot == slot }), showsSize: showsSize)
-        }
-        #expect(try caption(MonitorFixtures.left) == "левая · напрямую")
-        #expect(try caption(MonitorFixtures.middle) == "средняя · напрямую")
-        #expect(try caption(MonitorFixtures.right) == "правая · через DisplayLink")
-        #expect(try caption(MonitorFixtures.laptop) == "ноутбук", "у встроенного — только место")
-        #expect(try caption(MonitorFixtures.left, showsSize: true) == "левая · напрямую · 2048×1280", "списка разрешений нет — размер в подписи")
-        var other = try #require(monitors.first { $0.slot == MonitorFixtures.left })
+        func monitor(_ slot: SlotID) throws -> CanvasMonitor { try #require(monitors.first { $0.slot == slot }) }
+        #expect(try ScreenCard.caption(for: monitor(MonitorFixtures.left)) == "напрямую")
+        #expect(try ScreenCard.caption(for: monitor(MonitorFixtures.middle)) == "напрямую")
+        #expect(try ScreenCard.caption(for: monitor(MonitorFixtures.right)) == "через DisplayLink")
+        #expect(try ScreenCard.caption(for: monitor(MonitorFixtures.laptop)) == "встроенный")
+        #expect(try ScreenCard.caption(for: monitor(MonitorFixtures.right), sharesName: true) == "правая · через DisplayLink", "двое с одним именем")
+        var other = try monitor(MonitorFixtures.left)
         other.link = .otherDriver
-        #expect(ScreenCard.caption(for: other, showsSize: false) == "левая · через драйвер")
+        #expect(ScreenCard.caption(for: other) == "через драйвер")
         other.link = .unknown
-        #expect(ScreenCard.caption(for: other, showsSize: false) == "левая", "неизвестно — о подключении ни слова")
+        #expect(ScreenCard.caption(for: other) == "левая", "неизвестно — о подключении ни слова")
+        #expect(ScreenCard.caption(for: other, sharesName: true) == "левая", "место не повторяется")
         let waiting = try #require(MonitorFixtures.lateRight().monitors.first { $0.slot == MonitorFixtures.right })
-        #expect(ScreenCard.caption(for: waiting, showsSize: false) == "правая · ждём")
+        #expect(ScreenCard.caption(for: waiting) == "ждём")
         let gone = try #require(MonitorFixtures.missingRight.monitors.first { $0.slot == MonitorFixtures.right })
-        #expect(ScreenCard.caption(for: gone, showsSize: false) == "правая · не подключён")
+        #expect(ScreenCard.caption(for: gone) == "не подключён")
+        #expect(ScreenCard.caption(for: gone, sharesName: true) == "правая · не подключён")
     }
 
-    @Test("В окне: подпись подключения у внешних мониторов, у ноутбука её нет; у монитора через DisplayLink — строка о том, что после сна он приходит позже")
+    @Test("В окне: подпись подключения у внешних мониторов, у ноутбука её нет (он встроенный)")
     func connectionCaptionsInWindow() async {
         let rig = ModelRig()
         await rig.start()
@@ -101,11 +101,7 @@ struct DisplayLinkWindowTests {
         for slot in ["левая", "средняя", "правая"] {
             #expect(await window.frame("monitor.link.\(slot)") != nil, "у «\(slot)» сказано, как подключена")
         }
-        #expect(window.frames.frame("monitor.link.ноутбук") == nil, "у ноутбука — только место")
-        #expect(await window.frame("monitor.displayLinkNote.правая") != nil, "у правой — строка о DisplayLink")
-        for slot in ["левая", "средняя", "ноутбук"] {
-            #expect(window.frames.frame("monitor.displayLinkNote.\(slot)") == nil, "у «\(slot)» её нет")
-        }
+        #expect(window.frames.frame("monitor.link.ноутбук") == nil, "у ноутбука — «встроенный»")
     }
 
     @Test("DisplayLink Manager выключен, правую ждём: «Запустить DisplayLink Manager» в окне запускает его — один раз, итог словами")
@@ -118,7 +114,7 @@ struct DisplayLinkWindowTests {
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
         #expect(rig.model.systemBanner?.primary?.command == .startDisplayLink, "\(rig.model.systemBanner as Any)")
-        #expect(await window.click("banner.primary"), "кнопка — в полосе над профилями")
+        #expect(await window.click("banner.primary"), "кнопка — под вопросом наверху страницы")
         #expect(await eventually { rig.displays.calls.contains(.startDisplayLink) })
         await rig.model.waitForActions()
         #expect(rig.displays.calls.filter { $0 == .startDisplayLink }.count == 1)

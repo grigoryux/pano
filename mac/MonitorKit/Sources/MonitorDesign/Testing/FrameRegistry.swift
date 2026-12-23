@@ -65,6 +65,11 @@ private struct RegisteredFrame: ViewModifier {
                 if let frame = last.value { registry.set(frame, for: id, owner: owner) }
             }
             .onDisappear { registry.remove(id, owner: owner) }
+            // Тот же вид стал другим элементом (крупная строка: был вопрос системы, стало состояние профиля): под прежним именем его нет.
+            .onChange(of: id) { old, new in
+                registry.remove(old, owner: owner)
+                if let frame = last.value { registry.set(frame, for: new, owner: owner) }
+            }
         } else {
             content
         }

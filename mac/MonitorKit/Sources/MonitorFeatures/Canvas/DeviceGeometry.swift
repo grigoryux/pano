@@ -56,6 +56,16 @@ struct DeviceGeometry: Equatable {
         }
     }
 
+    /// Один экран, без рамки корпуса: картинка рабочего стола.
+    init(bare screen: CGRect, radius: CGFloat) {
+        body = screen
+        self.screen = screen
+        bodyRadius = radius
+        bodyBottomRadius = radius
+        screenRadius = radius
+        screenBottomRadius = radius
+    }
+
     /// Насколько основание шире крышки с каждой стороны (доля ширины крышки).
     static let baseOverhang: CGFloat = 0.062
 

@@ -7,7 +7,7 @@ import Testing
 @testable import MonitorFeatures
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Окно целиком — одна страница: полоса системного вопроса, блок «Профили» с «Запомнить» и «Вернуть», схема с окнами открытого стола,
+// Окно целиком — одна страница: крупно что сейчас и «Запомнить» / «Вернуть», блок «Профили», макет с окнами открытого стола,
 // карточки мониторов с рабочими столами, справа — системная боковая панель «Настройки». Всё, что проверено по отдельности (модель,
 // панель из строки меню, подписи), здесь проверяется ещё раз «как человек»: настоящее окно программы поднимается в невидимом окне
 // за экраном, и в него нажимают настоящими событиями мыши. Нажатие должно дойти до нужной службы — и ровно один раз.
@@ -19,14 +19,18 @@ import Testing
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Окно для теста: рисованная шапка над окном программы — как в живом окне, где шапка над страницей.
+/// - Parameter drawnGlass: снимок для глаз — вместо стекла, которого на снимке не видно, его рисованный двойник.
 @MainActor
-func stage(_ rig: ModelRig, size: NSSize = NSSize(width: 1320, height: 1300)) -> HiddenWindow {
+func stage(_ rig: ModelRig, size: NSSize = NSSize(width: 1320, height: 1300), drawnGlass: Bool = false) -> HiddenWindow {
     HiddenWindow(
         VStack(spacing: 0) {
             WindowHeaderRow(model: rig.model)
+                // На снимке шапка лежит на той же подложке, что страница: в живом окне она одна на всё окно.
+                .background { if drawnGlass { WindowGlass(amount: rig.model.settings.windowGlass) } }
             MainWindow(model: rig.model)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top),
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .environment(\.drawnGlass, drawnGlass),
         size: size
     )
 }
@@ -233,7 +237,7 @@ struct MainWindowTests {
         #expect(rig.permissions.requestCount == 0)
     }
 
-    @Test("«Нужен доступ к окнам»: «Выдать доступ…» в полосе над профилями сразу показывает системный запрос — в окне и в панели из меню, ровно один раз")
+    @Test("«Нужен доступ к окнам»: «Выдать доступ…» наверху страницы сразу показывает системный запрос — в окне и в панели из меню, ровно один раз")
     func statusCallToActionRequestsPermission() async {
         let rig = ModelRig(permission: .notGranted)
         await rig.start()
@@ -321,10 +325,10 @@ struct MainWindowTests {
         #expect(rig.permissions.requestCount == 0, "системный запрос тут не поможет — его нет")
         #expect(rig.model.selectedPane == .now, "правая панель не открывалась")
         await window.settle(300)
-        #expect(await window.frame("banner.primary") != nil, "полоса на месте, пока доступ не включат заново")
+        #expect(await window.frame("banner.primary") != nil, "вопрос на месте, пока доступ не включат заново")
     }
 
-    @Test("Пока ждём монитор или набор неполный, «Подключено 3 из 4 мониторов» у схемы не повторяется — это говорит полоса над профилями; в остальных состояниях счёт на месте")
+    @Test("Пока ждём монитор или набор неполный, «Подключено 3 из 4 мониторов» под макетом не повторяется — это сказано крупно наверху; в остальных состояниях счёт на месте")
     func footerDoesNotRepeatWaiting() async {
         let rig = ModelRig(display: DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.referenceNow), hasProfile: true, setIsComplete: false))
         rig.displays.monitors = MonitorFixtures.lateRight()
@@ -332,7 +336,7 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
-        #expect(await window.frame("banner") != nil, "о мониторе говорит полоса")
+        #expect(await window.frame("banner") != nil, "о мониторе сказано наверху")
         #expect(rig.model.canvas.connectedCount == 3 && !rig.model.availability.remember, "монитора нет, кнопки погашены")
         #expect(window.frames.frame("desk.screensCount") == nil, "«3 из 4» не повторяется")
 
@@ -344,7 +348,7 @@ struct MainWindowTests {
         rig.displays.emit(DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
         #expect(await eventually { rig.model.status == .noProfile })
         await window.settle(300)
-        #expect(await window.frame("desk.screensCount") != nil, "монитора нет, а полоса о другом — «Подключено 3 из 4 мониторов» у схемы на месте")
+        #expect(await window.frame("desk.screensCount") != nil, "монитора нет, а наверху о другом — «Подключено 3 из 4 мониторов» под макетом на месте")
     }
 
     @Test("Отдельные шаги живут в настройках под «Дополнительно» («Только мониторы», «Только окна»): пока блок свёрнут, их нет, раскрыли — каждая кнопка доходит до своей службы")
@@ -426,7 +430,7 @@ struct MainWindowTests {
         #expect(await eventually { rig.displays.calls.contains(.saveCurrentLayout) })
     }
 
-    @Test("Отказ слоя: в полосе над профилями «Перезапустить PANO», она перезапускает программу; без отказа полосы нет")
+    @Test("Отказ слоя: наверху «Перезапустить PANO», кнопка перезапускает программу; без отказа вопроса нет")
     func callToActionRelaunches() async {
         final class Counter: @unchecked Sendable { var value = 0 }
         let relaunches = Counter()
@@ -437,7 +441,7 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle()
-        #expect(await window.frame("banner") != nil, "сбой — красной полосой над профилями")
+        #expect(await window.frame("banner") != nil, "сбой — крупно наверху")
         #expect(await window.click("banner.primary"))
         #expect(await eventually { relaunches.value == 1 })
 
@@ -446,12 +450,12 @@ struct MainWindowTests {
         let calmWindow = stage(calm)
         defer { calmWindow.close(); calm.model.stop() }
         await calmWindow.settle()
-        #expect(calmWindow.frames.frame("banner") == nil && calmWindow.frames.frame("banner.primary") == nil, "когда всё в порядке, полосы нет вовсе")
+        #expect(calmWindow.frames.frame("banner") == nil && calmWindow.frames.frame("banner.primary") == nil, "когда всё в порядке, вопроса нет вовсе")
     }
 
     // MARK: «Что изменится» и места окон
 
-    @Test("Мышь над «Вернуть»: через мгновение на схеме — пунктир, куда встанут окна, и подсказка о нём; мышь ушла — пунктира нет; отдельной кнопки «Что изменится» на странице нет")
+    @Test("Мышь над «Вернуть»: через мгновение окна на макете стоят там, куда встанут настоящие, и под ним подсказка об этом; мышь ушла — вернулись; отдельной кнопки «Что изменится» на странице нет")
     func hoverShowsGhostsOnTheCanvas() async {
         let rig = ModelRig()
         await rig.start()
@@ -459,18 +463,20 @@ struct MainWindowTests {
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
         #expect(window.frames.frame("action.previewChanges") == nil && window.frames.frame("preview.close") == nil, "ни кнопки, ни карточки «Что изменится»")
-        #expect(window.frames.frame("ghost.w6") == nil, "пока мышь не над «Вернуть», сохранённых мест окон на схеме нет")
-        #expect(await window.frame("desk.misplacedHint") != nil, "оранжевые рамки есть — подсказка о них тоже")
+        #expect(window.frames.frame("ghost.w6") == nil, "пока мышь не над «Вернуть», сохранённых мест окон на макете нет")
+        #expect(rig.model.headline.explainsRings && window.frames.frame("desk.misplacedHint") == nil, "что значат оранжевые рамки, сказано крупно наверху — под макетом не повторяется")
         let sleepers = rig.time.clock.sleeperCount  // опрос окна (оно открыто) уже спит на ручных часах
         rig.model.beginReturnPreview()
         #expect(await eventually { rig.time.clock.sleeperCount > sleepers }, "прогон ждёт паузу наведения")
         await rig.time.advance(milliseconds: 300)
         #expect(await eventually { rig.model.preview != nil })
         await window.settle(400)
-        #expect(await window.frame("ghost.w6") != nil, "место окна, которое сдвинется, видно на схеме")
-        #expect(window.frames.frame("ghost.w1") == nil, "окно на своём месте пунктиром не рисуется")
+        #expect(await window.frame("ghost.w6") != nil, "место окна, которое сдвинется, можно перетащить")
+        #expect(window.frames.frame("ghost.w1") == nil, "окно и так на своём месте — переносить нечего")
+        #expect(await window.frame("desk.misplacedHint") != nil, "«Так встанут окна»")
         rig.model.endReturnPreview()
-        #expect(await window.gone("ghost.w6"), "мышь ушла — места окон ушли со схемы")
+        #expect(await window.gone("ghost.w6"), "мышь ушла — макет снова показывает, как всё стоит сейчас")
+        #expect(await window.gone("desk.misplacedHint"))
     }
 
     @Test("Перенос места окна: пунктир Календаря брошен на левую — служба получает новое место в долях экрана, «куда встанут окна» пересчитано")
@@ -519,7 +525,7 @@ struct MainWindowTests {
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        // Окно на схеме (не место) не тянется: мест окон не видно — переносить нечего.
+        // Окно на макете (не место) не тянется: мест окон не видно — переносить нечего.
         let right = try #require(await window.frame("monitor.правая"))
         window.drag(from: CGPoint(x: right.minX + right.width * 0.25, y: right.minY + right.height * 0.25), to: CGPoint(x: right.midX, y: right.maxY - 10))
         await window.settle(200)

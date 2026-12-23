@@ -18,25 +18,18 @@ struct MiniWindow: View {
         let short = min(rect.width, rect.height)
         let radius = window.isFullScreen ? 0 : min(max(short * 0.055, 1.5), 7)
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        let title = window.isFullScreen ? 0 : min(max(rect.height * 0.08, 2), 13)
         let tint = window.bundleID.flatMap { icons.tint(forBundleID: $0) }
+        // Кольцо «не на месте» ложится по краю окна, а строка заголовка начинается под ним: светофор и цвет программы остаются видны.
+        let ring: CGFloat = window.isMisplaced ? (short > 40 ? 2 : 1.5) : 0
         ZStack(alignment: .topLeading) {
             shape.fill(WindowTones.body(tint))
                 .shadow(color: WindowTones.shadow, radius: min(short * 0.03, 3), y: min(short * 0.014, 1.5))
-            if title > 0 {
-                Rectangle()
-                    .fill(WindowTones.title(tint))
-                    .frame(height: title)
-                    .clipShape(UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous))
-                // Светофор рисуется, только если три точки читаются: на крошечном окне они слиплись бы в черту.
-                if title >= 5.5, rect.width >= title * 5 {
-                    TrafficLights(size: (title * 0.42).rounded(.up), isOn: window.isFront)
-                        .padding(.leading, title * 0.55)
-                        .frame(height: title)
-                }
+            if !window.isFullScreen {
+                titleBar(tint, radius: max(radius - ring, 0))
+                    .padding(ring)
             }
             if window.isMisplaced {
-                shape.strokeBorder(Palette.orange, lineWidth: short > 40 ? 2 : 1.5)
+                shape.strokeBorder(Palette.orange, lineWidth: ring)
             } else {
                 shape.strokeBorder(WindowTones.edge, lineWidth: short > 24 ? 1 : 0.5)
             }
@@ -51,6 +44,20 @@ struct MiniWindow: View {
         .modifier(OptionalFrame(id: frameID))
         .position(x: rect.midX, y: rect.midY)
         .accessibilityHidden(true)
+    }
+
+    private func titleBar(_ tint: IconTint?, radius: CGFloat) -> some View {
+        let height = min(max(window.rect.height * 0.08, 2), 13)
+        return ZStack(alignment: .leading) {
+            UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous)
+                .fill(WindowTones.title(tint))
+            // Светофор рисуется, только если три точки читаются: на крошечном окне они слиплись бы в черту.
+            if height >= 5.5, window.rect.width >= height * 5 {
+                TrafficLights(size: (height * 0.42).rounded(.up), isOn: window.isFront)
+                    .padding(.leading, height * 0.55)
+            }
+        }
+        .frame(height: height)
     }
 }
 

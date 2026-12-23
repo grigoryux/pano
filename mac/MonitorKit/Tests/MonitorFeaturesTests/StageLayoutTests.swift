@@ -198,7 +198,8 @@ struct StageWindowsTests {
     }
 
     private func windows(_ canvas: MonitorsCanvasModel, _ layout: StageLayout, returning: Bool = false) -> [StageWindow] {
-        StageWindows.make(canvas: canvas, layout: layout, desktop: { canvas.desktops(for: $0)?.current?.id }, returning: returning)
+        StageWindows.make(
+            canvas: canvas, devices: layout.devices, desktop: { canvas.desktops(for: $0)?.current?.id }, returning: returning)
     }
 
     @Test("Окна открытых столов — внутри экранов своих мониторов, номера не повторяются, переднее у каждого монитора — одно и последнее")

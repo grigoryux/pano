@@ -1,8 +1,8 @@
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Системные элементы macOS 26 — переключатель и ползунок. В программе это настоящие системные элементы: macOS сама
-// рисует их в новом виде, анимирует и озвучивает. На листе состояний (`staticRender`) вместо них — рисованные двойники:
+// Системные элементы macOS 26 — переключатель, ползунок, список, стеклянная кнопка. В программе это настоящие системные элементы:
+// macOS сама рисует их в новом виде, анимирует и озвучивает. На листе состояний (`staticRender`) вместо них — рисованные двойники:
 // `ImageRenderer` рисует системные «запрещающим знаком» (замер 20.10: переключатель и ползунок дают жёлтый знак,
 // а обычные кнопки `.bordered` и `.borderedProminent` рисуются как есть — им двойники не нужны).
 //
@@ -10,9 +10,88 @@ import SwiftUI
 // AppKit свой цикл слежения, он ждёт отпускания из очереди и вешает процесс тестов (замер 20.10). Тесты проверяют их
 // иначе: элемент под точкой (`hitTest`) и действие самого элемента (`performClick`, значение + `sendAction`).
 //
-// Стекло (`.glassEffect`, кнопки `.glass`) на листе пропадает целиком, вместе с надписью: его здесь нет — оно живёт только в
-// плавающих элементах (`FloatingGlass`).
+// Стекло (`.glassEffect`, кнопки `.glass`) на листе пропадает целиком, вместе с надписью, а на снимке настоящего окна — без надписи, но
+// и без капсулы (стекло накладывает оконный сервер, когда окно уже на экране). Поэтому у стеклянной кнопки двойник не только на листе, но
+// и на таком снимке (`drawnGlass`): без него кнопка на картинке — голое слово. Плавающие плашки — `FloatingGlass`, по тому же правилу.
 // ═══════════════════════════════════════════════════════════════════════════════
+
+/// Стеклянная кнопка macOS 26 («Запомнить», «Вернуть», главная кнопка вопроса); заметная — стекло цвета акцента. Размер — `.controlSize`.
+public struct PanoGlassButtonStyle: PrimitiveButtonStyle {
+    private let prominent: Bool
+
+    public init(prominent: Bool = false) {
+        self.prominent = prominent
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        PanoGlassButtonBody(configuration: configuration, prominent: prominent)
+    }
+}
+
+public extension PrimitiveButtonStyle where Self == PanoGlassButtonStyle {
+    /// `.buttonStyle(.panoGlass(prominent: true))` — единственный путь к стеклянной кнопке в экранах программы (`lint.sh`).
+    static func panoGlass(prominent: Bool = false) -> Self { PanoGlassButtonStyle(prominent: prominent) }
+}
+
+private struct PanoGlassButtonBody: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let prominent: Bool
+    @Environment(\.staticRender) private var staticRender
+    @Environment(\.drawnGlass) private var drawnGlass
+
+    var body: some View {
+        if staticRender || drawnGlass {
+            Button(configuration).buttonStyle(DrawnGlassButtonStyle(prominent: prominent))
+        } else if prominent {
+            Button(configuration).buttonStyle(.glassProminent)
+        } else {
+            Button(configuration).buttonStyle(.glass)
+        }
+    }
+}
+
+/// Двойник стеклянной кнопки: капсула тех же размеров (замер 24.12.2026: высота 21, 26, 30, 38 у четырёх размеров).
+private struct DrawnGlassButtonStyle: ButtonStyle {
+    let prominent: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        DrawnGlassButtonBody(configuration: configuration, prominent: prominent)
+    }
+}
+
+private struct DrawnGlassButtonBody: View {
+    let configuration: ButtonStyleConfiguration
+    let prominent: Bool
+    @Environment(\.controlSize) private var controlSize
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let dark = scheme == .dark
+        let (height, margin, font): (CGFloat, CGFloat, CGFloat) = switch controlSize {
+        case .mini, .small: (21, 9, 11)
+        case .large: (30, 14, 13)
+        case .extraLarge: (38, 17, 13)
+        default: (26, 12, 13)
+        }
+        configuration.label
+            .font(.system(size: font, weight: .medium))
+            .foregroundStyle(prominent ? AnyShapeStyle(Color.white) : AnyShapeStyle(.primary))
+            .opacity(isEnabled ? 1 : 0.4)
+            .padding(.horizontal, margin)
+            .frame(height: height)
+            .background {
+                if prominent {
+                    Capsule().fill(Color.accentColor).opacity(isEnabled ? 1 : 0.45)
+                } else {
+                    Capsule().fill(dark ? Color.white.opacity(0.11) : Color.white.opacity(0.85))
+                    // Дуги — круговые: у капсулы с непрерывными углами снимок слоёв рисует обводку с хвостами у краёв.
+                    Capsule(style: .circular).strokeBorder(dark ? Color.white.opacity(0.13) : Color.black.opacity(0.09), lineWidth: 1)
+                }
+            }
+            .contentShape(Capsule())
+    }
+}
 
 /// Переключатель: системный `.switch` в программе, рисованный двойник на листе.
 public struct PanoSwitchStyle: ToggleStyle {
@@ -233,10 +312,14 @@ public struct PanoPopUp<ID: Hashable & Sendable>: View {
     public struct Item: Identifiable {
         public var id: ID
         public var title: String
+        /// Что пишет сама кнопка, когда выбран этот пункт: в тесном месте «1280×800» вместо обрезанного «1280×800 · Reti…». `nil` — весь
+        /// текст пункта.
+        public var short: String?
 
-        public init(id: ID, title: String) {
+        public init(id: ID, title: String, short: String? = nil) {
             self.id = id
             self.title = title
+            self.short = short
         }
     }
 
@@ -250,6 +333,7 @@ public struct PanoPopUp<ID: Hashable & Sendable>: View {
     private let onSelect: (ID) -> Void
     @Environment(\.staticRender) private var staticRender
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
 
     public init(items: [Item], selection: ID?, accessibilityLabel: String, width: CGFloat? = nil, onSelect: @escaping (ID) -> Void) {
         self.items = items
@@ -277,28 +361,35 @@ public struct PanoPopUp<ID: Hashable & Sendable>: View {
             ForEach(items) { item in
                 Text(item.title).tag(Optional(item.id))
             }
+        } currentValueLabel: {
+            Text(shown)
         }
         .pickerStyle(.menu)
         .labelsHidden()
     }
 
+    private var shown: String {
+        items.first { $0.id == selection }.map { $0.short ?? $0.title } ?? "—"
+    }
+
     /// Двойник системной кнопки-списка: значение и стрелки «вверх-вниз», тонкий край; заданной ширины — как живая (стрелки у края).
     @ViewBuilder
     private var drawn: some View {
-        let title = Text(items.first(where: { $0.id == selection })?.title ?? "—")
-            .font(.system(size: 12.5))
+        let small = controlSize == .small || controlSize == .mini
+        let title = Text(shown)
+            .font(.system(size: small ? 11 : 12.5))
             .lineLimit(1)
         let chevrons = Image(systemName: "chevron.up.chevron.down")
-            .font(.system(size: 8.5, weight: .bold))
+            .font(.system(size: small ? 7.5 : 8.5, weight: .bold))
             .foregroundStyle(.secondary)
         let row = HStack(spacing: 6) {
             title
             if width != nil { Spacer(minLength: 4) }
             chevrons
         }
-        .padding(.leading, 9)
-        .padding(.trailing, 7)
-        .frame(height: 22)
+        .padding(.leading, small ? 7 : 9)
+        .padding(.trailing, small ? 6 : 7)
+        .frame(height: small ? 20 : 22)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.07)))
         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5))
         .opacity(isEnabled ? 1 : 0.5)

@@ -295,6 +295,14 @@ struct IconTintTests {
         #expect(red.hue > 0.96 || red.hue < 0.04, "\(red)")
     }
 
+    @Test("Пёстрый значок цвета не даёт: брать один из четырёх — угадывать; второй цвет вполсилы главному не мешает")
+    func manyColours() {
+        let red: [UInt8] = [234, 67, 53, 255], yellow: [UInt8] = [251, 188, 5, 255]
+        let green: [UInt8] = [52, 168, 83, 255], blue: [UInt8] = [66, 133, 244, 255]
+        #expect(IconTint.dominant(pixels([(16, red), (16, yellow), (16, green), (16, blue)])) == nil)
+        #expect(IconTint.dominant(pixels([(48, blue), (8, red), (8, [255, 255, 255, 255])])) != nil, "компас: синий с красной стрелкой")
+    }
+
     @Test("Чёрно-белый, прозрачный и почти бесцветный значок цвета не даёт: окно нейтральное")
     func neutral() {
         #expect(IconTint.dominant(pixels([(40, [20, 20, 20, 255]), (24, [250, 250, 250, 255])])) == nil)
@@ -319,17 +327,32 @@ struct WindowTonesTests {
         #expect(PerceivedColor(red: 1, green: 1, blue: 1).lightness > 0.999 && PerceivedColor(red: 0, green: 0, blue: 0).lightness < 0.001)
     }
 
-    @Test("Окна всех программ одинаково светлые: ни одно не выбивается пятном; тело в темноте почти серое, строка заголовка цветная")
-    func evenLightness() {
-        for tint in tints {
-            for (lightness, chroma) in [(0.285, 0.016), (0.42, 0.075), (0.975, 0.012), (0.90, 0.050)] {
-                let rgb = WindowTones.shade(tint, lightness: lightness, chroma: chroma).rgb
-                let seen = PerceivedColor(red: rgb.red, green: rgb.green, blue: rgb.blue)
-                #expect(abs(seen.lightness - lightness) < 0.02, "оттенок \(tint.hue): \(seen.lightness) вместо \(lightness)")
-            }
-            let body = WindowTones.shade(tint, lightness: 0.285, chroma: 0.016).rgb
-            #expect(max(body.red, body.green, body.blue) - min(body.red, body.green, body.blue) < 0.09, "\(tint.hue): \(body)")
+    @Test("Окна всех программ одинаково светлые: ни одно не выбивается пятном; тело почти серое, цвет — в строке заголовка", arguments: [true, false])
+    func evenLightness(dark: Bool) {
+        func spread(_ shade: PerceivedColor) -> Double {
+            max(shade.rgb.red, shade.rgb.green, shade.rgb.blue) - min(shade.rgb.red, shade.rgb.green, shade.rgb.blue)
         }
+        for tint in tints {
+            let body = WindowTones.bodyShade(tint, dark: dark)
+            let title = WindowTones.titleShade(tint, dark: dark)
+            for shade in [body, title] {
+                // Цвет помещается в экранные краски: обрезанный по краю был бы другой светлоты.
+                let seen = PerceivedColor(red: shade.rgb.red, green: shade.rgb.green, blue: shade.rgb.blue)
+                #expect(abs(seen.lightness - shade.lightness) < 0.02, "оттенок \(tint.hue): \(seen.lightness) вместо \(shade.lightness)")
+            }
+            #expect(spread(body) < 0.04, "тело серое, \(tint.hue): \(body.rgb)")
+            #expect(spread(title) > 0.12, "строка заголовка цветная, \(tint.hue): \(title.rgb)")
+            #expect(abs(body.lightness - title.lightness) > 0.09, "и отличается от тела")
+        }
+        let titles = tints.map { WindowTones.titleShade($0, dark: dark).lightness }
+        #expect(titles.max()! - titles.min()! < 0.09, "тёплые — чуть светлее, не пятном")
+    }
+
+    @Test("Тёплый оттенок — от красного до янтарного; зелёные, синие и лиловые — холодные; переход плавный, и через ноль круга")
+    func warmth() {
+        #expect([10.0, 30, 50, 72, 90].allSatisfy { WindowTones.warmth($0) == 1 })
+        #expect([125.0, 150, 230, 260, 300, 335].allSatisfy { WindowTones.warmth($0) == 0 })
+        #expect(WindowTones.warmth(355) > 0 && WindowTones.warmth(355) < 1 && WindowTones.warmth(105) > 0 && WindowTones.warmth(105) < 1)
     }
 
     @Test("Жёлтый значок даёт янтарное, а не оливковое окно; бледный — бледное; без цвета — нейтральное")

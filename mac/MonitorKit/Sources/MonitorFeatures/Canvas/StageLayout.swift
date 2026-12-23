@@ -220,3 +220,19 @@ private struct Frame {
         return (scale, CGPoint(x: insets.left + max(0, free.width) / 2, y: insets.top + max(0, free.height) / 2))
     }
 }
+
+// MARK: - Кто стоит на макете
+
+extension MonitorsCanvasModel {
+    /// Отсутствующие стоят рядом с подключёнными погасшими: видно, кого нет за столом. Но внешних мониторов нет ни одного и никого не
+    /// ждём — значит, ноутбук унесли: он один и крупно, а не маленьким под рядом пустых экранов. Кого нет, говорят модули под макетом.
+    var stageMonitors: [CanvasMonitor] {
+        let connected = monitors.filter(\.isConnected)
+        let isWaiting = monitors.contains { monitor in
+            if case .ghost(let since) = monitor.presence { return since != nil }
+            return false
+        }
+        guard !isWaiting, connected.contains(where: { $0.presence == .active }), connected.allSatisfy(\.isBuiltIn) else { return monitors }
+        return connected
+    }
+}

@@ -75,11 +75,11 @@ struct UnrecognizedMonitorTests {
                 == "«Вернуть» заработает, когда подключится TriFold-M")
     }
 
-    @Test("Карточка пропавшего: «средняя · не узнан», а не «ждём» или «не подключён» — он подключён")
+    @Test("Модуль пропавшего: «не узнан», а не «ждём» или «не подключён» — он подключён")
     func captions() throws {
         let ghost = try #require(MonitorFixtures.middleNotRecognized().monitor(for: MonitorFixtures.middle))
-        #expect(ScreenCard.caption(for: ghost, showsSize: false, unrecognized: true) == "средняя · не узнан")
-        #expect(ScreenCard.caption(for: ghost, showsSize: false) == "средняя · ждём")
+        #expect(ScreenCard.caption(for: ghost, unrecognized: true) == "не узнан")
+        #expect(ScreenCard.caption(for: ghost) == "ждём")
     }
 
     @Test("Модель: «не узнан» — только когда безымянный монитор простоял 6 с, и сообщение сменяется само; имя пришло — отсчёт заново")

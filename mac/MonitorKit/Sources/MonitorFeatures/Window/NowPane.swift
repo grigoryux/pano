@@ -35,10 +35,10 @@ public struct CanvasCard: View {
     }
 
     public var body: some View {
-        Card {
-            MonitorsCanvas(
-                canvas: canvas, now: now, icons: icons, wallpapers: wallpapers, dimming: dimming, viewedDesktops: viewedDesktops,
-                returning: returning, onDropGhost: onDropGhost)
-        }
+        MonitorsCanvas(
+            canvas: canvas, now: now, icons: icons, wallpapers: wallpapers, dimming: dimming, viewedDesktops: viewedDesktops,
+            returning: returning, onDropGhost: onDropGhost)
+            .padding(16)
+            .plate()
     }
 }

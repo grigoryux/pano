@@ -70,11 +70,12 @@ struct MonitorsCanvas: View {
         if canvas.monitors.isEmpty {
             emptyState
         } else {
-            let captions = captions
+            let monitors = canvas.stageMonitors
+            let captions = captions(monitors)
             let widths = captions.mapValues { $0.map(\.width) }
-            StageFrame(monitors: canvas.monitors, captions: widths, limits: limits) {
+            StageFrame(monitors: monitors, captions: widths, limits: limits) {
                 GeometryReader { proxy in
-                    scene(StageLayout(monitors: canvas.monitors, size: proxy.size, captions: widths), captions: captions)
+                    scene(StageLayout(monitors: monitors, size: proxy.size, captions: widths), captions: captions)
                 }
             }
         }
@@ -116,8 +117,8 @@ struct MonitorsCanvas: View {
         monitor.isGhost && monitor.slot == unrecognized
     }
 
-    private var captions: [SlotID: [StageCaption]] {
-        Dictionary(uniqueKeysWithValues: canvas.monitors.map { monitor in
+    private func captions(_ monitors: [CanvasMonitor]) -> [SlotID: [StageCaption]] {
+        Dictionary(uniqueKeysWithValues: monitors.map { monitor in
             (monitor.slot, StageCaption.variants(
                 for: monitor, now: now, compact: compact, unrecognized: isUnrecognized(monitor), viewed: viewed(monitor.slot)))
         })
@@ -130,7 +131,7 @@ struct MonitorsCanvas: View {
         let live = layout.devices.filter { $0.monitor.presence == .active && $0.monitor.duplicateOf == nil }
         let away = layout.devices.filter { $0.monitor.presence != .active || $0.monitor.duplicateOf != nil }
         let windows = StageWindows.make(
-            canvas: canvas, layout: layout, desktop: shownDesktop, returning: returning, icons: compact ? .small : .stage)
+            canvas: canvas, devices: layout.devices, desktop: shownDesktop, returning: returning, icons: compact ? .small : .stage)
         return ZStack(alignment: .topLeading) {
             ForEach(away) { device in
                 awayDevice(device)
@@ -203,7 +204,7 @@ struct MonitorsCanvas: View {
     /// Куда встанут окна показанных столов: место можно перетащить, новое запомнится. Само окно макета уже стоит там, поэтому место без
     /// заливки; окна на макете нет (его программа закрыта) — место пунктиром со значком.
     private func ghosts(_ layout: StageLayout, shown: Set<String>) -> some View {
-        let screens = canvas.monitors.map { WindowDrag.Screen(slot: $0.slot, bounds: $0.bounds) }
+        let screens = layout.devices.map { WindowDrag.Screen(slot: $0.id, bounds: $0.monitor.bounds) }
         let moving = canvas.ghosts.filter { ghost in
             guard ghost.state == .willMove || active?.id == ghost.id else { return false }
             guard let desktop = ghost.desktopID else { return true }

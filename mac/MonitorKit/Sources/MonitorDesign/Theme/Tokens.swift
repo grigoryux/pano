@@ -9,8 +9,10 @@ import SwiftUI
 public enum Metrics {
     /// Скругление панели окна.
     public static let panelRadius: CGFloat = 18
-    /// Скругление подложки карточки на странице.
-    public static let plateRadius: CGFloat = 18
+    /// Скругление модуля на странице (монитор, список «Не вернула N окон»).
+    public static let plateRadius: CGFloat = 20
+    /// Скругление картинки профиля.
+    public static let pictureRadius: CGFloat = 16
     /// Поле страницы окна.
     public static let pageMargin: CGFloat = 24
     /// Скругление группы строк.
@@ -22,6 +24,10 @@ public enum Metrics {
 }
 
 public enum Typo {
+    /// Состояние — самое крупное на странице: «Всё на месте».
+    public static func headline(_ size: CGFloat = 28) -> Font { .system(size: size, weight: .semibold) }
+    /// Заголовок раздела страницы.
+    public static let section = Font.system(size: 15, weight: .semibold)
     /// Заголовок панели.
     public static let title = Font.system(size: 13, weight: .semibold)
     /// Строка списка: имя экрана, профиля, права.

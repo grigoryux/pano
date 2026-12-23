@@ -3,44 +3,30 @@ import MonitorDesign
 import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Блок «Профили» — всё о профилях в одном месте наверху страницы (владелец 09.11.2026: «эта фича щас в трёх местах вместо одного
-// нормально понятно реализованного блока»):
-//   • заголовок «Профили» и строка выбранного профиля «Включён «Работа» · всё на месте» (точка — цветом по смыслу); справа — «Запомнить»
-//     и «Вернуть» (только когда профиль выбран; «Вернуть» синяя, когда что-то не так). Пока мышь над «Вернуть», схема ниже показывает,
-//     куда встанут окна (бывшее «Что изменится» — отдельной кнопки больше нет);
-//   • разовое предложение взять профили прежних мониторов: «Взять» / «Не нужно»;
-//   • карточки профилей с картинкой и «Новый профиль» — рядами с переносом;
-//   • после «Вернуть» или нажатия на карточку, если вернулись не все окна, — список «Не вернула N окон»: значок и имя программы, причина
-//     словами, «Отменить — поставить окна, как было до «Вернуть»» и «Скрыть»;
-//   • внизу — «Возвращать после сна».
-// Вопросы системы (доступ к окнам, ожидание мониторов, второй вход, сбои) — полосой над блоком (`SystemBannerView`), не здесь.
+// «Профили» — всё о профилях в одном месте наверху страницы (владелец 09.11.2026: «эта фича щас в трёх местах вместо одного нормально
+// понятно реализованного блока»): карточки с картинкой стола — нажатие включает профиль, «···» — его действия, последняя — «Новый
+// профиль»; ряд с переносом. После «Вернуть» или нажатия на карточку, если вернулись не все окна, под ними — список «Не вернула N окон»:
+// значок и имя программы, причина словами, «Отменить — поставить окна, как было до «Вернуть»» и «Скрыть».
+// Что с выбранным профилем и предложение взять прежние — крупно наверху (`DeskHeader`).
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct ProfilesBlock: View {
     let model: AppModel
 
     var body: some View {
-        Card(padding: PageSection<EmptyView>.padding) {
-            VStack(alignment: .leading, spacing: 14) {
-                ProfilesHeader(model: model)
-                if let prompt = model.carryOverPrompt {
-                    CarryOverOfferRow(model: model, prompt: prompt)
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "Профили")
+            ProfileGrid {
+                ForEach(model.arrangements) { item in
+                    ProfileCard(model: model, item: item)
                 }
-                ProfileGrid {
-                    ForEach(model.arrangements) { item in
-                        ProfileCard(model: model, item: item)
-                    }
-                    NewProfileCard(model: model)
-                }
-                .registerFrame("profiles.cards")
-                if !model.lastMissing.isEmpty {
-                    MissingWindowsList(model: model)
-                        .transition(.opacity)
-                }
-                Rectangle()
-                    .fill(Palette.hairline)
-                    .frame(height: 1)
-                AutoRestoreSwitch(model: model)
+                NewProfileCard(model: model)
+            }
+            .registerFrame("profiles.cards")
+            if !model.lastMissing.isEmpty {
+                MissingWindowsList(model: model)
+                    .padding(.top, 4)
+                    .transition(.opacity)
             }
         }
         .motion(Motion.appear, value: model.lastMissing.isEmpty)
@@ -49,151 +35,62 @@ struct ProfilesBlock: View {
     }
 }
 
-// MARK: - Заголовок
-
-/// «Профили», строка выбранного профиля и — справа сверху, при любой длине строки — «Запомнить» и «Вернуть».
-private struct ProfilesHeader: View {
-    let model: AppModel
-
-    var body: some View {
-        let line = model.profileStatus
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                SectionTitle(text: "Профили")
-                ProfileStatusRow(model: model, line: line)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if model.activeArrangement != nil {
-                HStack(alignment: .center, spacing: 10) {
-                    HeroButton(
-                        model: model, command: .remember, title: "Запомнить", symbol: PanoIcon.remember, activity: .remembering)
-                    // Синяя — когда что-то не так; но если у полосы над блоком своя главная кнопка («Спрятать», «Выдать доступ…»),
-                    // синяя на странице одна — её.
-                    HeroButton(
-                        model: model, command: .restore, title: "Вернуть", symbol: PanoIcon.restore, activity: .restoringAll,
-                        prominent: line.wantsReturn && model.systemBanner?.primary == nil)
-                        // Мышь над «Вернуть»: схема ниже показывает, куда встанут окна (через короткую паузу — пролёт мимо не опрашивает).
-                        .onHover { inside in
-                            if inside { model.beginReturnPreview() } else { model.endReturnPreview() }
-                        }
-                }
-                .fixedSize()
-            }
-        }
-    }
-}
-
-/// «● Включён «Работа» · всё на месте»; профилей нет — «● У этих мониторов пока нет профилей». Когда строка говорит о возврате и его
-/// можно отменить (а списка «Не вернула» нет — у него своя «Отменить»), — тихое «· Отменить» в конце.
-private struct ProfileStatusRow: View {
-    let model: AppModel
-    let line: ProfileStatusLine
-
-    var body: some View {
-        let undo = model.presentation.offersUndo && model.lastMissing.isEmpty && (model.availability.undo || model.activity == .undoing)
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "circle.fill")
-                .font(.system(size: 8))
-                .foregroundStyle(line.tone.palette)
-                .accessibilityHidden(true)
-            Text(line.text)
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-            if undo {
-                Text("·")
-                    .font(.system(size: 13))
-                    .foregroundStyle(.tertiary)
-                UndoLink(model: model, size: 13, frameID: "action.undo")
-            }
-        }
-        .registerFrame("profiles.status")
-    }
-}
-
-// MARK: - Профили прежних мониторов
-
-/// «От прежних мониторов остались «Первая» и «Вторая»» / «Взять их сюда? Окна встанут на те же места.» — «Взять» и «Не нужно». Решение —
-/// навсегда; пока предлагается, своих профилей у этих мониторов нет.
-private struct CarryOverOfferRow: View {
-    let model: AppModel
-    let prompt: CarryOverPrompt
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(prompt.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .fixedSize(horizontal: false, vertical: true)
-                Text(prompt.subtitle)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            HStack(spacing: 8) {
-                Button(model.callToActionTitle(prompt.take)) { model.perform(prompt.take.command) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(model.activity != nil || !model.canCarryOver)
-                    .help(model.carryOverHint ?? "Профили встанут на эти мониторы — окна не сдвинутся")
-                    .registerFrame("profiles.offer.take")
-                Button(model.callToActionTitle(prompt.decline)) { model.perform(prompt.decline.command) }
-                    .buttonStyle(.bordered)
-                    .disabled(model.activity != nil)
-                    .help("Больше не предлагать — профили прежних мониторов останутся у них")
-                    .registerFrame("profiles.offer.decline")
-            }
-            .fixedSize()
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(shape.fill(Color.accentColor.opacity(0.08)))
-        .overlay(shape.strokeBorder(Color.accentColor.opacity(0.22), lineWidth: 1).allowsHitTesting(false))
-        .registerFrame("profiles.offer")
-    }
-}
-
 // MARK: - «Не вернула N окон»
 
 /// Какие окна «Вернуть» не поставил и почему: значок и имя программы из системы, сколько окон, если больше одного, и причина словами — что
-/// будет дальше. Внизу — «Отменить — поставить окна, как было до «Вернуть»»; список сворачивается «Скрыть».
+/// будет дальше. Справа сверху — «Отменить — поставить окна, как было до «Вернуть»» и «Скрыть».
 private struct MissingWindowsList: View {
     let model: AppModel
 
     var body: some View {
         let rows = MissingWindowsPresenter.rows(model.lastMissing, autoRestore: model.settings.autoRestore)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(MissingWindowsPresenter.title(model.lastMissing) ?? "")
-                    .font(.system(size: 13, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                Button { model.dismissLastMissing() } label: {
-                    Text(MissingWindowsPresenter.hide)
-                        .font(.system(size: 12, weight: .medium))
+        VStack(alignment: .leading, spacing: 9) {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 18) {
+                    title
+                    Spacer(minLength: 0)
+                    undo
+                    hide
                 }
-                .buttonStyle(QuietLinkButtonStyle())
-                .help("Свернуть список")
-                .registerFrame("missing.hide")
-            }
-            .padding(.bottom, 4)
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if index > 0 {
-                    Rectangle().fill(Palette.hairline).frame(height: 1).padding(.leading, 34)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 18) {
+                        title
+                        Spacer(minLength: 0)
+                        hide
+                    }
+                    undo
                 }
-                MissingWindowLine(row: row, icons: model.icons)
             }
-            undo
-                .padding(.top, 8)
+            MissingRows {
+                ForEach(rows) { row in
+                    MissingWindowLine(row: row, icons: model.icons)
+                }
+            }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .insetSurface(cornerRadius: 12)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 13)
+        .plate()
         .accessibilityElement(children: .contain)
         .registerFrame("missing.list")
+    }
+
+    private var title: some View {
+        Text(MissingWindowsPresenter.title(model.lastMissing) ?? "")
+            .font(.system(size: 13, weight: .semibold))
+            .fixedSize()
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var hide: some View {
+        Button { model.dismissLastMissing() } label: {
+            Text(MissingWindowsPresenter.hide)
+                .font(.system(size: 12, weight: .medium))
+        }
+        .buttonStyle(QuietLinkButtonStyle())
+        .fixedSize()
+        .help("Свернуть список")
+        .registerFrame("missing.hide")
     }
 
     private var undo: some View {
@@ -201,7 +98,7 @@ private struct MissingWindowsList: View {
         let enabled = model.availability.undo && (model.activity == nil || busy)
         return Button { model.perform(.undo) } label: {
             Text(busy ? Activity.undoing.title : MissingWindowsPresenter.undo)
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(enabled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
                 .fixedSize(horizontal: false, vertical: true)
                 .multilineTextAlignment(.leading)
@@ -214,7 +111,50 @@ private struct MissingWindowsList: View {
     }
 }
 
-/// Строка списка: настоящий значок программы, имя («Программа», если система его не знает), «· 2 окна» и «— причина».
+/// Строки списка: в широком окне — в две колонки (читаются слева направо), иначе в одну. Список временный, и макету под ним нужно место.
+private struct MissingRows: Layout {
+    /// Причина («окно на рабочем столе 2: встанет само, когда перейдёте туда») помещается в одну строку.
+    private static let columnWidth: CGFloat = 400
+    private static let spacing: CGFloat = 20
+    private static let rowSpacing: CGFloat = 9
+
+    private func columns(_ width: CGFloat, count: Int) -> Int {
+        count > 1 && width >= Self.columnWidth * 2 + Self.spacing ? 2 : 1
+    }
+
+    private func cell(_ width: CGFloat, columns: Int) -> CGFloat {
+        (width - Self.spacing * CGFloat(columns - 1)) / CGFloat(columns)
+    }
+
+    private func rowHeights(_ subviews: Subviews, columns: Int, cell: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: columns).map { start in
+            subviews[start..<min(start + columns, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }.max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? Self.columnWidth
+        let columns = columns(width, count: subviews.count)
+        let heights = rowHeights(subviews, columns: columns, cell: cell(width, columns: columns))
+        return CGSize(width: width, height: heights.reduce(0, +) + Self.rowSpacing * CGFloat(max(heights.count - 1, 0)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let columns = columns(bounds.width, count: subviews.count)
+        let cell = cell(bounds.width, columns: columns)
+        var y = bounds.minY
+        for (row, height) in rowHeights(subviews, columns: columns, cell: cell).enumerated() {
+            for (column, index) in (row * columns..<min((row + 1) * columns, subviews.count)).enumerated() {
+                subviews[index].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(column) * (cell + Self.spacing), y: y), proposal: ProposedViewSize(width: cell, height: height))
+            }
+            y += height + Self.rowSpacing
+        }
+    }
+}
+
+/// Строка списка: настоящий значок программы, имя («Программа», если система его не знает) и «· 2 окна», под ними — причина.
 private struct MissingWindowLine: View {
     let row: MissingWindowRow
     let icons: any AppIconProviding
@@ -223,14 +163,19 @@ private struct MissingWindowLine: View {
         let name = MissingWindowsPresenter.appName(icons.name(forBundleID: row.bundleID))
         let count = row.count.map { " · \($0)" } ?? ""
         HStack(alignment: .center, spacing: 10) {
-            AppIconView(bundleID: row.bundleID, size: 24, icons: icons)
+            AppIconView(bundleID: row.bundleID, size: 28, icons: icons)
                 .registerFrame("missing.icon.\(row.id)")
-            Text("\(Text(name).fontWeight(.semibold).foregroundStyle(.primary))\(Text(count + " — " + row.reason).foregroundStyle(.secondary))")
-                .font(.system(size: 13))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(Text(name).fontWeight(.medium))\(Text(count).foregroundStyle(.secondary))")
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                Text(row.reason)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(name)\(count): \(row.reason)")
         .registerFrame("missing.row.\(row.id)")

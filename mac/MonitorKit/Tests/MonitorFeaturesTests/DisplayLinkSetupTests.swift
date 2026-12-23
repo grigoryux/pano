@@ -120,7 +120,7 @@ struct DisplayLinkSetupTests {
         defer { window.close(); rig.model.stop() }
         await window.settle(400)
         #expect(rig.model.systemBanner?.primary?.command == .installDisplayLink)
-        #expect(await window.click("banner.primary"), "кнопка — в полосе над профилями")
+        #expect(await window.click("banner.primary"), "кнопка — наверху, под вопросом")
         #expect(await eventually { rig.model.activity == .installingDisplayLink && rig.model.displayLinkDownload == 0.5 })
         let action = try? #require(rig.model.systemBanner?.primary)
         #expect(action.map(rig.model.callToActionTitle) == "Скачиваю… 50 %", "сколько скачано — на кнопке")
