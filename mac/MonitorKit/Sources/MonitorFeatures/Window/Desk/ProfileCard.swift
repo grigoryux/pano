@@ -117,6 +117,14 @@ struct ProfilePicture: Equatable {
         return picture
     }
 
+    /// Снимок макета, который летит в карточку: только экраны с картинкой — погасший корпус в снимке зажёгся бы. Оранжевых колец нет: всё, что
+    /// запомнено, стоит на своих местах.
+    static func snapshot(_ stage: StageLayout, windows: [StageWindow]) -> ProfilePicture {
+        var layout = stage
+        layout.devices = stage.devices.filter { $0.monitor.presence == .active && $0.monitor.duplicateOf == nil }
+        return ProfilePicture(layout: layout, windows: StageWindows.calm(windows.filter { layout.device($0.slot) != nil }))
+    }
+
     /// Какой стол монитора показать: открытый сейчас, если у профиля там есть окна; иначе тот, где у профиля больше всего окон (при
     /// равенстве — раньше по порядку Mission Control, затем по порядку записей). Столы окон неизвестны — `nil` (видны все окна).
     static func shownDesktop(_ windows: [ArrangementWindow], open: String?, order: [String]) -> String? {
@@ -146,6 +154,8 @@ struct ProfileThumbnail: View {
     let wallpapers: any WallpaperProviding
     /// Начало имён рамок для тестов: «profile.<номер>» → «profile.<номер>.window.<окно>», «….icon.<окно>»; `nil` — не записывать.
     var frameID: String?
+    /// Затемнение по местам экранов (проценты) — у снимка, который летит с макета; на самой карточке экраны яркие.
+    var dimming: [String: Int] = [:]
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -160,7 +170,7 @@ struct ProfileThumbnail: View {
                     .transition(.opacity)
             }
             ForEach(picture.layout.devices) { device in
-                DeviceFront(device: device)
+                DeviceFront(device: device, dimming: dimming[device.id.rawValue] ?? 0)
             }
         }
         .frame(width: picture.layout.size.width, height: picture.layout.size.height, alignment: .topLeading)
@@ -233,6 +243,8 @@ struct ProfileCard: View {
             let picture = ProfilePicture.make(
                 windows: model.pictureWindows(item), monitors: model.canvas.monitors, desks: model.canvas.desks, size: proxy.size)
             ProfileThumbnail(picture: picture, icons: model.icons, wallpapers: model.wallpapers, frameID: "profile.\(item.id)")
+                // Приглушается картинка целиком: иначе прозрачным становится каждый слой, и сквозь окна проступают обои.
+                .compositingGroup()
                 .flightEnd(item.id, picture)
         }
         .padding(Self.picturePadding)

@@ -909,7 +909,7 @@ public actor WindowCoordinator {
             await refreshDesks()
         } else if let desktopLayout, showsDesks {
             desksBase = nil
-            updateDesks(DesksComposer.layoutOnly(desktopLayout))
+            updateDesks(DesksComposer.layoutOnly(desktopLayout, misplaced: misplaced.count))
         }
         publishStatus()
     }
@@ -966,7 +966,7 @@ public actor WindowCoordinator {
         }
         let layout = DesktopLayout.make(reading, slots: slots)
         guard desksWatched else {
-            commit(layout, base: nil, shown: DesksComposer.layoutOnly(layout))
+            commit(layout, base: nil, shown: DesksComposer.layoutOnly(layout, misplaced: misplaced.count))
             return .done
         }
         // Запомненные столы окон годятся, только если строение раскладки прежнее (столы не добавляли, не убирали, не переставляли).
@@ -978,7 +978,7 @@ public actor WindowCoordinator {
         let answers = ask.isEmpty ? [:] : await desktops.desktops(of: ask)
         guard gen == generation else { return .done }
         guard desksWatched else {
-            commit(layout, base: nil, shown: DesksComposer.layoutOnly(layout))
+            commit(layout, base: nil, shown: DesksComposer.layoutOnly(layout, misplaced: misplaced.count))
             return .done
         }
         guard cacheReset == desktopCacheReset else { return .cacheReset }  // кэш сбросили, пока шли запросы
@@ -1072,9 +1072,13 @@ public actor WindowCoordinator {
         return report
     }
 
-    /// После плана: рамки на холсте — сразу, без новой описи (пока окно программы открыто).
+    /// После плана: рамки на холсте — сразу, без новой описи; окно программы закрыто — только их число.
     private func reapplyFrames() {
-        guard desksWatched, let desksBase else { return }
+        guard desksWatched else {
+            if let desktopLayout, showsDesks { updateDesks(DesksComposer.layoutOnly(desktopLayout, misplaced: misplaced.count)) }
+            return
+        }
+        guard let desksBase else { return }
         updateDesks(framed(desksBase, layout: desktopLayout))
     }
 

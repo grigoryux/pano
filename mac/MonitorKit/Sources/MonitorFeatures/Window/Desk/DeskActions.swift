@@ -29,6 +29,8 @@ struct HeroButtons: View {
                 .onHover { inside in
                     if inside { model.beginReturnPreview() } else { model.endReturnPreview() }
                 }
+                // Кнопка исчезла под мышью (мониторы сменились, а у новых профилей нет): ухода мыши не будет.
+                .onDisappear { model.endReturnPreview() }
         }
     }
 }
@@ -97,6 +99,8 @@ struct HeroButton: View {
 /// последнего возврата.
 struct UndoLink: View {
     let model: AppModel
+    /// Рядом сказано про возврат («вернула сегодня в 23:20»); нет — ссылка говорит, что отменит, сама.
+    var tellsReturn = true
     var size: CGFloat = 13
     var frameID = "action.undo"
 
@@ -104,7 +108,7 @@ struct UndoLink: View {
         let busy = model.activity == .undoing
         let enabled = model.availability.undo && (model.activity == nil || busy)
         Button { model.perform(.undo) } label: {
-            Text(busy ? Activity.undoing.title : "Отменить")
+            Text(busy ? Activity.undoing.title : tellsReturn ? "Отменить" : "Отменить возврат")
                 .font(.system(size: size, weight: .medium))
                 .foregroundStyle(enabled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.tertiary))
                 .contentShape(Rectangle())

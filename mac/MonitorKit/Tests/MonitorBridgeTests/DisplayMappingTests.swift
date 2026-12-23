@@ -174,6 +174,41 @@ struct DisplayMappingTests {
         #expect(canvas.connectedCount == 4, "выключенный экран всё ещё «подключён»")
     }
 
+    @Test("Все мониторы уснули: два одинаковых и два входа одного — каждый на своём месте, место никому не достаётся дважды")
+    func canvasAllAsleep() async throws {
+        func asleep(_ displays: [ObservedDisplay]) -> [ObservedDisplay] {
+            displays.map { display in
+                var copy = display
+                copy.isActive = false
+                return copy
+            }
+        }
+        func dell(id: UInt32, x: CGFloat) -> ObservedDisplay {
+            ObservedDisplay(
+                runtimeID: id,
+                evidence: DisplayEvidence(name: "DELL U2723QE", vendor: 0x10AC, model: 0x42A1, serial: 0, unit: id, isBuiltin: false),
+                isActive: true, bounds: CGRect(x: x, y: -1440, width: 2560, height: 1440), mode: Screens.panelMode(2560, 1440))
+        }
+        let twins = [Screens.builtin(), dell(id: 2, x: -1280), dell(id: 3, x: 1280)]
+        let two = DisplayMapping.canvas(snapshot: Screens.snapshot(asleep(twins)), document: try await document(twins), waitingSince: nil)
+        #expect(two.monitors.map(\.slot).sorted() == ["DELL U2723QE", "DELL U2723QE 2", "ноутбук"], "\(two.monitors.map(\.slot))")
+        #expect(two.monitors.allSatisfy { $0.presence == .inactive } && Set(two.monitors.map(\.bounds.minX)).count == 3)
+
+        // Место «средняя» записано за обоими входами одного монитора (прямой, серийный 0, и через DisplayLink, 76).
+        var known = try await document(Screens.newTriple(phantomMirrorOf: 2))
+        known.assignments.append(SlotAssignment(slot: "средняя", key: Screens.phantom().key, ordinal: 0))
+        for connections in [newLinks, [:]] {
+            let canvas = DisplayMapping.canvas(
+                snapshot: Screens.snapshot(asleep(Screens.newTriple())), document: known, waitingSince: nil, connections: connections)
+            #expect(canvas.monitors.map(\.slot).sorted() == ["левая", "ноутбук", "правая", "средняя"], "\(canvas.monitors.map(\.slot))")
+        }
+        // Уснул один из двух входов: место — у того, который работает.
+        var half = Screens.newTriple()
+        for index in half.indices where half[index].runtimeID == 5 { half[index].isActive = false }
+        let canvas = DisplayMapping.canvas(snapshot: Screens.snapshot(half), document: known, waitingSince: nil, connections: newLinks)
+        #expect(canvas.monitors.filter { $0.slot == "средняя" }.map(\.presence) == [.active], "\(canvas.monitors.map(\.slot))")
+    }
+
     @Test("Незнакомый монитор без места получает предложенное и чужих мест не занимает")
     func canvasUnknownMonitor() async throws {
         let snapshot = Screens.snapshot(Screens.good() + [Screens.television()])

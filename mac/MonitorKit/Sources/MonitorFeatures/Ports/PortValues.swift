@@ -375,11 +375,16 @@ public struct DesksSnapshot: Sendable, Equatable {
     public var source: DesktopsSource
     public var screens: [ScreenDesktops]
     public var windows: [DeskWindow]
+    /// Окна ещё не перечислены (программа была закрыта), но сколько их не на месте, слой окон знает: первый же кадр панели говорит правду.
+    public var unseenMisplaced: Int?
 
-    public init(source: DesktopsSource = .none, screens: [ScreenDesktops] = [], windows: [DeskWindow] = []) {
+    public init(
+        source: DesktopsSource = .none, screens: [ScreenDesktops] = [], windows: [DeskWindow] = [], unseenMisplaced: Int? = nil
+    ) {
         self.source = source
         self.screens = screens
         self.windows = windows
+        self.unseenMisplaced = unseenMisplaced
     }
 
     public static let empty = DesksSnapshot()
@@ -398,7 +403,8 @@ public struct DesksSnapshot: Sendable, Equatable {
     /// Окна открытых столов не на своих местах (оранжевая рамка на плитках) — их передвинет «Вернуть». Окна неоткрытых столов не
     /// считаются: «Вернуть» до них не дотянется, пока стол не откроют.
     public var misplacedOnOpenDesktops: Int {
-        windows.filter { window in
+        if let unseenMisplaced { return unseenMisplaced }
+        return windows.filter { window in
             guard window.isMisplaced else { return false }
             guard let desktopID = window.desktopID else { return true }
             return screen(for: window.slot)?.current?.id == desktopID

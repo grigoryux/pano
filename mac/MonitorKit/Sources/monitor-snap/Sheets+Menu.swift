@@ -34,7 +34,7 @@ func menuSheets() -> [Sheet] {
         }),
         ("4 · окна отказали, экраны собирают набор: кнопки погашены занятостью слоя экранов", AppModel.showcase { values in
             values.calmPanel()
-            values.setStatus(.failed(.windowLayer(reason: "файл окон записан более новой версией программы")))
+            values.setStatus(.failed(.windowLayer(reason: "файл окон записан более новой версией PANO")))
             values.display = DisplayLayerState(status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false)
             values.windows.canUndo = true
             values.canvas = MonitorFixtures.lateRight(waitingFor: 7)

@@ -19,17 +19,23 @@ extension AppModel {
     /// наборов (все их экраны подключены) бывает несколько: меньший набор на большом.
     public var currentProfile: ProfileRow? { profiles.first(where: \.isCurrent) }
 
-    /// Окна набора мониторов, по которому слой окон работает сейчас (его карточки профилей): отмеченный слоем окон — даже если у слоя
+    /// Окна набора мониторов, по которому слой окон работает сейчас (его карточки профилей): подтверждённый слоем окон — даже если у слоя
     /// экранов строки этого набора нет (лишний монитор: раскладка и окна лежат под разными ключами). Набор подтверждён, а окон для него нет —
     /// `nil`: чужих профилей не показываем. Набор не подтверждён — окна подходящего набора, только если у него есть все подключённые
     /// мониторы: меньший набор на большом своих профилей не одалживает.
+    ///
+    /// Подтверждённый ищется по его ключу, а не по отметке «текущий» в списке: список перечитывается следом за состоянием слоя, и после сна
+    /// на миг было бы «Профилей пока нет» или карточки прежних мониторов.
     public var currentWindows: WindowProfileInfo? {
+        if let confirmed = windowState.confirmedSetID { return windowProfiles.first { $0.setID == confirmed } }
         if let marked = windowProfiles.first(where: \.isCurrent) { return marked }
-        if windowState.confirmedSetID != nil { return nil }
         guard let row = currentProfile, let windows = row.windows else { return nil }
         let connected = Set(canvas.monitors.filter { $0.presence == .active }.map(\.slot))
         return Set(row.screens.map(\.slot)).isSuperset(of: connected) ? windows : nil
     }
+
+    /// Набор мониторов, с которым работаем: подтверждённый слоем окон (он тот же и до первой записи о его окнах), иначе подходящий.
+    var currentSetID: String? { windowState.confirmedSetID ?? currentWindows?.setID }
 
     /// Есть набор мониторов, к которому относятся профили: слой окон его подтвердил или для подключённых мониторов есть запомненный
     /// набор.
@@ -119,7 +125,7 @@ extension AppModel {
         guard undecidedDuplicate == nil, !displayState.status.isBusy, arrangements.isEmpty else { return nil }
         guard displayState.status == .noProfile || windowState.confirmedSetID != nil else { return nil }
         return CarryOver.source(
-            connected: canvas.monitors, candidates: windowProfiles, excluding: windowState.confirmedSetID ?? currentWindows?.setID,
+            connected: canvas.monitors, candidates: windowProfiles, excluding: currentSetID,
             handled: Set(settings.carryOverHandled))
     }
 
@@ -206,10 +212,11 @@ extension AppModel {
         let name = typed.isEmpty ? nextArrangementName() : typed
         let result = await windows.saveNewArrangement(named: name)
         await reloadProfiles()
+        // Сразу, пока новой карточки ещё не видно: иначе она мигнула бы готовой картинкой, и только потом к ней полетел бы снимок.
+        if result.kind == .done { flySnapshot(into: activeArrangement?.id) }
         if result.kind == .done, let offer { markCarryOverHandled(offer.setID) }
         show(ActionMessages.profileCreated(result, name: name))
         await reloadCanvas()
-        if result.kind == .done { flySnapshot(into: activeArrangement?.id) }
     }
 
     /// «Запомнить сюда, как всё стоит сейчас» (меню карточки): выбрать профиль, НЕ двигая окна (выбор окон не двигает), затем обычное
@@ -343,9 +350,13 @@ extension AppModel {
 
     /// Вопросы профилей, оставшиеся без своей строки (профиль удалили, набор экранов сменился), снимаются: иначе, вернувшись, строка
     /// показала бы старый вопрос, и «Удалить» сработало бы сразу — защита от двойного щелчка давно истекла. Набор сменился — и итог
-    /// прежнего «Вернуть» («Не вернула N окон») уже про другие мониторы.
-    func dropStaleArrangementQuestions(previousSet: String?) {
-        let setChanged = previousSet != currentWindows?.setID
+    /// прежнего «Вернуть» («Не вернула N окон») уже про другие мониторы. Набор вопросов хранится отдельно: текущий меняется и вместе с
+    /// состоянием слоя окон, и вместе со списком, и сравнивать «до и после» одного из них мало. Подтверждённый набор — тот же и до первой
+    /// записи о его окнах: появилась она, пока владелец набирает имя нового профиля, — поле не закрывается.
+    func dropStaleArrangementQuestions() {
+        let set = currentSetID
+        let setChanged = set != arrangementQuestionsSet
+        arrangementQuestionsSet = set
         if setChanged, !lastMissing.isEmpty { lastMissing = [] }
         if let id = pendingArrangementDeletion, setChanged || !arrangements.contains(where: { $0.id == id }) {
             pendingArrangementDeletion = nil

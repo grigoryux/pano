@@ -229,6 +229,16 @@ struct DisplayControlAdapterTests {
         #expect(h.last?.hasProfile == true)
     }
 
+    @Test("Файл положений от более новой версии: окно говорит это словами окна — «положение мониторов», а не «раскладка»")
+    func newerFileIsExplained() async throws {
+        let h = BridgeHarness(layoutsFile: #"{"schemaVersion": 99}"#)
+        await h.start()
+        await h.drive(12)
+        #expect(h.last?.status == .unavailable(reason: "файл с положением мониторов записан более новой версией PANO"), "\(h.last as Any)")
+        let result = await h.call { await h.adapter.saveCurrentLayout() }
+        #expect(result.kind == .failed && result.message == "файл с положением мониторов записан более новой версией PANO", "\(result)")
+    }
+
     @Test("Правая панель пропала: слой видит неполный набор («ждём 3 из 4»), на холсте — призрак с отсчётом")
     func missingPanelIsAwaited() async throws {
         let h = try await savedHarness()

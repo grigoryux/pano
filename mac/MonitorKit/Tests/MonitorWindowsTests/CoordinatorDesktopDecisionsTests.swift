@@ -207,6 +207,26 @@ struct CoordinatorDesktopDecisionsTests {
         #expect(await h.coordinator.desks().windows.allSatisfy { $0.misplacedGhostID == nil }, "окно на месте — рамки нет, сразу")
     }
 
+    @Test("Окно программы закрыто: окон для холста нет, но сколько не на месте, слой знает; открыли — рамки на самих окнах; вернула — сразу ноль")
+    func closedWindowKnowsHowManyAreMisplaced() async throws {
+        let desktops = FakeDesktops()
+        let h = try Harness(mode: .shadow, document: pinned([record(desktop: D.right1)]), windows: [chatWindow(1, elsewhere)], desktops: desktops)
+        desktops.setAnswers([1: [D.right1]])
+        await h.verify()
+        await h.coordinator.refreshDesks()  // раскладку столов читает и такт при закрытом окне
+        let closed = await h.coordinator.desks()
+        #expect(closed.windows.isEmpty && closed.unseenMisplaced == 1)
+        await h.coordinator.setDesksWatched(true)
+        let open = await h.coordinator.desks()
+        #expect(open.unseenMisplaced == nil && open.windows.filter { $0.misplacedGhostID != nil }.count == 1)
+        await h.coordinator.setDesksWatched(false)
+        #expect(await h.coordinator.desks().unseenMisplaced == 1)
+        let revision = await h.coordinator.status().desksRevision
+        #expect(await h.coordinator.restoreNow(dryRun: false).moved == 1)
+        #expect(await h.coordinator.desks().unseenMisplaced == 0)
+        #expect(await h.coordinator.status().desksRevision > revision, "модель перечитает столы и до открытия окна")
+    }
+
     @Test("«Вернуть» поставило окно: на холсте оно сразу там, где встало, — без новой описи и такта; «Отменить» — сразу там, где стояло")
     func movedWindowIsShownWhereItLandedAtOnce() async throws {
         let desktops = FakeDesktops()

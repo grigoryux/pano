@@ -28,11 +28,14 @@ struct ProfileStatusLineTests {
         #expect(returned.title == "Всё на месте" && returned.tone == .good)
         #expect(returned.detail == "Профиль «Работа» · вернула \(RussianText.dayAndClock(MonitorFixtures.ago(120), now: now, timeZone: zone))")
         #expect(line(.applied(at: nil)).detail == "Профиль «Работа» · вернула только что")
-        for status in [RestoreStatus.idle, .paused, .applied(at: now)] {
+        for status in [RestoreStatus.idle, .paused] {
             let moved = line(status, misplaced: 2)
-            #expect(moved.title == "2 окна не на месте" && moved.detail == "Профиль «Работа»", "\(status)")
+            #expect(moved.title == "2 окна не на месте" && moved.detail == "Профиль «Работа»" && !moved.tellsReturn, "\(status)")
             #expect(moved.tone == .attention && moved.main == .restore, "\(status)")
         }
+        let movedLater = line(.applied(at: MonitorFixtures.ago(120)), misplaced: 2)
+        #expect(movedLater.title == "2 окна не на месте" && movedLater.main == .restore && movedLater.tellsReturn)
+        #expect(movedLater.detail == returned.detail && movedLater.note == returned.note, "когда вернула — видно и тогда: рядом «Отменить»")
         #expect(line(.idle, misplaced: 1).title == "1 окно не на месте")
         #expect(line(.idle, misplaced: 5).title == "5 окон не на месте")
     }
@@ -67,14 +70,27 @@ struct ProfileStatusLineTests {
         }
     }
 
-    @Test("Профилей нет — «Профилей пока нет» и что сделать, серая, при любом состоянии; синей кнопки нет: шаг — карточка «Новый профиль»")
+    @Test("Профилей нет — «Профилей пока нет» и что сделать, серая; синей кнопки нет: шаг — карточка «Новый профиль»")
     func noProfiles() {
         for (_, status) in MonitorFixtures.allStatuses(now: now) {
-            let shown = ProfileStatusLine.make(status: status, profile: nil, misplacedWindows: 2, returning: true)
-            #expect(shown == ProfileStatusLine.noProfiles, "\(status)")
+            switch status {
+            case .restoring, .layoutDiffers: continue  // о самих мониторах: `monitorsWithoutProfiles`
+            default: #expect(ProfileStatusLine.make(status: status, profile: nil, misplacedWindows: 2) == .noProfiles, "\(status)")
+            }
         }
         #expect(ProfileStatusLine.noProfiles.title == "Профилей пока нет" && ProfileStatusLine.noProfiles.main == nil)
         #expect(ProfileStatusLine.noProfiles.detail?.contains(NewProfileCard.title) == true, "называет карточку теми же словами")
+    }
+
+    @Test("Положение мониторов запомнено и без профилей: стоят не так — «Вернуть», а не «Профилей пока нет» (он позвал бы запомнить неверное положение); возвращает — говорит об этом")
+    func monitorsWithoutProfiles() {
+        let differs = ProfileStatusLine.make(status: .layoutDiffers(changes: 2), profile: nil)
+        #expect(differs.title == "Мониторы стоят не так" && differs.main == .restore && differs.detail == nil && differs.tone == .attention)
+        for status in [RestoreStatus.idle, .settling, .layoutDiffers(changes: 2), .restoring(done: 0, total: 3)] {
+            let moving = ProfileStatusLine.make(status: status, profile: nil, returning: true)
+            #expect(moving.title == "Возвращаю на места…" && moving.detail == nil && moving.tone == .progress && moving.main == nil, "\(status)")
+        }
+        #expect(ProfileStatusLine.make(status: .restoring(done: 1, total: 3), profile: nil).title == "Возвращаю окна · 1 из 3")
     }
 }
 
@@ -83,10 +99,12 @@ struct DeskHeadlineTests {
     private let now = MonitorFixtures.referenceNow
     private let zone = MonitorFixtures.timeZone
 
-    private func headline(_ status: RestoreStatus, misplaced: Int = 0, offer: CarryOverPrompt? = nil) -> DeskHeadline {
+    private func headline(
+        _ status: RestoreStatus, profile: String? = "Работа", misplaced: Int = 0, offer: CarryOverPrompt? = nil
+    ) -> DeskHeadline {
         DeskHeadline.make(
             banner: SystemBanner.make(status, now: now, timeZone: zone), offer: offer,
-            line: ProfileStatusLine.make(status: status, profile: "Работа", misplacedWindows: misplaced, now: now, timeZone: zone))
+            line: ProfileStatusLine.make(status: status, profile: profile, misplacedWindows: misplaced, now: now, timeZone: zone))
     }
 
     private var offer: CarryOverPrompt {
@@ -94,12 +112,14 @@ struct DeskHeadlineTests {
             setID: MonitorFixtures.oldSetID, arrangements: [ArrangementInfo(id: "a", name: "Первая")], sharedScreens: 3))
     }
 
-    @Test("Старшинство: вопрос системы → прежние профили → что с профилем")
+    @Test("Старшинство: вопрос системы → мониторы стоят не так → прежние профили → что с профилем")
     func order() {
         let question = headline(.needsPermission(.notGranted), offer: offer)
         #expect(question.kind == .question && question.title == SystemBanner.make(.needsPermission(.notGranted), now: now, timeZone: zone)?.title)
         #expect(question.primary != nil, "ответ на вопрос — кнопкой")
-        let carry = headline(.idle, misplaced: 2, offer: offer)
+        let monitors = headline(.layoutDiffers(changes: 1), profile: nil, offer: offer)
+        #expect(monitors.kind == .profile && monitors.title == "Мониторы стоят не так" && monitors.main == .restore, "профили подождут")
+        let carry = headline(.idle, profile: nil, misplaced: 2, offer: offer)
         #expect(carry.kind == .offer && carry.title == offer.title && carry.detail == offer.subtitle)
         #expect(carry.primary == offer.take && carry.secondary == offer.decline)
         let calm = headline(.idle)
@@ -111,8 +131,10 @@ struct DeskHeadlineTests {
         for (name, status) in MonitorFixtures.allStatuses(now: now) {
             for misplaced in [0, 2] {
                 for offer in [nil, offer] as [CarryOverPrompt?] {
-                    let shown = headline(status, misplaced: misplaced, offer: offer)
-                    #expect(shown.primary == nil || shown.main == nil, "\(name): \(shown)")
+                    for profile in ["Работа", nil] {
+                        let shown = headline(status, profile: profile, misplaced: misplaced, offer: offer)
+                        #expect(shown.primary == nil || shown.main == nil, "\(name): \(shown)")
+                    }
                 }
             }
         }

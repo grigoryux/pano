@@ -146,6 +146,8 @@ struct DesksComposerTests {
             DeskEntry(id: D.middle1, number: 1, isCurrent: true), DeskEntry(id: D.middle2, number: 2), DeskEntry(id: D.middleFull, number: nil, isFullScreen: true),
         ])
         #expect(report.screens.allSatisfy { $0.everywhere.isEmpty && $0.unknown.isEmpty && $0.desktops.allSatisfy { $0.apps.isEmpty } })
+        #expect(report.unseenMisplaced == 0 && DesksComposer.layoutOnly(D.layout(), misplaced: 2).unseenMisplaced == 2)
+        #expect(compose([], [:]).unseenMisplaced == nil, "окна перечислены — рамки на них самих")
     }
 
     @Test("Приложения по столам: окна своего стола, по убыванию числа окон и по идентификатору; окна чужих столов — на своих столах")

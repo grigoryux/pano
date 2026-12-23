@@ -144,7 +144,7 @@ public final class DisplayControlAdapter<C: Clock>: DisplayControlling, Sendable
             case .corruptMovedAside where !book.corruptAcknowledged:
                 shown = .storeCorrupt
             case .readOnlyNewerSchema:
-                shown = .unavailable(reason: "файл раскладок записан более новой версией программы")
+                shown = .unavailable(reason: DisplayTexts.storeProblem(.readOnly))
             default:
                 break
             }

@@ -12,7 +12,8 @@ import Observation
 // Адрес файла никуда не пишется: в журнал и в файлы программы он не попадает.
 //
 // Большие обои (6016×6016) раскрываются 0,4 с, поэтому — не на главном потоке, один раз на файл (кэш по адресу и дате файла), сразу
-// уменьшенными: крупнее, чем нужно макету, картинку в памяти не держим.
+// уменьшенными: крупнее, чем нужно макету, картинку в памяти не держим. Пока обои другого стола читаются, а система отвечает про переехавший
+// монитор, на макете стоят прежние: экран не мигает ровным цветом. У отключённого монитора на карточках профилей — те, что были на нём.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /// Обои одного монитора, готовые к рисованию.
@@ -50,6 +51,9 @@ public struct Wallpaper: Equatable {
         width * 2 <= CGFloat(thumbnail.width) ? thumbnail : image
     }
 
+    /// Одна малая картинка: отключённый монитор виден только на карточках профилей, держать ради него большую незачем.
+    var small: Wallpaper { Wallpaper(image: thumbnail, thumbnail: thumbnail, placement: placement, backing: backing, bar: bar) }
+
     public static func == (lhs: Wallpaper, rhs: Wallpaper) -> Bool {
         lhs.image === rhs.image && lhs.placement == rhs.placement && lhs.backing == rhs.backing && lhs.bar == rhs.bar
     }
@@ -57,7 +61,8 @@ public struct Wallpaper: Equatable {
 
 @MainActor
 public protocol WallpaperProviding: AnyObject {
-    /// Обои подключённого монитора; `nil` — ещё не прочитаны, прочитать нельзя или их нет: экран рисуется ровным цветом.
+    /// Обои монитора (у отключённого — те, что стояли на нём последними); `nil` — ещё не прочитаны, прочитать нельзя или их нет: экран
+    /// рисуется ровным цветом.
     func wallpaper(for monitor: CanvasMonitor, dark: Bool) -> Wallpaper?
 
     /// Мониторы или открытые столы могли смениться: посмотреть, какие обои стоят. Звать можно часто — лишнего не спрашивает и не читает.
@@ -117,7 +122,8 @@ public final class SystemWallpapers: WallpaperProviding {
     /// Что ответила система про один экран.
     struct Found: Sendable, Equatable {
         var bounds: CGRect
-        var url: URL
+        /// `nil` — обоев система не назвала.
+        var url: URL?
         var placement: Wallpaper.Placement
         var backing: UInt32
     }
@@ -171,15 +177,22 @@ public final class SystemWallpapers: WallpaperProviding {
     nonisolated static let thumbnailSide = 360
     /// Обои сменили, не трогая ни мониторов, ни столов: увидим не позже чем через столько.
     nonisolated static let recheckAfter: Duration = .seconds(20)
+    /// Система ещё не знает о каком-то из мониторов (`NSScreen` отстаёт от них): спросить снова — скоро, но не без конца.
+    nonisolated static let retryAfter: Duration = .seconds(2)
+    nonisolated static let maximumRetries = 3
 
     private var settings: [Setting] = []
+    /// Экраны, о которых система ответила, — в том числе что обоев нет или что читать их нельзя.
+    private var answeredScreens: [CGRect] = []
     private var pictures: [Key: Picture] = [:]
+    /// Что макет показывал на каждом месте последним.
+    @ObservationIgnored private var last: [SlotID: Wallpaper] = [:]
     /// Темы, в которых обои рисовали: светлый и тёмный кадр — разные картинки одного файла.
     @ObservationIgnored private var themes: Set<Bool> = []
     @ObservationIgnored private var loading: Set<Key> = []
     /// Посчитанные цвета строки меню.
     @ObservationIgnored private var bars: [BarKey: UInt32] = [:]
-    @ObservationIgnored private var asked: (question: Question, at: ContinuousClock.Instant)?
+    @ObservationIgnored private var asked: (question: Question, at: ContinuousClock.Instant, retries: Int)?
     /// Номер последнего вопроса и последнего записанного ответа.
     @ObservationIgnored private var asking = 0
     @ObservationIgnored private var answered = 0
@@ -206,25 +219,48 @@ public final class SystemWallpapers: WallpaperProviding {
         if themes.insert(dark).inserted {
             for setting in settings { load(setting, dark: dark) }
         }
-        guard monitor.presence == .active, let setting = settings.first(where: { Self.same($0.bounds, monitor.bounds) }) else { return nil }
-        // Пока читается кадр другой темы, лучше прежний, чем пустой экран.
+        guard monitor.presence == .active else { return last[monitor.slot] }
+        guard let setting = settings.first(where: { Self.same($0.bounds, monitor.bounds) }) else {
+            // Обоев нет или читать их нельзя — ровный цвет; про этот экран система ещё не ответила (сменилось разрешение, монитор переехал) —
+            // прежние.
+            if isAnswered(monitor.bounds) { last[monitor.slot] = nil }
+            return last[monitor.slot]
+        }
+        // Пока читается кадр другой темы, лучше прежний, чем пустой экран; читается сам файл — лучше прежние обои.
         let key = pictures[Key(setting, dark: dark)] == nil ? Key(setting, dark: !dark) : Key(setting, dark: dark)
-        guard let picture = pictures[key], let image = picture.image else { return nil }
+        guard let picture = pictures[key] else { return last[monitor.slot] }
+        guard let image = picture.image else {
+            last[monitor.slot] = nil
+            return nil
+        }
         let aspect = monitor.bounds.width / max(monitor.bounds.height, 1)
         let bar = BarKey(picture: key, placement: setting.placement == .fill ? 0 : 1, aspect: Int((aspect * 100).rounded()))
         if bars[bar] == nil {
             bars[bar] = WallpaperReader.topTone(picture.thumbnail ?? image, aspect: setting.placement == .fill ? aspect : nil)
         }
-        return Wallpaper(
+        let wallpaper = Wallpaper(
             image: image, thumbnail: picture.thumbnail, placement: setting.placement, backing: setting.backing, bar: bars[bar])
+        last[monitor.slot] = wallpaper
+        return wallpaper
+    }
+
+    private func isAnswered(_ screen: CGRect) -> Bool {
+        answeredScreens.contains { Self.same($0, screen) }
     }
 
     public func refresh(for canvas: MonitorsCanvasModel) {
         let live = canvas.monitors.filter { $0.presence == .active }
+        let away = Set(last.keys).subtracting(live.map(\.slot))
+        for slot in away { last[slot] = last[slot]?.small }
         let question = Question(
             screens: live.map(\.bounds), desktops: live.map { canvas.desktops(for: $0.slot)?.current?.id ?? "" })
-        if let asked, asked.question == question, clock() - asked.at < Self.recheckAfter { return }
-        asked = (question, clock())
+        var retries = 0
+        if let asked, asked.question == question {
+            let missed = answered == asking && !question.screens.allSatisfy(isAnswered) && asked.retries < Self.maximumRetries
+            if clock() - asked.at < (missed ? Self.retryAfter : Self.recheckAfter) { return }
+            retries = asked.retries + (missed ? 1 : 0)
+        }
+        asked = (question, clock(), retries)
         asking += 1
         let turn = asking
         Task { [weak self, look, home] in
@@ -232,7 +268,7 @@ public final class SystemWallpapers: WallpaperProviding {
             let settings = await WallpaperReader.readable(found, home: home)
             // Пока система отвечала, мониторы могли смениться ещё раз: записывается только последний ответ.
             guard let self, self.asking == turn else { return }
-            self.accept(settings)
+            self.accept(settings, about: found.map(\.bounds))
         }
     }
 
@@ -244,8 +280,9 @@ public final class SystemWallpapers: WallpaperProviding {
     /// Спросили, получили ответ и всё дочитали (этого ждут самопроверка сборки и тесты).
     public var isSettled: Bool { asked != nil && answered == asking && loading.isEmpty }
 
-    private func accept(_ fresh: [Setting]) {
+    private func accept(_ fresh: [Setting], about screens: [CGRect]) {
         answered = asking
+        if screens != answeredScreens { answeredScreens = screens }
         if fresh != settings { settings = fresh }
         for setting in fresh {
             for dark in themes { load(setting, dark: dark) }
@@ -292,10 +329,11 @@ public final class SystemWallpapers: WallpaperProviding {
     @concurrent
     private static func ask(_ boxes: [ScreenBox]) async -> [Found] {
         let workspace = NSWorkspace.shared
-        return boxes.compactMap { box in
-            guard let url = workspace.desktopImageURL(for: box.screen) else { return nil }
+        return boxes.map { box in
             let options = workspace.desktopImageOptions(for: box.screen) ?? [:]
-            return Found(bounds: box.bounds, url: url, placement: placement(options), backing: backing(options[.fillColor] as? NSColor))
+            return Found(
+                bounds: box.bounds, url: workspace.desktopImageURL(for: box.screen), placement: placement(options),
+                backing: backing(options[.fillColor] as? NSColor))
         }
     }
 
@@ -330,8 +368,8 @@ enum WallpaperReader {
     @concurrent
     static func readable(_ found: [SystemWallpapers.Found], home: URL) async -> [SystemWallpapers.Setting] {
         found.compactMap { item in
-            guard WallpaperAccess.isReadable(item.url, home: home) else { return nil }
-            let url = item.url.resolvingSymlinksInPath()
+            guard let address = item.url, WallpaperAccess.isReadable(address, home: home) else { return nil }
+            let url = address.resolvingSymlinksInPath()
             guard WallpaperAccess.isReadable(url, home: home.resolvingSymlinksInPath()) else { return nil }
             let modified = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
             return .init(bounds: item.bounds, url: url, modified: modified, placement: item.placement, backing: item.backing)
@@ -399,18 +437,23 @@ enum WallpaperReader {
         return mean(0) << 16 | mean(1) << 8 | mean(2)
     }
 
-    /// Обои «светлые и тёмные» — один файл из двух кадров; какой для какой темы, записано в самом файле. Обычный файл — первый кадр.
+    /// Обои «светлые и тёмные» — один файл из двух кадров; какой для какой темы, записано в самом файле (`apr`). Меняются по времени суток
+    /// (`h24`, `solar`) — кадров больше, но светлый и тёмный названы и там: на макете по теме, а не по часам. Обычный файл — первый кадр.
     private static func frameIndex(_ source: CGImageSource, dark: Bool) -> Int {
-        guard CGImageSourceGetCount(source) > 1, let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil),
-              let tag = CGImageMetadataCopyTagWithPath(metadata, nil, "apple_desktop:apr" as CFString),
-              let value = CGImageMetadataTagCopyValue(tag) as? String else { return 0 }
-        return appearanceFrame(value, dark: dark) ?? 0
+        guard CGImageSourceGetCount(source) > 1, let metadata = CGImageSourceCopyMetadataAtIndex(source, 0, nil) else { return 0 }
+        for name in ["apr", "h24", "solar"] {
+            guard let tag = CGImageMetadataCopyTagWithPath(metadata, nil, "apple_desktop:\(name)" as CFString),
+                  let value = CGImageMetadataTagCopyValue(tag) as? String, let frame = appearanceFrame(value, dark: dark) else { continue }
+            return frame
+        }
+        return 0
     }
 
-    /// Номер кадра из записи `apple_desktop:apr`: список свойств в base64, `l` — светлый, `d` — тёмный.
+    /// Номер кадра из записи `apple_desktop`: список свойств в base64, `l` — светлый, `d` — тёмный; у обоев по времени суток они внутри `ap`.
     static func appearanceFrame(_ base64: String, dark: Bool) -> Int? {
         guard let data = Data(base64Encoded: base64),
               let list = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return nil }
-        return (list[dark ? "d" : "l"] as? NSNumber)?.intValue
+        let frames = list["ap"] as? [String: Any] ?? list
+        return (frames[dark ? "d" : "l"] as? NSNumber)?.intValue
     }
 }

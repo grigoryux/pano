@@ -195,6 +195,52 @@ struct PopoverTests {
         #expect(!rig.model.stageShowsReturned && rig.model.preview == nil)
     }
 
+    @Test("Панель закрылась под мышью, а окно открыто: наведение снято и в нём — макет не показывает окна на местах, где их нет")
+    func panelClosesUnderTheMouseWhileTheWindowIsOpen() async {
+        let rig = ModelRig()
+        await rig.start()
+        defer { rig.model.stop() }
+        rig.model.windowAppeared()
+        rig.model.panelAppeared()
+        #expect(await eventually { rig.model.backgroundTasks.isEmpty })
+        let sleepers = rig.time.clock.sleeperCount
+        rig.model.beginReturnPreview()
+        #expect(await eventually { rig.time.clock.sleeperCount == sleepers + 1 }, "пауза наведения")
+        await rig.time.advance(milliseconds: 120)
+        #expect(await eventually { rig.model.stageShowsReturned })
+        rig.model.panelDisappeared()
+        #expect(!rig.model.stageShowsReturned && rig.model.preview == nil)
+    }
+
+    @Test("Панель открылась: первый же кадр — «2 окна не на месте» (число слой окон знает и при закрытом окне), а не «Всё на месте» на долю секунды")
+    func firstFrameTellsTheTruth() async {
+        let rig = ModelRig()
+        var closed = MonitorFixtures.desks()
+        closed.windows = []
+        closed.unseenMisplaced = 2
+        rig.windows.desksSnapshot = closed
+        await rig.start()
+        defer { rig.model.stop() }
+        #expect(rig.model.menuSpec.headline.title == "Всё на месте", "закрыта — числа нет, как у значка в строке меню")
+        rig.model.panelAppeared()
+        #expect(rig.model.menuSpec.headline.title == "2 окна не на месте", "сразу, до перечитывания столов")
+    }
+
+    @Test("Длинное имя профиля в панели обрезается внутри своей капсулы: капсула не вылезает за поля")
+    func longProfileNameStaysInside() async throws {
+        let rig = ModelRig()
+        var infos = MonitorFixtures.windowProfiles()
+        infos[0].arrangements[0].name = String(repeating: "Ш", count: AppModel.maximumArrangementName)
+        rig.windows.infoList = infos
+        await rig.start()
+        let window = popover(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle()
+        let chip = try #require(await window.frame("popover.arrangement.\(infos[0].arrangements[0].id)"))
+        #expect(chip.minX >= 15.5 && chip.maxX <= MenuPopover.width - 15.5, "\(chip)")
+        #expect(chip.height < 40, "и в одну строку: \(chip)")
+    }
+
     @Test("Крупная строка: вопрос с кнопкой, итог возврата с «Отменить» и длинные слова умещаются в панель и ничего не выталкивают за край")
     func headlineFits() async throws {
         for status in [

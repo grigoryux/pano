@@ -15,6 +15,8 @@ enum IconPlacement {
         var center: CGPoint
         /// Сторона значка: не больше заданной и помещается в видимый прямоугольник с полями.
         var size: CGFloat
+
+        var rect: CGRect { CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size) }
     }
 
     /// Места значков для окон `rects` (сзади наперёд). `nil` — значок не помещается.

@@ -196,6 +196,7 @@ extension AppModel {
         profileMenu = values.profileMenu
         newProfileOpen = values.newProfileDraft != nil
         newProfileDraft = values.newProfileDraft ?? ""
+        arrangementQuestionsSet = currentSetID
     }
 }
 

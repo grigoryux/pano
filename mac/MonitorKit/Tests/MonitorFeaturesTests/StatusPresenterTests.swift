@@ -115,6 +115,7 @@ struct StatusPresenterTests {
         desks.windows.append(DeskWindow(id: "everywhere", slot: left, frame: .zero, desktopID: nil, misplacedGhostID: "w2"))
         #expect(desks.misplacedOnOpenDesktops == 3, "окно без стола (на всех столах, стол неизвестен) видно на экране — считается")
         #expect(DesksSnapshot.empty.misplacedOnOpenDesktops == 0)
+        #expect(DesksSnapshot(source: .exact, unseenMisplaced: 2).misplacedOnOpenDesktops == 2, "окна ещё не перечислены — число от слоя окон")
     }
 
     @Test("Спокойные состояния: всё на месте (и при выключенном «Возвращать после сна» — это видно по переключателю и паузе на значке), мониторы подключаются")
@@ -158,7 +159,9 @@ struct StatusPresenterTests {
         for status in [RestoreStatus.idle, .paused, .noProfile, .settling, .layoutDiffers(changes: 1), .restoring(done: 1, total: 2)] {
             #expect(!present(status).offersUndo, "\(status)")
         }
-        #expect(!StatusPresenter.present(.applied(at: nil), now: now, misplacedWindows: 2).offersUndo, "«2 окна сдвинуты» — вопрос о другом")
+        #expect(StatusPresenter.present(.applied(at: nil), now: now, misplacedWindows: 2).offersUndo,
+                "окно сдвинули уже после возврата — отменить можно и такой возврат")
+        #expect(!StatusPresenter.present(.idle, now: now, misplacedWindows: 2).offersUndo, "возврата не было")
     }
 
     @Test("Вернула: «Всё на месте» и когда — «Вернула сегодня в 15:30», без времени — «Вернула только что»")

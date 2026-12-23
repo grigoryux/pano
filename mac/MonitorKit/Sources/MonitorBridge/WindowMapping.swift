@@ -89,7 +89,7 @@ enum WindowMapping {
                 id: String(window.number), slot: window.slot, frame: window.frame, desktopID: window.desktopID, bundleID: window.bundleID,
                 order: window.order, misplacedGhostID: window.misplacedGhostID)
         }
-        return DesksSnapshot(source: source, screens: screens, windows: windows)
+        return DesksSnapshot(source: source, screens: screens, windows: windows, unseenMisplaced: report.unseenMisplaced)
     }
 
     private static func appOnScreen(_ count: AppCount) -> AppOnScreen {

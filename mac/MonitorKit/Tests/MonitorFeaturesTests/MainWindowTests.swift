@@ -302,6 +302,24 @@ struct MainWindowTests {
         #expect(rig.model.banner?.text == "Отменила")
     }
 
+    @Test("Вернула, а окно потом сдвинули: крупно — «2 окна не на месте», но «Отменить» в строке «вернула …» осталось и доходит до службы один раз")
+    func undoSurvivesAMovedWindow() async {
+        let rig = ModelRig(windows: WindowLayerState(
+            status: .restored(placed: 9, total: 9, reasons: [], at: MonitorFixtures.ago(120)),
+            counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: true, confirmedSetID: MonitorFixtures.oldSetID))
+        await rig.start()
+        rig.model.windowAppeared()
+        let window = stage(rig)
+        defer { window.close(); rig.model.stop() }
+        await window.settle(500)
+        #expect(await eventually { rig.model.headline.title == "2 окна не на месте" })
+        #expect(rig.model.headline.main == .restore && rig.model.headline.tellsReturn)
+        #expect(await window.click("action.undo"))
+        #expect(await eventually { rig.windows.calls.contains(.undo) })
+        await rig.model.waitForActions()
+        #expect(rig.windows.calls.filter { $0 == .undo }.count == 1)
+    }
+
     /// Столы заготовки, где все окна на своих местах: иначе состояние — «2 окна сдвинуты», а не «Вернула …».
     func desksInPlace() -> DesksSnapshot {
         var desks = MonitorFixtures.desks()
@@ -574,6 +592,26 @@ struct MainWindowTests {
         #expect(await eventually { rig.model.viewedDesktops[MonitorFixtures.left] != nil })
         #expect(await window.click("desk.row.левая.\(MonitorFixtures.Desks.left1)"), "нажатие на открытый стол — тоже обратно")
         #expect(await eventually { rig.model.viewedDesktops[MonitorFixtures.left] == nil })
+    }
+
+    @Test("Столов много — в модуле видны все: открытый (тринадцатый) тоже, и до последнего можно дотянуться")
+    func everyDesktopIsReachable() async throws {
+        let rig = ModelRig()
+        var desks = MonitorFixtures.desks()
+        let index = try #require(desks.screens.firstIndex { $0.slot == MonitorFixtures.left })
+        desks.screens[index].desktops = (1...14).map { DesktopOnScreen(id: "many-\($0)", kind: .regular(number: $0), isCurrent: $0 == 13) }
+        rig.windows.desksSnapshot = desks
+        await rig.start()
+        let window = stage(rig, size: NSSize(width: 1120, height: 1250))
+        defer { window.close(); rig.model.stop() }
+        await window.settle(500)
+        let card = try #require(await window.frame("screen.card.левая"))
+        for number in 1...14 {
+            let thumb = try #require(window.frames.frame("desk.row.левая.many-\(number)"), "стол \(number)")
+            #expect(card.insetBy(dx: -0.5, dy: -0.5).contains(thumb), "стол \(number): \(thumb) в \(card)")
+        }
+        #expect(await window.click("desk.row.левая.many-14"))
+        #expect(await eventually { rig.model.viewedDesktops[MonitorFixtures.left] == "many-14" })
     }
 
     @Test("Выбранный в карточке стол сбрасывается, когда его открыли на экране, и когда окно закрыли")

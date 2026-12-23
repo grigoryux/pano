@@ -123,6 +123,8 @@ struct WindowMappingTests {
         #expect(WindowMapping.desks(DesksReport(source: .file)).source == .approximate)
         #expect(WindowMapping.desks(DesksReport(source: .none)).source == .none)
         #expect(WindowMapping.desks(.empty) == .empty)
+        let closed = WindowMapping.desks(DesksReport(source: .exact, unseenMisplaced: 3))
+        #expect(closed.unseenMisplaced == 3 && closed.misplacedOnOpenDesktops == 3, "окно закрыто: окон нет, а сколько не на месте — известно")
     }
 
     @Test("Окна для холста: номер окна — непрозрачной строкой; экран, рамка, стол («на всех» — без стола), приложение и порядок — как у слоя; «не на месте» мост пока не ставит")

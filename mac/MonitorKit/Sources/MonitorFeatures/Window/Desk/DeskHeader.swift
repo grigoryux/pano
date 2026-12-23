@@ -19,8 +19,7 @@ struct DeskHeader: View {
             HeadlineView(model: model, headline: headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             VStack(alignment: .trailing, spacing: 10) {
-                // Без выбранного профиля запоминать и возвращать не во что: запомнить — карточкой «Новый профиль».
-                if model.activeArrangement != nil {
+                if model.showsMainButtons {
                     HeroButtons(model: model, main: headline.main)
                 }
                 AutoRestoreSwitch(model: model)

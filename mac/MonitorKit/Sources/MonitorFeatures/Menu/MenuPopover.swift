@@ -40,7 +40,8 @@ public struct MenuPopover: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             MonitorsCanvas(
                 canvas: model.canvas, now: model.now, icons: model.icons, wallpapers: model.wallpapers, dimming: model.settings.dimming,
-                limits: 64...190, compact: true, unrecognized: model.unrecognizedSlot, returning: model.stageShowsReturned)
+                limits: 64...190, compact: true, unrecognized: model.unrecognizedSlot, returning: model.stageShowsReturned,
+                marksMisplaced: spec.headline.explainsRings)
             PopoverArrangementChips(model: model)
             VStack(alignment: .leading, spacing: 9) {
                 HeroButtons(model: model, main: spec.headline.main, expands: true)

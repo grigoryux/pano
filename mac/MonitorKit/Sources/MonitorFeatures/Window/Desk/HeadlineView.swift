@@ -86,7 +86,7 @@ struct HeadlineView: View {
     }
 
     private var undo: some View {
-        UndoLink(model: model, size: detailSize, frameID: isPage ? "action.undo" : "popover.undo")
+        UndoLink(model: model, tellsReturn: headline.tellsReturn, size: detailSize, frameID: isPage ? "action.undo" : "popover.undo")
     }
 
     /// На странице вернулись не все окна — «Отменить» стоит под списком «Не вернула N окон»; в панели списка нет.

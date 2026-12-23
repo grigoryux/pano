@@ -240,7 +240,7 @@ struct DesktopStripLayoutTests {
         #expect(Strip.cells(for: Self.width, count: 2, aspect: Strip.aspect(tall), reference: Strip.reference(for: [tall])).height < 45)
     }
 
-    @Test("Столов много — картинки мельче, но не мельче предела, и все помещаются в ширину модуля", arguments: [1, 4, 5, 8, 10], [160.0, 229.0, 480.0])
+    @Test("Столов много — картинки мельче, но не мельче предела, и все помещаются в ширину модуля", arguments: [1, 4, 5, 8, 10, 16], [160.0, 229.0, 480.0])
     func manyDesks(count: Int, width: Double) {
         for screen in [CGSize(width: 2560, height: 1440), CGSize(width: 2056, height: 1329), CGSize(width: 3440, height: 1440)] {
             let cells = Strip.cells(for: width, count: count, aspect: Strip.aspect(screen), reference: 16.0 / 9)

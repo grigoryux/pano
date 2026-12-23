@@ -220,8 +220,29 @@ struct ProfilesBlockTests {
         infos[0].isCurrent = false
         infos[1].isCurrent = true
         rig.windows.infoList = infos
+        rig.windows.emit(WindowLayerState(status: .idle, counts: .zero, hasProfile: true, canUndo: false, confirmedSetID: infos[1].setID))
+        #expect(await eventually { rig.model.lastMissing.isEmpty }, "набор сменился — итог про прежние мониторы")
+    }
+
+    @Test("Новые мониторы: имя нового профиля ещё набирают, а PANO впервые записала окна набора сама — поле и набранное на месте; набор сменился — закрыто")
+    func firstRecordKeepsTheNewName() async {
+        let fresh = WindowLayerState(status: .idle, counts: .zero, hasProfile: false, canUndo: false, confirmedSetID: "f00d")
+        let rig = ModelRig(windows: fresh)
+        rig.windows.infoList = []
+        await rig.start()
+        defer { rig.model.stop() }
+        rig.model.beginNewProfile()
+        #expect(rig.model.newProfileOpen, "\(rig.model.newProfileHint as Any)")
+        rig.model.newProfileDraft = "Видео"
+
+        rig.windows.infoList = [WindowProfileInfo(setID: "f00d", lastGoodCount: 7, isCurrent: true)]
+        rig.windows.emit(fresh)
+        #expect(await eventually { rig.model.currentWindows != nil })
         await rig.model.reloadProfiles()
-        #expect(rig.model.lastMissing.isEmpty, "набор сменился — итог про прежние мониторы")
+        #expect(rig.model.newProfileOpen && rig.model.newProfileDraft == "Видео")
+
+        rig.windows.emit(WindowLayerState(status: .idle, counts: .zero, hasProfile: true, canUndo: false, confirmedSetID: F.oldSetID))
+        #expect(await eventually { !rig.model.newProfileOpen && rig.model.newProfileDraft.isEmpty })
     }
 
     // MARK: Куда встанут окна — мышь над «Вернуть»
@@ -341,6 +362,43 @@ struct ProfilesBlockTests {
         let carry = AppModel.showcase { $0.newMonitors(.carry) }
         #expect(carry.systemBanner == nil && carry.headline.kind == .offer, "профили прежних мониторов — предложением, не вопросом системы")
         #expect(carry.carryOverSource?.setID == F.oldSetID && carry.profileStatus == ProfileStatusLine.noProfiles)
+    }
+
+    @Test("Профилей нет, а мониторы стоят не так: крупно об этом, «Вернуть» справа и синяя, «+» спокойный; встали — снова «Профилей пока нет» без кнопок")
+    func monitorsDifferWithoutProfiles() {
+        let differs = AppModel.showcase {
+            $0.noArrangements()
+            $0.setStatus(.layoutDiffers(changes: 2))
+        }
+        #expect(differs.headline.title == "Мониторы стоят не так" && differs.headline.main == .restore)
+        #expect(differs.showsMainButtons && !differs.newProfileIsNextStep, "синяя на странице одна")
+        let returning = AppModel.showcase {
+            $0.noArrangements()
+            $0.setStatus(.settling)
+            $0.activity = .restoringAll
+        }
+        #expect(returning.headline.title == "Возвращаю на места…" && returning.showsMainButtons, "кнопка не исчезает под мышью")
+        let calm = AppModel.showcase { $0.noArrangements() }
+        #expect(!calm.showsMainButtons && calm.newProfileIsNextStep)
+    }
+
+    @Test("«Вернуть» двигает мониторы сама: пока слой экранов ждёт тишины, крупно — «Возвращаю на места…», а не «Мониторы подключаются…»")
+    func returningIsNotSettling() {
+        let connecting = AppModel.showcase { $0.setStatus(.settling) }
+        #expect(connecting.headline.title == "Мониторы подключаются…" && connecting.headline.kind == .question)
+        for activity in [Activity.restoringAll, .applyingArrangement] {
+            let returning = AppModel.showcase {
+                $0.setStatus(.settling)
+                $0.activity = activity
+            }
+            #expect(returning.headline.title == "Возвращаю на места…" && returning.headline.kind == .profile, "\(activity)")
+        }
+        let lost = AppModel.showcase {
+            $0.setStatus(.assembling(have: 3, want: 4, since: F.ago(7)))
+            $0.canvas = F.lateRight(waitingFor: 7)
+            $0.activity = .restoringAll
+        }
+        #expect(lost.headline.title == "Ждём TriFold-R · 7 с", "а пропавший монитор — по-прежнему крупно")
     }
 
     // MARK: Имена программ

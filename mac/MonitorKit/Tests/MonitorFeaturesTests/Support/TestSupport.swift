@@ -107,6 +107,7 @@ struct ModelRig {
             settings: store, time: time.source, installedCheck: installedCheck, dimmer: dimmer, pointerSpeed: pointerLayer
         )
         model.timeZone = MonitorFixtures.timeZone
+        model.wallpapers = SquareWallpapers.shared
     }
 
     /// Запускает модель и ждёт, пока первичная загрузка отработает целиком.

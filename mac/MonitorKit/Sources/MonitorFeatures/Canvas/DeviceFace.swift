@@ -49,25 +49,31 @@ extension DeviceGeometry {
 // MARK: - Обои
 
 /// Обои на экране: как их кладёт macOS («Заполнить», «Вписать», «Растянуть»), без обоев — ровный цвет.
+///
+/// ⚠️ Мышь обои не берут: «Заполнить» больше экрана, а `clipShape` режет рисунок, но не область нажатий — невидимый край квадратных обоев
+/// macOS (6016×6016) ложился на карточки профилей и крупную строку панели, и «···» с «Отменить» не нажимались (`HitAreaTests`).
 struct WallpaperView: View {
     let wallpaper: Wallpaper?
     let size: CGSize
 
     var body: some View {
-        if let wallpaper {
-            let image = Image(decorative: wallpaper.image(forWidth: size.width), scale: 1).resizable().interpolation(.high)
-            Group {
-                switch wallpaper.placement {
-                case .fill: image.aspectRatio(contentMode: .fill)
-                case .fit: image.aspectRatio(contentMode: .fit)
-                case .stretch: image
+        Group {
+            if let wallpaper {
+                let image = Image(decorative: wallpaper.image(forWidth: size.width), scale: 1).resizable().interpolation(.high)
+                Group {
+                    switch wallpaper.placement {
+                    case .fill: image.aspectRatio(contentMode: .fill)
+                    case .fit: image.aspectRatio(contentMode: .fit)
+                    case .stretch: image
+                    }
                 }
+                .frame(width: size.width, height: size.height)
+                .background(Color(hex: wallpaper.backing))
+            } else {
+                Rectangle().fill(DeviceTones.screen).frame(width: size.width, height: size.height)
             }
-            .frame(width: size.width, height: size.height)
-            .background(Color(hex: wallpaper.backing))
-        } else {
-            Rectangle().fill(DeviceTones.screen).frame(width: size.width, height: size.height)
         }
+        .allowsHitTesting(false)
     }
 }
 

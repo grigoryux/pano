@@ -178,7 +178,7 @@ public enum StatusPresenter {
         case .unrecognized(let name): return unrecognized(name, status: status)
         case .duplicate(let duplicate): return Self.duplicate(duplicate)
         case .carryOver(let offer): return Self.carryOver(offer)
-        case .misplaced(let count): return misplaced(count)
+        case .misplaced(let count): return misplaced(count, status: status)
         case .status: return presentStatus(status, now: now, timeZone: timeZone, autoRestore: autoRestore, missing: missing)
         }
     }
@@ -501,14 +501,18 @@ public enum StatusPresenter {
 
     /// Спокойно по мониторам, но окна открытых столов стоят не там, где запомнены (сдвинули руками, открыли новые) — теми же словами, что
     /// крупная строка (`ProfileStatusLine`). Пояснения нет: что делать, говорит синяя «Вернуть». Цвет — «не на месте», как рамки на макете.
-    static func misplaced(_ count: Int) -> StatusPresentation {
-        StatusPresentation(
+    /// Окно сдвинули уже после возврата — «Отменить» никуда не девается: отменить можно и такой возврат.
+    static func misplaced(_ count: Int, status: RestoreStatus) -> StatusPresentation {
+        var returned = false
+        if case .applied = status { returned = true }
+        return StatusPresentation(
             title: "\(RussianText.windows(count)) не на месте",
             subtitle: nil,
             compact: "Окна не на месте",
             symbol: "exclamationmark.circle.fill",
             tone: .attention,
-            glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol)
+            glyph: MenuBarGlyph(symbol: MenuBarGlyph.baseSymbol),
+            offersUndo: returned
         )
     }
 

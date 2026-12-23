@@ -196,9 +196,12 @@ enum DisplayMapping {
         for resolution in IdentityResolver.resolve(displays: snapshot.active, assignments: document.assignments, overrides: document.overrides) {
             if let slot = resolution.slot { resolved[resolution.runtimeID] = slot }
         }
-        for display in snapshot.displays where !display.isActive && display.mirrorOf == nil {
-            let single = IdentityResolver.resolve(displays: [display], assignments: document.assignments, overrides: document.overrides)
-            if let slot = single.first?.slot { resolved[display.runtimeID] = slot }
+        // Выключенные (закрытая крышка, сон) опознаются вместе, а занятое место второй раз не раздаётся: поодиночке два одинаковых монитора
+        // (или два входа одного) уснули бы под одним местом, и на макете стояли бы два монитора с одним и тем же номером.
+        let off = snapshot.displays.filter { !$0.isActive && $0.mirrorOf == nil }
+        var taken = Set(resolved.values)
+        for resolution in IdentityResolver.resolve(displays: off, assignments: document.assignments, overrides: document.overrides) {
+            if let slot = resolution.slot, taken.insert(slot).inserted { resolved[resolution.runtimeID] = slot }
         }
         let unresolved = snapshot.displays.filter { resolved[$0.runtimeID] == nil && $0.mirrorOf == nil }
         let proposals = SlotNamer.proposals(

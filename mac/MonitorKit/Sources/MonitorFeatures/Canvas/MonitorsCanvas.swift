@@ -53,6 +53,9 @@ struct MonitorsCanvas: View {
     var viewedDesktops: [SlotID: String] = [:]
     /// Окна макета стоят там, куда их вернут (мышь над «Вернуть» или возврат идёт).
     var returning = false
+    /// Окна не на месте — в оранжевых кольцах. В панели — только когда о них сказано крупно: подписи под макетом там нет, и кольца были бы
+    /// загадкой.
+    var marksMisplaced = true
     /// Куда встанут окна, можно поправить: места перетаскиваются.
     var showsPlaces = false
     /// Владелец перетащил место окна на макете.
@@ -120,10 +123,11 @@ struct MonitorsCanvas: View {
     }
 
     private func captions(_ monitors: [CanvasMonitor]) -> [SlotID: [StageCaption]] {
-        Dictionary(uniqueKeysWithValues: monitors.map { monitor in
+        // Два монитора с одним местом мост не отдаёт, но рисунок не должен ронять программу, если отдаст: за ней — возврат окон после сна.
+        Dictionary(monitors.map { monitor in
             (monitor.slot, StageCaption.variants(
                 for: monitor, now: now, compact: compact, unrecognized: isUnrecognized(monitor), viewed: viewed(monitor.slot)))
-        })
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: Сцена
@@ -132,30 +136,35 @@ struct MonitorsCanvas: View {
         // Второй вход монитора подключён, но картинки на нём нет: он лежит с погасшими.
         let live = layout.devices.filter { $0.monitor.presence == .active && $0.monitor.duplicateOf == nil }
         let away = layout.devices.filter { $0.monitor.presence != .active || $0.monitor.duplicateOf != nil }
-        let windows = StageWindows.make(
+        let all = StageWindows.make(
             canvas: canvas, devices: layout.devices, desktop: shownDesktop, returning: returning, icons: compact ? .small : .stage)
+        let windows = marksMisplaced ? all : StageWindows.calm(all)
         return ZStack(alignment: .topLeading) {
-            ForEach(away) { device in
-                awayDevice(device)
-                    .transition(.opacity)
+            ZStack(alignment: .topLeading) {
+                ForEach(away) { device in
+                    awayDevice(device)
+                        .transition(.opacity)
+                }
+                ForEach(live) { device in
+                    DeviceBack(
+                        device: device, wallpaper: wallpapers.wallpaper(for: device.monitor, dark: scheme == .dark), desk: desk(device),
+                        frameID: "monitor.\(device.id.rawValue)")
+                        .transition(.opacity)
+                }
+                ForEach(Array(layout.hinges.enumerated()), id: \.offset) { _, rect in
+                    HingeView(rect: rect)
+                }
+                ForEach(windows) { window in
+                    MiniWindow(window: window, icons: icons)
+                        .transition(.opacity)
+                }
+                ForEach(live) { device in
+                    DeviceFront(device: device, dimming: dimming[device.id.rawValue] ?? 0)
+                        .transition(.opacity)
+                }
             }
-            ForEach(live) { device in
-                DeviceBack(
-                    device: device, wallpaper: wallpapers.wallpaper(for: device.monitor, dark: scheme == .dark), desk: desk(device),
-                    frameID: "monitor.\(device.id.rawValue)")
-                    .transition(.opacity)
-            }
-            ForEach(Array(layout.hinges.enumerated()), id: \.offset) { _, rect in
-                HingeView(rect: rect)
-            }
-            ForEach(windows) { window in
-                MiniWindow(window: window, icons: icons)
-                    .transition(.opacity)
-            }
-            ForEach(live) { device in
-                DeviceFront(device: device, dimming: dimming[device.id.rawValue] ?? 0)
-                    .transition(.opacity)
-            }
+            // Макет только показывает: мышь берут одни места окон, которые можно перетащить.
+            .allowsHitTesting(false)
             if showsPlaces, !compact {
                 ghosts(layout, shown: Set(windows.map(\.id)))
                     .transition(.opacity)
@@ -168,7 +177,7 @@ struct MonitorsCanvas: View {
         .motion(Motion.swap, value: Contents(windows: Set(windows.map(\.id)), desktops: layout.devices.map { shownDesktop($0.id) }))
         .motion(Motion.glide, value: layout.devices.map { MonitorPlace(slot: $0.id, bounds: $0.monitor.bounds, presence: $0.monitor.presence) })
         .coordinateSpace(name: Self.space)
-        .flightStart(ProfilePicture(layout: layout, windows: windows), isOn: !compact)
+        .flightStart(ProfilePicture.snapshot(layout, windows: all), isOn: !compact)
     }
 
     /// Что показано: окна и столы сменились — картинки сменяют друг друга плавно.

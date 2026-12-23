@@ -7,16 +7,15 @@ import SwiftUI
 // программы, если стол — «во весь экран». Нажатие — монитор на макете показывает этот стол (ещё раз — снова открытый). Открытый стол в
 // светлом кольце, показанный по нажатию — в кольце цветом акцента, тем же, что подпись «стол 2» у монитора на макете.
 //
-// Рисует окна тот же механизм, что и макет (`StageWindows` + `MiniWindow`). Столов у каждого монитора свои, поэтому полоса — в его модуле.
+// Рисует окна тот же механизм, что и макет (`StageWindows` + `MiniWindow`). Окно, закрытое другими, на картинке не видно, как и на самом
+// столе: сколько ещё программ там есть — «+3» в углу, их имена — в подсказке и озвучке. Показаны все столы, сколько бы их ни было: до любого
+// можно дотянуться, и открытый всегда отмечен. Столы у каждого монитора свои, поэтому полоса — в его модуле.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 struct DesktopStrip: View {
     let model: AppModel
     let monitor: CanvasMonitor
     let desktops: ScreenDesktops?
-
-    /// Больше картинок — уже не картинки, а рябь: остальные — словами «и ещё 3 стола».
-    static let limit = 10
 
     private var strip: DesktopStripLayout {
         DesktopStripLayout(
@@ -28,13 +27,9 @@ struct DesktopStrip: View {
         VStack(alignment: .leading, spacing: 8) {
             if let desktops, !desktops.desktops.isEmpty {
                 strip {
-                    ForEach(desktops.desktops.prefix(Self.limit)) { desktop in
+                    ForEach(desktops.desktops) { desktop in
                         thumb(desktop, isOnly: desktops.desktops.count == 1, shared: desktops.sharedAcrossScreens)
                     }
-                }
-                if desktops.desktops.count > Self.limit {
-                    let rest = desktops.desktops.count - Self.limit
-                    words("и ещё \(rest) \(RussianText.plural(rest, one: "стол", few: "стола", many: "столов"))")
                 }
                 if !desktops.everywhere.isEmpty {
                     extra("На всех столах", apps: desktops.everywhere, frame: "everywhere")
@@ -87,32 +82,31 @@ struct DesktopStrip: View {
             // Стол без номера (столов не знаем): просто то, что сейчас на экране. Не кнопка — другого стола показать нельзя.
             face
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(desktop.isEmpty ? "Сейчас на экране окон не видно" : "Сейчас на экране: \(RussianText.windows(desktop.windowCount))")
+                .accessibilityLabel(
+                    desktop.isEmpty ? "Сейчас на экране окон не видно" : "Сейчас на экране \(DesktopNames.contents(desktop, name: appName))")
                 .registerFrame("desk.row.\(slot.rawValue).\(desktop.id)")
         }
     }
+
+    private func appName(_ bundleID: String) -> String? { model.icons.name(forBundleID: bundleID) }
 
     /// Под картинкой: «Стол 2»; у стола «во весь экран» — имя программы, как в Mission Control.
     private func title(_ desktop: DesktopOnScreen) -> String {
         switch desktop.kind {
         case .regular(let number): number.map { "Стол \($0)" } ?? "Сейчас"
-        case .fullScreen: MissingWindowsPresenter.appName(desktop.apps.first.flatMap { model.icons.name(forBundleID: $0.bundleID) })
+        case .fullScreen: MissingWindowsPresenter.appName(desktop.apps.first.flatMap { appName($0.bundleID) })
         }
     }
 
     private func help(_ desktop: DesktopOnScreen, viewed: Bool, shared: Bool) -> String {
-        var text = DesktopNames.long(desktop).capitalizedFirst
-        if shared { text += ", общий для всех мониторов" }
-        text += desktop.isEmpty ? " · пусто" : " · \(RussianText.windows(desktop.windowCount))"
+        let text = DesktopNames.summary(desktop, notes: shared ? ["общий для всех мониторов"] : [], name: appName)
         if viewed { return text + ". Показать открытый стол" }
         return text + (desktop.isCurrent ? ". Открыт сейчас" : ". Показать его на макете")
     }
 
     private func accessibility(_ desktop: DesktopOnScreen, viewed: Bool) -> String {
-        var text = DesktopNames.long(desktop).capitalizedFirst
-        if desktop.isCurrent { text += ", открыт" } else if viewed { text += ", показан на макете" }
-        text += desktop.isEmpty ? ", пусто" : ", \(RussianText.windows(desktop.windowCount))"
-        return text
+        let note = desktop.isCurrent ? "открыт" : viewed ? "показан на макете" : nil
+        return DesktopNames.summary(desktop, notes: note.map { [$0] } ?? [], separator: ", ", name: appName)
     }
 
     // MARK: Окна без своего стола
@@ -186,10 +180,8 @@ private struct DesktopThumb: View {
         let device = StageLayout.Device(
             monitor: monitor, geometry: DeviceGeometry(bare: CGRect(origin: .zero, size: size), radius: Self.radius))
         // Без оранжевых колец: что не на месте, говорит макет, а до неоткрытых столов «Вернуть» не дотягивается.
-        let windows = StageWindows.make(canvas: model.canvas, devices: [device], desktop: { _ in desktop.id }, icons: .thumb).map { window in
-            var calm = window
-            calm.isMisplaced = false
-            return calm
+        let (windows, covered) = StageWindows.thumbnail(canvas: model.canvas, device: device, desktopID: desktop.id, apps: desktop.apps) {
+            CoveredCount.rect($0, in: size)
         }
         return ZStack(alignment: .topLeading) {
             if desktop.kind == .fullScreen {
@@ -199,6 +191,12 @@ private struct DesktopThumb: View {
             }
             ForEach(windows) { window in
                 MiniWindow(window: window, icons: model.icons)
+            }
+            if covered > 0 {
+                let place = CoveredCount.rect(covered, in: size)
+                CoveredCount(count: covered)
+                    .frame(width: place.width, height: place.height)
+                    .offset(x: place.minX, y: place.minY)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
@@ -230,6 +228,26 @@ private struct DesktopThumb: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// «+3» в углу картинки: ещё три программы на этом столе закрыты другими окнами. Имена — в подсказке.
+struct CoveredCount: View {
+    let count: Int
+
+    var body: some View {
+        Text("+\(count)")
+            .font(Typo.number(8.5, weight: .semibold))
+            .foregroundStyle(.white)
+            .fixedSize()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { Capsule().fill(Color.black.opacity(0.62)) }
+    }
+
+    /// Где стоит число на картинке такого размера: вплотную к нижнему правому углу, чтобы не доставать до значка по середине.
+    static func rect(_ count: Int, in size: CGSize) -> CGRect {
+        let badge = CGSize(width: count < 10 ? 16 : 21, height: 11)
+        return CGRect(origin: CGPoint(x: size.width - badge.width - 1.5, y: size.height - badge.height - 1.5), size: badge)
     }
 }
 

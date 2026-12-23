@@ -25,15 +25,23 @@ struct ArrangementsReviewTests {
         return infos
     }
 
+    /// Слой окон подтвердил этот набор: по нему же он отмечает текущий в списке (`WindowControlAdapter.profileInfo`).
+    static func confirmed(_ setID: String) -> WindowLayerState {
+        WindowLayerState(status: .idle, counts: .zero, hasProfile: true, canUndo: false, confirmedSetID: setID)
+    }
+
+    /// Набор без правой панели.
+    static let trioSetID = "2be8d5a90c11"
+
     // MARK: Какой набор текущий
 
     @Test("Несколько подходящих наборов: профили — у того, по которому работает слой окон; «Подключён сейчас» — у одного; новый — туда же")
     func currentSetIsTheWindowLayers() async {
-        let rig = ModelRig()
+        let rig = ModelRig(windows: Self.confirmed(Self.trioSetID))
         rig.windows.infoList = Self.trioIsCurrent()
         await rig.start()
-        #expect(rig.model.currentProfile?.id == "2be8d5a90c11")
-        #expect(rig.model.profiles.filter(\.isCurrent).map(\.id) == ["2be8d5a90c11"], "«Подключён сейчас» — ровно у одного набора")
+        #expect(rig.model.currentProfile?.id == Self.trioSetID)
+        #expect(rig.model.profiles.filter(\.isCurrent).map(\.id) == [Self.trioSetID], "«Подключён сейчас» — ровно у одного набора")
         #expect(rig.model.arrangements.map(\.name) == ["Без правой"], "профили — набора, по которому работает слой окон")
         await rig.model.run(.createProfile(name: ""))
         #expect(rig.windows.calls.contains(.saveNewArrangement("Второй")), "имя считается по профилям этого набора")
@@ -72,6 +80,25 @@ struct ArrangementsReviewTests {
         #expect(rig.model.currentWindows == nil && rig.model.arrangements.isEmpty, "но слой окон работает по другому — его капсул нет")
         #expect(rig.model.hasCurrentSet)
         #expect(rig.model.carryOverSource?.setID == "9f3ac01b27d4", "профили подходящего набора — только предложением «Взять» / «Не нужно»")
+    }
+
+    @Test("Набор подтверждён, а список профилей ещё прежний (перечитывается следом): профили — сразу подтверждённого набора, без «Профилей пока нет» и без чужих на миг")
+    func confirmedSetWinsOverTheStaleMark() async {
+        let rig = ModelRig()
+        var infos = MonitorFixtures.windowProfiles()
+        for index in infos.indices { infos[index].isCurrent = false }
+        infos.append(WindowProfileInfo(
+            setID: "c0ffee", pinnedCount: 4,
+            arrangements: [ArrangementInfo(id: "arr-tv", name: "С телевизором", windows: MonitorFixtures.sampleWindows(4, prefix: "arr-tv"), isActive: true)],
+            isCurrent: true, slots: [MonitorFixtures.left, MonitorFixtures.middle]))
+        rig.windows.infoList = infos
+        await rig.start()
+        defer { rig.model.stop() }
+        #expect(rig.model.arrangements.map(\.name) == ["Работа", "Монтаж"], "подтверждён набор стола, хотя отметка в списке — у другого")
+        for index in infos.indices { infos[index].isCurrent = false }
+        rig.windows.infoList = infos
+        await rig.model.reloadProfiles()
+        #expect(rig.model.arrangements.map(\.name) == ["Работа", "Монтаж"], "и когда отметки нет ни у кого")
     }
 
     @Test("Набор не подтверждён: окна подходящего набора — только если у него все подключённые мониторы; меньший набор на большом капсул не одалживает")
@@ -214,10 +241,12 @@ struct ArrangementsReviewTests {
         rig.model.requestArrangementDeletion("arr-edit")
         #expect(rig.model.pendingArrangementDeletion == "arr-edit")
         rig.windows.infoList = Self.trioIsCurrent()
-        await rig.model.reloadProfiles()
-        #expect(rig.model.pendingArrangementDeletion == nil, "набор сменился — вопрос снят")
+        rig.windows.emit(Self.confirmed(Self.trioSetID))
+        #expect(await eventually { rig.model.pendingArrangementDeletion == nil }, "набор сменился — вопрос снят")
 
         rig.windows.infoList = MonitorFixtures.windowProfiles()
+        rig.windows.emit(Self.confirmed(MonitorFixtures.oldSetID))
+        #expect(await eventually { rig.model.arrangements.contains { $0.id == "arr-edit" } })
         await rig.model.reloadProfiles()
         rig.model.beginRename("arr-edit")
         #expect(rig.model.renamingArrangement == "arr-edit")

@@ -174,7 +174,10 @@ public struct ScreenCard: View {
         Text(monitor.name)
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
+            // Длинное имя из паспорта теряет середину, а не конец: у двух похожих мониторов отличается как раз конец. Целиком — в подсказке.
+            .truncationMode(.middle)
             .minimumScaleFactor(0.85)
+            .help(monitor.name)
     }
 
     /// Имя, под ним — как подключён; пока ставится разрешение — «Меняю разрешение…» на том же месте.

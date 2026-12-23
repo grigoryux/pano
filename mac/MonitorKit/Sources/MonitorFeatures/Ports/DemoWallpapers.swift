@@ -29,13 +29,13 @@ public final class DemoWallpapers: WallpaperProviding {
         if fresh != panorama { panorama = fresh }
     }
 
-    /// Рамка внешних подключённых мониторов; их нет — пустая.
+    /// Рамка внешних мониторов вместе с отключённым: пропал один — обои остальных не сдвинулись, как и на настоящем столе. Нет внешних — пустая.
     static func panorama(_ monitors: [CanvasMonitor]) -> CGRect {
-        monitors.filter { $0.presence == .active && !$0.isBuiltIn }.reduce(CGRect.null) { $0.union($1.bounds) }
+        monitors.filter { $0.presence != .inactive && !$0.isBuiltIn && $0.duplicateOf == nil }.reduce(CGRect.null) { $0.union($1.bounds) }
     }
 
     public func wallpaper(for monitor: CanvasMonitor, dark: Bool) -> Wallpaper? {
-        guard monitor.presence == .active, monitor.bounds.width > 0, monitor.bounds.height > 0 else { return nil }
+        guard monitor.bounds.width > 0, monitor.bounds.height > 0 else { return nil }
         // Своё место в панораме — долями; ноутбук и монитор вне рамки показывают картину целиком.
         var part = CGRect(x: 0, y: 0, width: 1, height: 1)
         if !monitor.isBuiltIn, !panorama.isNull, panorama.contains(monitor.bounds) {

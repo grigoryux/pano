@@ -125,6 +125,9 @@ public final class AppModel {
     public internal(set) var newProfileOpen = false
     /// Набираемое имя нового профиля (пустое — имя по порядку: «Третий»).
     public var newProfileDraft = ""
+    /// Набор мониторов, про который открыты вопросы профилей (удаление, имя, меню, новый профиль) и список «Не вернула N окон»: стал
+    /// другим — они уже не про то, что на странице (`dropStaleArrangementQuestions`).
+    @ObservationIgnored var arrangementQuestionsSet: String?
     /// С каким профилем сейчас что-то делают по нажатию и что (его карточка говорит «Включаю…», «Возвращаю…», «Запоминаю…»).
     public internal(set) var applyingArrangement: ArrangementApply?
     /// Какая карточка только что стала выбранной нажатием и когда: второй щелчок двойного по ней же (раньше `confirmationDelay`) «Вернуть»
@@ -421,6 +424,8 @@ public final class AppModel {
 
     func apply(windows state: WindowLayerState) {
         windowState = state
+        // Сразу, не дожидаясь перечитанного списка: карточки на странице уже другого набора (`currentWindows`).
+        dropStaleArrangementQuestions()
         stateChanged()
         scheduleReload()
     }
@@ -475,11 +480,10 @@ public final class AppModel {
         async let windowInfo = windows.profileInfo()
         let (summaries, info) = await (display, windowInfo)
         guard !Task.isCancelled else { return }
-        let previousSet = currentWindows?.setID
         if info != windowProfiles { windowProfiles = info }
         profiles = ProfileRow.merge(display: summaries, windows: info)
         if let pending = pendingDeletion, !profiles.contains(where: { $0.id == pending }) { pendingDeletion = nil }
-        dropStaleArrangementQuestions(previousSet: previousSet)
+        dropStaleArrangementQuestions()
     }
 
     // MARK: Секундные «тики»
@@ -532,9 +536,10 @@ public final class AppModel {
         isPanelVisible = false
         // Ползунок яркости могли бросить, не отпустив: недописанное пишется сейчас.
         persistDimming()
-        guard !isWindowVisible else { return }
-        // Панель закрылась, пока мышь была над «Вернуть»: ухода мыши уже не будет.
+        // Панель закрылась, пока мышь была над её «Вернуть»: ухода мыши уже не будет, а макет в открытом окне так и показывал бы окна на
+        // местах, хотя они не там.
         endReturnPreview()
+        guard !isWindowVisible else { return }
         pushDesksWatch()
         updatePolling()
     }

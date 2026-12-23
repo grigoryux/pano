@@ -1,6 +1,8 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import MonitorCore
+import SwiftUI
 import Testing
 @testable import MonitorFeatures
 
@@ -321,6 +323,108 @@ struct StageWindowsTests {
         }
     }
 
+    @Test("Программа, чьё окно закрыто другими, на картинке стола без значка — и посчитана («+1»); без колец окна те же")
+    func coveredPrograms() throws {
+        let laptop = CanvasMonitor(
+            slot: "ноутбук", name: "Экран ноутбука", bounds: CGRect(x: 0, y: 0, width: 2056, height: 1329), presence: .active, isBuiltIn: true)
+        let whole = CGRect(x: 0, y: 39, width: 2056, height: 1290)
+        let apps = [AppOnScreen(bundleID: F.Apps.safari), AppOnScreen(bundleID: F.Apps.mail), AppOnScreen(bundleID: F.Apps.notes)]
+        let canvas = MonitorsCanvasModel(monitors: [laptop], desks: DesksSnapshot(
+            source: .exact,
+            screens: [ScreenDesktops(slot: "ноутбук", desktops: [DesktopOnScreen(id: "d", kind: .regular(number: 1), isCurrent: true, apps: apps)])],
+            windows: [
+                DeskWindow(id: "back", slot: "ноутбук", frame: whole, desktopID: "d", bundleID: F.Apps.mail, order: 2),
+                DeskWindow(id: "middle", slot: "ноутбук", frame: whole, desktopID: "d", bundleID: F.Apps.safari, order: 1, misplacedGhostID: "w"),
+                DeskWindow(
+                    id: "front", slot: "ноутбук", frame: CGRect(x: 1200, y: 700, width: 800, height: 560), desktopID: "d", bundleID: F.Apps.notes,
+                    order: 0),
+            ]))
+        let shown = windows(canvas, layout(canvas))
+        #expect(shown.map { $0.icon != nil } == [false, true, true], "почту закрыл Safari")
+        #expect(StageWindows.covered(apps, in: shown) == 1)
+        #expect(StageWindows.covered([], in: shown) == 0 && StageWindows.covered(apps, in: []) == 3)
+        let calm = StageWindows.calm(shown)
+        #expect(calm.allSatisfy { !$0.isMisplaced } && calm.map(\.rect) == shown.map(\.rect) && shown.contains(where: \.isMisplaced))
+    }
+
+    @Test("«+N» в углу картинки стола значков не закрывает: мешает — значок отходит или уступает место числу; у развёрнутого окна — по середине")
+    func countLeavesIconsAlone() throws {
+        let size = CGSize(width: 48, height: 31)
+        let laptop = CanvasMonitor(
+            slot: "ноутбук", name: "Экран ноутбука", bounds: CGRect(x: 0, y: 0, width: 2056, height: 1329), presence: .active, isBuiltIn: true)
+        let device = StageLayout.Device(monitor: laptop, geometry: DeviceGeometry(bare: CGRect(origin: .zero, size: size), radius: 5))
+        let names = [F.Apps.safari, F.Apps.mail, F.Apps.notes, F.Apps.calendar, F.Apps.music, F.Apps.finder]
+
+        func thumbnail(_ frames: [CGRect]) -> (windows: [StageWindow], covered: Int) {
+            let apps = names.map { AppOnScreen(bundleID: $0) }
+            let windows = frames.enumerated().map { index, frame in
+                DeskWindow(id: "w\(index)", slot: "ноутбук", frame: frame, desktopID: "d", bundleID: names[index], order: frames.count - index)
+            }
+            return StageWindows.thumbnail(
+                canvas: MonitorsCanvasModel(monitors: [laptop], desks: DesksSnapshot(
+                    source: .exact,
+                    screens: [ScreenDesktops(slot: "ноутбук", desktops: [DesktopOnScreen(id: "d", kind: .regular(number: 1), isCurrent: true, apps: apps)])],
+                    windows: windows)),
+                device: device, desktopID: "d", apps: apps) { CoveredCount.rect($0, in: size) }
+        }
+
+        func clear(_ shown: (windows: [StageWindow], covered: Int)) -> Bool {
+            let badge = CoveredCount.rect(shown.covered, in: size)
+            return shown.windows.compactMap(\.icon).allSatisfy { icon in
+                let common = icon.rect.intersection(badge)
+                return common.isNull || min(common.width, common.height) <= 1.5
+            }
+        }
+
+        let whole = CGRect(x: 0, y: 39, width: 2056, height: 1290)
+        let single = thumbnail([whole, whole, whole])
+        #expect(single.covered == 5 && clear(single))
+        let icon = try #require(single.windows.last?.icon)
+        #expect(abs(icon.center.x - size.width / 2) < 0.5, "развёрнутое окно: значок по середине, число его не двигает")
+
+        let halves = thumbnail([
+            whole, CGRect(x: 0, y: 39, width: 1028, height: 1290), CGRect(x: 1028, y: 39, width: 1028, height: 1290),
+        ])
+        #expect(halves.covered == 4 && clear(halves) && halves.windows.suffix(2).allSatisfy { $0.icon != nil }, "правый значок отошёл от числа")
+
+        let quarters = thumbnail([
+            whole,
+            CGRect(x: 0, y: 39, width: 1028, height: 645), CGRect(x: 1028, y: 39, width: 1028, height: 645),
+            CGRect(x: 0, y: 684, width: 1028, height: 645), CGRect(x: 1028, y: 684, width: 1028, height: 645),
+        ])
+        #expect(quarters.windows.suffix(4).map { $0.icon != nil } == [true, true, true, false], "четвёртый значок уступил место числу")
+        #expect(quarters.covered == 3 && clear(quarters), "и посчитан в нём")
+    }
+
+    @Test("Снимок, который летит в карточку: только экраны с картинкой (погасший и второй вход не зажигаются) и их окна, без оранжевых колец")
+    func flyingSnapshot() {
+        for canvas in [F.missingRight, F.duplicateSet, F.withWindows] {
+            let layout = layout(canvas)
+            let shown = windows(canvas, layout)
+            let snapshot = ProfilePicture.snapshot(layout, windows: shown)
+            let live = canvas.monitors.filter { $0.presence == .active && $0.duplicateOf == nil }.map(\.slot)
+            #expect(snapshot.layout.devices.map(\.id) == live)
+            #expect(snapshot.layout.devices.allSatisfy { $0.geometry == layout.device($0.id)?.geometry }, "корпуса — ровно поверх макета")
+            #expect(snapshot.windows.allSatisfy { live.contains($0.slot) && !$0.isMisplaced })
+            #expect(snapshot.windows.map(\.id) == shown.filter { live.contains($0.slot) }.map(\.id))
+        }
+    }
+
+    @Test("Два монитора под одним местом макет не роняют (мост такого не отдаёт, но за рисунком — возврат окон после сна)")
+    @MainActor
+    func twinSlotsDoNotCrash() async {
+        var monitors = F.monitors()
+        monitors.append(monitors[0])
+        monitors[monitors.count - 1].presence = .inactive
+        let window = HiddenWindow(
+            MonitorsCanvas(canvas: MonitorsCanvasModel(monitors: monitors, desks: F.desks()), now: F.referenceNow)
+                .frame(maxWidth: .infinity, maxHeight: .infinity),
+            size: NSSize(width: 900, height: 520))
+        defer { window.close() }
+        await window.settle()
+        #expect(await window.frame("monitor.caption.\(F.left.rawValue)") != nil)
+    }
+
     @Test("Значок — не крупнее предела и не вылезает из окна", arguments: [300.0, 1072.0, 1552.0])
     func icons(width: Double) {
         let canvas = F.withWindows
@@ -330,5 +434,38 @@ struct StageWindowsTests {
             #expect(icon.size <= StageWindows.IconSize.stage.cap && icon.size >= StageWindows.IconSize.stage.minimum)
             #expect(window.rect.contains(CGRect(x: icon.center.x - icon.size / 2, y: icon.center.y - icon.size / 2, width: icon.size, height: icon.size)))
         }
+    }
+}
+
+@Suite("Рабочий стол словами: подсказка и озвучка картинки")
+struct DesktopNamesTests {
+    private typealias F = MonitorFixtures
+
+    private func name(_ bundleID: String) -> String? { F.appNames[bundleID] }
+
+    private func desktop(_ apps: [String], kind: DesktopOnScreen.Kind = .regular(number: 1)) -> DesktopOnScreen {
+        DesktopOnScreen(id: "d", kind: kind, isCurrent: false, apps: apps.map { AppOnScreen(bundleID: $0) })
+    }
+
+    @Test("Стол — номером, сколько окон и чьи: имена всех программ, и тех, чьи окна закрыты другими")
+    func regular() {
+        let three = desktop([F.Apps.safari, F.Apps.mail, F.Apps.notes])
+        #expect(DesktopNames.summary(three, name: name) == "Рабочий стол 1 · 3 окна: Safari, Почта, Заметки")
+        #expect(DesktopNames.summary(three, notes: ["открыт"], separator: ", ", name: name) == "Рабочий стол 1, открыт, 3 окна: Safari, Почта, Заметки")
+        #expect(DesktopNames.summary(desktop([]), name: name) == "Рабочий стол 1 · пусто")
+        #expect(DesktopNames.summary(three, name: { _ in nil }) == "Рабочий стол 1 · 3 окна", "имён нет — только число")
+        #expect(DesktopNames.contents(desktop([F.Apps.safari, "нет.такой"]), name: name) == "2 окна: Safari и ещё 1", "безымянная — в счёте")
+        let many = desktop((0..<11).map { "app\($0)" })
+        #expect(DesktopNames.contents(many, name: { $0 }) == "11 окон: app0, app1, app2, app3, app4, app5, app6, app7 и ещё 3")
+    }
+
+    @Test("Стол «во весь экран» — по имени программы; имени нет — «стол с программой во весь экран» (и у монитора: «открыт стол…», а не «открыт программа»)")
+    func fullScreen() {
+        let safari = desktop([F.Apps.safari], kind: .fullScreen)
+        #expect(DesktopNames.summary(safari, name: name) == "Safari во весь экран")
+        #expect(DesktopNames.summary(safari, notes: ["открыт"], separator: ", ", name: name) == "Safari во весь экран, открыт")
+        #expect(DesktopNames.summary(desktop([F.Apps.safari, F.Apps.mail], kind: .fullScreen), name: name) == "Safari во весь экран · 2 окна: Safari, Почта")
+        #expect(DesktopNames.summary(desktop(["нет.такой"], kind: .fullScreen), name: name) == "Стол с программой во весь экран · 1 окно")
+        #expect(DesktopNames.long(safari) == "стол с программой во весь экран")
     }
 }

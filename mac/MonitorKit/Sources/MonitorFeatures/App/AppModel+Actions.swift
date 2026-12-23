@@ -207,12 +207,12 @@ extension AppModel {
         if layout.isSuccess { preview = nil }
         await reloadProfiles()
         let created = !hadProfiles && windowsResult?.kind == .done && !arrangements.isEmpty
+        // Профилей не было: карточка «Первый» появляется только сейчас — снимок трогается, пока она ещё не показала окна.
+        if created { flySnapshot(into: activeArrangement?.id) }
         if created, let offer { markCarryOverHandled(offer.setID) }
         show(ActionMessages.remembered(
             layout: layout, windows: windowsResult, permission: permission, profile: activeArrangement?.name, created: created))
         await reloadCanvas()
-        // Профилей не было: карточка «Первый» появилась только сейчас.
-        if created { flySnapshot(into: activeArrangement?.id) }
     }
 
     /// Шаги «Вернуть» без итога словами (их зовут «Вернуть» и карточка профиля): раскладка экранов (если стоят не так), затем окна.

@@ -140,7 +140,9 @@ private struct FlyingSnapshot: View {
     @State private var dissolved = false
 
     var body: some View {
-        SnapshotInFlight(progress: progress, picture: picture, frame: frame, route: route, icons: model.icons, wallpapers: model.wallpapers)
+        SnapshotInFlight(
+            progress: progress, picture: picture, frame: frame, route: route, icons: model.icons, wallpapers: model.wallpapers,
+            dimming: model.settings.dimming)
             .opacity(reduceMotion || dissolved ? 0 : 1)
             .onAppear {
                 guard !reduceMotion else { return model.snapshotGone(flight.id) }
@@ -168,9 +170,11 @@ struct SnapshotInFlight: View {
     let route: FlightRoute
     let icons: any AppIconProviding
     let wallpapers: any WallpaperProviding
+    /// Экраны снимка такие же тёмные, как на макете, с которого он снят.
+    var dimming: [String: Int] = [:]
 
     var body: some View {
-        ProfileThumbnail(picture: picture, icons: icons, wallpapers: wallpapers)
+        ProfileThumbnail(picture: picture, icons: icons, wallpapers: wallpapers, dimming: dimming)
             .compositingGroup()
             .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
             .modifier(InFlight(progress: progress, frame: frame, route: route))

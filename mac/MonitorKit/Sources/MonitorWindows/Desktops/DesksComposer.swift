@@ -84,22 +84,32 @@ public struct DesksReport: Sendable, Equatable {
     public var source: DesktopSourceKind
     public var screens: [ScreenDesks]
     public var windows: [DeskWindowEntry]
+    /// Окна программы нет на экране, поэтому окон здесь нет, но сколько их не на месте, последний план знает: первый же кадр панели скажет
+    /// «2 окна не на месте», а не «Всё на месте» на доли секунды. `nil` — окна перечислены, рамки стоят на них самих.
+    public var unseenMisplaced: Int?
 
-    public init(source: DesktopSourceKind, screens: [ScreenDesks] = [], windows: [DeskWindowEntry] = []) {
+    public init(
+        source: DesktopSourceKind, screens: [ScreenDesks] = [], windows: [DeskWindowEntry] = [], unseenMisplaced: Int? = nil
+    ) {
         self.source = source
         self.screens = screens
         self.windows = windows
+        self.unseenMisplaced = unseenMisplaced
     }
 
     public static let empty = DesksReport(source: .none)
 }
 
 public enum DesksComposer {
-    /// Только раскладка (окно программы закрыто): столы экранов без приложений и окон.
-    public static func layoutOnly(_ layout: DesktopLayout) -> DesksReport {
-        DesksReport(source: layout.source, screens: layout.screens.map { screen in
-            ScreenDesks(slot: screen.slot, desktops: screen.desktops.map { entry($0, apps: []) }, sharedAcrossScreens: layout.sharedAcrossScreens)
-        })
+    /// Только раскладка (окно программы закрыто): столы экранов без приложений и окон. `misplaced` — сколько окон последний план сдвинул бы.
+    public static func layoutOnly(_ layout: DesktopLayout, misplaced: Int = 0) -> DesksReport {
+        DesksReport(
+            source: layout.source,
+            screens: layout.screens.map { screen in
+                ScreenDesks(
+                    slot: screen.slot, desktops: screen.desktops.map { entry($0, apps: []) }, sharedAcrossScreens: layout.sharedAcrossScreens)
+            },
+            unseenMisplaced: misplaced)
     }
 
     /// Раскладка, приложения по столам и окна для холста.

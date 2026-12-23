@@ -482,6 +482,43 @@ struct ProfilesWindowTests {
         #expect(window.frames.frame("profile.arr-edit.window.edit-6") == nil, "свёрнутый WhatsApp «Монтажа» не нарисован")
     }
 
+    @Test("Карточки приглушены (мониторы ещё подключаются): картинка бледнеет целиком, обои сквозь окна на ней не просвечивают", arguments: ["dark", "light"])
+    func dimmedPictureStaysSolid(theme: String) async throws {
+        /// Цвет окна на картинке — в стороне от значка, края и строки заголовка.
+        func tone(_ wallpapers: any WallpaperProviding) async throws -> [UInt8] {
+            let rig = ModelRig(display: DisplayLayerState(status: .settling(since: F.referenceNow), hasProfile: true, setIsComplete: true))
+            rig.model.wallpapers = wallpapers
+            await rig.start()
+            let window = stage(rig)
+            defer { window.close(); rig.model.stop() }
+            window.window.appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)
+            await window.settle(500)
+            #expect(!rig.model.canApplyArrangement)
+            let item = try #require(rig.model.activeArrangement)
+            var frames: [CGRect] = []
+            for record in rig.model.pictureWindows(item) {
+                if let frame = await window.frame("profile.\(item.id).window.\(record.id)", steps: 20) { frames.append(frame) }
+            }
+            let largest = try #require(frames.max { $0.width * $0.height < $1.width * $1.height })
+            let image = try #require(window.image(scale: 2))
+            let point = CGPoint(x: largest.minX + largest.width * 0.12, y: largest.maxY - largest.height * 0.15)
+            return try #require(Self.pixel(image, x: Int(point.x * 2), y: Int(point.y * 2)))
+        }
+        let over = try await tone(SquareWallpapers.shared)
+        let bare = try await tone(NoWallpapers.shared)
+        #expect(zip(over, bare).allSatisfy { abs(Int($0) - Int($1)) <= 2 }, "над обоями \(over), без обоев \(bare)")
+    }
+
+    private static func pixel(_ image: CGImage, x: Int, y: Int) -> [UInt8]? {
+        guard let cut = image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        var rgba = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(
+            data: &rgba, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.draw(cut, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return rgba
+    }
+
     @Test("На странице нет прежних капсул, панели «Расстановки» и «Что изменится»: ни одной рамки `toolbar.arrangement.*`, `arrangement.*`, `arrangements.*`, `preview.*`")
     func noOldFrames() async {
         let rig = threeRig()

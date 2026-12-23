@@ -129,6 +129,43 @@ enum StageWindows {
             .map(\.element.window)
     }
 
+    /// Те же окна без оранжевых колец: там, где о «не на месте» не говорят.
+    static func calm(_ windows: [StageWindow]) -> [StageWindow] {
+        windows.map { window in
+            var calm = window
+            calm.isMisplaced = false
+            return calm
+        }
+    }
+
+    /// Сколько программ стола на картинке не узнать: их окна закрыты другими или слишком малы, и значков нет.
+    static func covered(_ apps: [AppOnScreen], in windows: [StageWindow]) -> Int {
+        let seen = Set(windows.filter { $0.icon != nil }.compactMap(\.bundleID))
+        return apps.count { !seen.contains($0.bundleID) }
+    }
+
+    /// Картинка рабочего стола: его окна и сколько программ на ней не узнать. Число стоит в углу картинки (`badge`), и значок под ним не
+    /// прячется: отходит в ту часть окна, что осталась видна, а не осталось — эту программу тоже считает число. Значки, которым число не
+    /// мешает, стоят где стояли: у развёрнутого окна — по середине.
+    static func thumbnail(
+        canvas: MonitorsCanvasModel, device: StageLayout.Device, desktopID: String?, apps: [AppOnScreen], badge: (Int) -> CGRect
+    ) -> (windows: [StageWindow], covered: Int) {
+        var windows = calm(make(canvas: canvas, devices: [device], desktop: { _ in desktopID }, icons: .thumb))
+        let hidden = covered(apps, in: windows)
+        guard hidden > 0 else { return (windows, 0) }
+        let badge = badge(hidden)
+        let moved = withIcons(windows, size: .thumb, under: badge)
+        for index in windows.indices where hides(badge, windows[index].icon) { windows[index].icon = moved[index].icon }
+        return (windows, covered(apps, in: windows))
+    }
+
+    /// Число закрывает значок, а не касается его скруглённого угла.
+    private static func hides(_ badge: CGRect, _ icon: IconPlacement.Spot?) -> Bool {
+        guard let icon else { return false }
+        let common = icon.rect.intersection(badge)
+        return !common.isNull && min(common.width, common.height) > 1.5
+    }
+
     private static func window(_ window: DeskWindow, on device: StageLayout.Device) -> StageWindow? {
         let bounds = device.monitor.bounds
         let rect = device.geometry.rect(window.frame, in: bounds).intersection(device.geometry.screen)

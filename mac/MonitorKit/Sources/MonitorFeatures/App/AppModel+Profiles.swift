@@ -25,17 +25,28 @@ extension AppModel {
     /// «Всё на месте», «2 окна не на месте» — что с выбранным профилем; профилей нет — «Профилей пока нет». Окна не на своих местах
     /// считаются, только пока стол показан (как у строки состояния): тогда слой окон следит за столами, и число свежее.
     public var profileStatus: ProfileStatusLine {
-        let returning = activity == .restoringAll || activity == .applyingArrangement
-        return ProfileStatusLine.make(
-            status: status, profile: activeArrangement?.name, misplacedWindows: shownMisplacedWindows, returning: returning,
+        ProfileStatusLine.make(
+            status: status, profile: activeArrangement?.name, misplacedWindows: shownMisplacedWindows, returning: isReturning,
             autoRestore: settings.autoRestore, now: now, timeZone: timeZone)
+    }
+
+    /// Идёт возврат по нажатию: «Вернуть» или карточка профиля.
+    private var isReturning: Bool { activity == .restoringAll || activity == .applyingArrangement }
+
+    /// «Запомнить» и «Вернуть» справа наверху страницы. Профилей у этих мониторов нет — кнопок тоже: запоминает карточка «Новый профиль». Но
+    /// положение мониторов запомнено и без профилей: стоят не так — «Вернуть» здесь (и остаётся на месте, пока возвращает).
+    var showsMainButtons: Bool {
+        activeArrangement != nil || profileStatus.main == .restore || activity == .restoringAll
     }
 
     /// Вопрос системы — один за раз; нет вопроса — `nil`.
     public var systemBanner: SystemBanner? { systemBanner(in: .page) }
 
     private func systemBanner(in place: HeadlinePlace) -> SystemBanner? {
-        SystemBanner.make(
+        // Мониторы по «Вернуть» двигает сама PANO, и слой экранов сперва ждёт тишины: «Мониторы подключаются…» сказало бы неправду — крупно
+        // стоит «Возвращаю на места…».
+        if isReturning, status == .settling { return nil }
+        return SystemBanner.make(
             status, now: now, timeZone: timeZone, autoRestore: settings.autoRestore, missing: missingScreen, setup: displayLinkSetup,
             duplicate: duplicateScreen, appName: appName, place: place)
     }
@@ -108,10 +119,12 @@ extension AppModel {
         }
     }
 
-    /// Профилей ещё нет, и ничего другого страница не просит: «+» на карточке цветом акцента — следующий шаг. Если у крупного вопроса наверху
-    /// своя синяя кнопка («Взять», «Выдать доступ…»), «+» спокойный: синий призыв на странице один.
+    /// Профилей ещё нет, и ничего другого страница не просит: «+» на карточке цветом акцента — следующий шаг. Если наверху своя синяя кнопка
+    /// («Взять», «Выдать доступ…», «Вернуть»), «+» спокойный: синий призыв на странице один.
     var newProfileIsNextStep: Bool {
-        arrangements.isEmpty && newProfileHint == nil && headline.primary == nil
+        guard arrangements.isEmpty, newProfileHint == nil else { return false }
+        let headline = headline
+        return headline.primary == nil && headline.main == nil
     }
 
     /// Нажатие на карточку «Новый профиль»: поле имени прямо в ней. Меню «···» и поле имени другой карточки закрываются.

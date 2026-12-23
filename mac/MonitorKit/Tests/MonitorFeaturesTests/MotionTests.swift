@@ -295,6 +295,37 @@ struct SnapshotFlightTests {
         #expect(rig.model.pictureWindows(fresh).isEmpty && !fresh.windows.isEmpty)
     }
 
+    @Test("Новая карточка не мигает окнами до отлёта снимка: с первого мига на ней пустой стол — и у «Нового профиля», и у самого первого")
+    func newCardStartsEmpty() async throws {
+        for command in [AppCommand.createProfile(name: "Созвоны"), .remember] {
+            let rig = ModelRig()
+            if command == .remember {
+                var infos = F.windowProfiles()
+                infos[0].arrangements = []
+                rig.windows.infoList = infos
+            }
+            await rig.start()
+            rig.model.windowAppeared()
+            #expect(await eventually { rig.model.backgroundTasks.isEmpty })
+            let model = rig.model
+            let old = Set(model.arrangements.map(\.id))
+            let watch = Task { @MainActor in
+                var shown: [[ArrangementWindow]] = []
+                while !Task.isCancelled {
+                    if let item = model.activeArrangement, !old.contains(item.id) { shown.append(model.pictureWindows(item)) }
+                    await Task.yield()
+                }
+                return shown
+            }
+            await rig.model.run(command)
+            for _ in 0..<3 { await Task.yield() }
+            watch.cancel()
+            let shown = await watch.value
+            #expect(!shown.isEmpty && shown.allSatisfy(\.isEmpty), "\(command)")
+            rig.model.stop()
+        }
+    }
+
     @Test("Запомнили дважды подряд: прежний снимок не снимает новый; окно закрыли — не летит ничего и карточка новая")
     func secondFlightAndClosing() async throws {
         let rig = ModelRig()

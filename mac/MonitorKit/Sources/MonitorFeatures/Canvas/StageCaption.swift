@@ -158,12 +158,42 @@ enum DesktopNames {
         }
     }
 
-    /// Полно, для подсказки и озвучки: «рабочий стол 2».
+    /// Полно, для подсказки и озвучки: «рабочий стол 2», «стол с программой во весь экран».
     static func long(_ desktop: DesktopOnScreen) -> String {
         switch desktop.kind {
         case .regular(let number): number.map { "рабочий стол \($0)" } ?? "открытый стол"
-        case .fullScreen: "программа во весь экран"
+        case .fullScreen: "стол с программой во весь экран"
         }
+    }
+
+    /// Больше имён подряд никто не прочтёт: остальные — числом.
+    private static let maximumNames = 8
+
+    /// Стол и что на нём, для подсказки и озвучки картинки: «Рабочий стол 1 · 4 окна: Safari, Figma, Telegram», «Safari во весь экран»,
+    /// «Рабочий стол 3 · пусто». Имена — всех программ стола: окно, закрытое другими, на картинке не видно.
+    /// - Parameters:
+    ///   - notes: что ещё сказать о самом столе, сразу после названия («открыт»).
+    ///   - name: имя программы по идентификатору пакета (`AppIconProviding.name`).
+    static func summary(_ desktop: DesktopOnScreen, notes: [String] = [], separator: String = " · ", name: (String) -> String?) -> String {
+        var title = long(desktop).capitalizedFirst
+        var isTold = false
+        if desktop.kind == .fullScreen, let app = desktop.apps.first.flatMap({ name($0.bundleID) }) {
+            title = "\(app) во весь экран"
+            // Кроме неё на таком столе обычно никого нет — и сказано уже всё.
+            isTold = desktop.apps.count == 1
+        }
+        title = ([title] + notes).joined(separator: ", ")
+        return isTold ? title : title + separator + contents(desktop, name: name)
+    }
+
+    /// «4 окна: Safari, Figma, Telegram», «пусто»; имён больше восьми — «… и ещё 3».
+    static func contents(_ desktop: DesktopOnScreen, name: (String) -> String?) -> String {
+        guard !desktop.isEmpty else { return "пусто" }
+        let names = desktop.apps.compactMap { name($0.bundleID) }.prefix(maximumNames)
+        let windows = RussianText.windows(desktop.windowCount)
+        guard !names.isEmpty else { return windows }
+        let rest = desktop.apps.count - names.count
+        return "\(windows): \(names.joined(separator: ", "))" + (rest > 0 ? " и ещё \(rest)" : "")
     }
 }
 
