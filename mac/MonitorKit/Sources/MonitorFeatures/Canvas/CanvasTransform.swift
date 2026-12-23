@@ -11,6 +11,13 @@ public struct CanvasTransform: Equatable, Sendable {
     /// Где на холсте лежит левый верхний угол `bounds`.
     public let origin: CGPoint
 
+    /// Готовый масштаб и место: раскладка макета (`StageLayout`) считает поля под подписи сама.
+    init(bounds: CGRect, scale: CGFloat, origin: CGPoint) {
+        self.bounds = bounds
+        self.scale = scale
+        self.origin = origin
+    }
+
     /// Вписывает `bounds` в холст `size` с полями `padding` по всем сторонам, по центру.
     public init(bounds: CGRect, fitting size: CGSize, padding: CGFloat = 0) {
         self.bounds = bounds

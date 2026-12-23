@@ -76,7 +76,7 @@ func canvasSheets() -> [Sheet] {
                                 ForEach(pair, id: \.0) { item in
                                     VStack(alignment: .leading, spacing: 8) {
                                         CellLabel(text: item.0)
-                                        CanvasCard(canvas: item.1, now: now, icons: icons, viewedDesktops: item.2, showsGhosts: item.3)
+                                        CanvasCard(canvas: item.1, now: now, icons: icons, wallpapers: DemoWallpapers(), viewedDesktops: item.2, returning: item.3)
                                             .frame(width: 600)
                                     }
                                 }
@@ -90,7 +90,7 @@ func canvasSheets() -> [Sheet] {
             name: "canvas-missing-with-windows", width: 700,
             view: AnyView(
                 SheetFrame(title: "Холст · правой нет, её четыре окна ждут на пунктире", subtitle: "Окна вернутся, когда экран появится") {
-                    CanvasCard(canvas: MonitorFixtures.missingRightWithWindows, now: now, icons: icons)
+                    CanvasCard(canvas: MonitorFixtures.missingRightWithWindows, now: now, icons: icons, wallpapers: DemoWallpapers())
                         .frame(width: 640)
                 }
             )

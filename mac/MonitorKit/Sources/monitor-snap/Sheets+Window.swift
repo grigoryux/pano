@@ -13,11 +13,10 @@ import SwiftUI
 
 @MainActor
 private func windowSheet(name: String, title: String, subtitle: String, pane: Pane = .now, height: CGFloat? = nil, _ configure: (inout AppModel.Showcase) -> Void) -> Sheet {
-    let model = AppModel.showcase { values in
+    let model = dressed(AppModel.showcase { values in
         values.pane = pane
         configure(&values)
-    }
-    model.icons = SystemAppIcons()
+    })
     return Sheet(
         name: name, width: 1180,
         view: AnyView(

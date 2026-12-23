@@ -472,7 +472,7 @@ struct ProfilesWindowTests {
                     iconsSeen += 1
                     #expect(frame.insetBy(dx: -0.5, dy: -0.5).contains(icon), "значок \(icon) вылезает из окна \(frame)")
                     #expect(icon.width <= min(frame.width, frame.height) + 0.5, "значок \(icon) больше окна \(frame)")
-                    #expect(icon.width >= ProfilePicture.iconMinimum - 0.5, "значок не мельче \(ProfilePicture.iconMinimum)")
+                    #expect(icon.width >= StageWindows.IconSize.picture.minimum - 0.5, "значок не мельче \(StageWindows.IconSize.picture.minimum)")
                 }
             }
         }
@@ -519,33 +519,37 @@ struct ProfilePictureTests {
         #expect(ProfilePicture.shownDesktop([ArrangementWindow(id: "x", slot: F.left, fraction: .zero)], open: "1", order: []) == nil)
     }
 
-    @Test("Картинка: плитки — подключённые мониторы (второй вход не рисуется), окна — внутри своих плиток, большие сзади, значок внутри окна; свёрнутого нет, во весь экран — весь экран")
+    @Test("Картинка: подключённые мониторы (второй вход не рисуется), окна — внутри своих экранов, большие сзади, значок внутри окна; свёрнутого нет, во весь экран — весь экран")
     func pictureGeometry() throws {
         let size = CGSize(width: 240, height: 96)
+        let icons = StageWindows.IconSize.picture
         let all = F.workWindows() + F.eveningWindows(prefix: "ev") + F.editWindows()
         let picture = ProfilePicture.make(windows: F.workWindows(), monitors: F.monitors(), desks: F.desks(), size: size)
-        #expect(picture.tiles.count == 4)
+        #expect(picture.layout.devices.count == 4)
         #expect(picture.windows.count == 9, "все окна «Работы» — на открытых столах")
-        let areas = picture.windows.map { $0.rect.width * $0.rect.height }
-        #expect(areas == areas.sorted(by: >), "большие сзади, мелкие спереди")
+        for device in picture.layout.devices {
+            let areas = picture.windows.filter { $0.slot == device.id }.map { $0.rect.width * $0.rect.height }
+            #expect(areas == areas.sorted(by: >), "большие сзади, мелкие спереди")
+        }
         for window in picture.windows {
-            let tile = try #require(picture.tiles.first { $0.monitor.slot == window.slot })
-            #expect(tile.rect.insetBy(dx: -0.01, dy: -0.01).contains(window.rect), "окно внутри своей плитки")
+            let screen = try #require(picture.layout.device(window.slot)).geometry.screen
+            #expect(screen.insetBy(dx: -0.01, dy: -0.01).contains(window.rect), "окно внутри своего экрана")
             if let icon = window.icon {
                 let box = CGRect(x: icon.center.x - icon.size / 2, y: icon.center.y - icon.size / 2, width: icon.size, height: icon.size)
                 #expect(window.rect.insetBy(dx: -0.01, dy: -0.01).contains(box), "значок \(box) внутри окна \(window.rect)")
-                #expect(icon.size <= ProfilePicture.iconCap && icon.size >= ProfilePicture.iconMinimum)
+                #expect(icon.size <= icons.cap && icon.size >= icons.minimum)
             }
         }
         let evening = ProfilePicture.make(windows: F.eveningWindows(), monitors: F.monitors(), desks: F.desks(), size: size)
-        let laptop = try #require(evening.tiles.first { $0.monitor.slot == F.laptop })
+        let laptop = try #require(evening.layout.device(F.laptop)).geometry.screen
         let fullScreen = try #require(evening.windows.first { $0.slot == F.laptop })
-        #expect(abs(fullScreen.rect.width - laptop.rect.width) < 0.01 && abs(fullScreen.rect.height - laptop.rect.height) < 0.01, "во весь экран — весь экран")
+        #expect(fullScreen.isFullScreen && abs(fullScreen.rect.width - laptop.width) < 0.01 && abs(fullScreen.rect.height - laptop.height) < 0.01, "во весь экран — весь экран")
         let edit = ProfilePicture.make(windows: F.editWindows(), monitors: F.monitors(), desks: F.desks(), size: size)
         #expect(!edit.windows.contains { $0.id == "edit-6" }, "свёрнутого нет")
         let duplicate = ProfilePicture.make(windows: all, monitors: F.duplicateSet.monitors, desks: F.newTripleDesks(), size: size)
-        #expect(duplicate.tiles.count == 4, "второй вход на картинке не рисуется: \(duplicate.tiles.map(\.monitor.slot))")
-        #expect(ProfilePicture.make(windows: all, monitors: [], desks: F.desks(), size: size) == ProfilePicture(), "мониторов нет — картинки нет")
+        #expect(duplicate.layout.devices.count == 4, "второй вход на картинке не рисуется: \(duplicate.layout.devices.map(\.id))")
+        let none = ProfilePicture.make(windows: all, monitors: [], desks: F.desks(), size: size)
+        #expect(none.layout.devices.isEmpty && none.windows.isEmpty, "мониторов нет — картинки нет")
     }
 
     @Test("Сетка карточек: колонок — сколько влезает карточек не уже 228; карточка не шире 268; две в ряд у самого узкого окна")

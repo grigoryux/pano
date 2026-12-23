@@ -39,6 +39,7 @@ enum LiveFactory {
         model.versionText = versionText
         model.appName = displayName
         model.icons = SystemAppIcons()
+        model.wallpapers = SystemWallpapers()
         model.activateApp = { OwnerAction.bringForward() }
         model.quitHandler = { NSApplication.shared.terminate(nil) }
         model.relauncher = { relaunch() }

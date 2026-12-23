@@ -73,73 +73,42 @@ struct ProfileLook: Equatable {
 
 // MARK: - Картинка профиля
 
-/// Картинка профиля в точках картинки: плитки мониторов и окна профиля сзади наперёд со значками. Чистое значение: тест проверяет, что
-/// значок каждого окна лежит внутри окна, а окно — внутри своей плитки.
+/// Картинка профиля в точках картинки: те же корпуса мониторов, что на макете, и окна профиля сзади наперёд со значками. Чистое значение:
+/// тест проверяет, что значок каждого окна лежит внутри окна, а окно — внутри экрана своего монитора.
 struct ProfilePicture: Equatable {
-    struct Tile: Equatable {
-        var monitor: CanvasMonitor
-        var rect: CGRect
-    }
-
-    struct Window: Equatable, Identifiable {
-        var id: String
-        var bundleID: String?
-        var slot: SlotID
-        var rect: CGRect
-        /// Где значок и какого размера; `nil` — окно слишком мало или закрыто окнами спереди.
-        var icon: IconPlacement.Spot?
-    }
-
-    var tiles: [Tile] = []
+    var layout: StageLayout
     /// Сзади наперёд: большие сзади, мелкие спереди.
-    var windows: [Window] = []
-
-    /// Значок на картинке — не крупнее этого (на схеме — 28: картинка втрое мельче схемы).
-    static let iconCap: CGFloat = 18
-    /// Мельче значок не читается — окну без места под такой значок значка нет.
-    static let iconMinimum: CGFloat = 8
+    var windows: [StageWindow] = []
 
     /// - Parameters:
-    ///   - monitors: мониторы схемы; на картинке — подключённые и видимые (второй вход монитора картинки не показывает).
+    ///   - monitors: мониторы макета; на картинке — подключённые и видимые (второй вход монитора картинки не показывает).
     ///   - desks: рабочие столы экранов — какой открыт сейчас и порядок Mission Control.
-    static func make(
-        windows: [ArrangementWindow], monitors: [CanvasMonitor], desks: DesksSnapshot, size: CGSize, padding: CGFloat = 4
-    ) -> ProfilePicture {
+    static func make(windows: [ArrangementWindow], monitors: [CanvasMonitor], desks: DesksSnapshot, size: CGSize) -> ProfilePicture {
         let shown = monitors.filter { $0.presence == .active && $0.duplicateOf == nil }
-        let bounds = shown.reduce(CGRect.null) { $0.union($1.bounds) }
-        guard !bounds.isNull, bounds.width > 0, bounds.height > 0, size.width > 0, size.height > 0 else { return ProfilePicture() }
-        let transform = CanvasTransform(bounds: bounds, fitting: size, padding: padding)
-        var picture = ProfilePicture()
-        var placed: [Window] = []
-        for monitor in shown {
-            let tile = transform.canvasRect(monitor.bounds)
-            picture.tiles.append(Tile(monitor: monitor, rect: tile))
-            let own = windows.filter { $0.slot == monitor.slot && !$0.isMinimized }
-            let screen = desks.screen(for: monitor.slot)
+        var picture = ProfilePicture(layout: StageLayout(monitors: shown, size: size))
+        guard !shown.isEmpty, size.width > 0, size.height > 0 else { return ProfilePicture(layout: StageLayout(monitors: [], size: size)) }
+        for device in picture.layout.devices {
+            let own = windows.filter { $0.slot == device.id && !$0.isMinimized }
+            let screen = desks.screen(for: device.id)
             let desktop = shownDesktop(own, open: screen?.current?.id, order: screen?.desktops.map(\.id) ?? [])
+            let bounds = device.monitor.bounds
+            var placed: [StageWindow] = []
             for window in own where window.desktopID == nil || window.desktopID == desktop {
-                let screenRect = monitor.bounds
-                let global = window.isFullScreen ? screenRect : CGRect(
-                    x: screenRect.minX + window.fraction.minX * screenRect.width, y: screenRect.minY + window.fraction.minY * screenRect.height,
-                    width: window.fraction.width * screenRect.width, height: window.fraction.height * screenRect.height)
-                let rect = transform.canvasRect(global).intersection(tile)
-                guard !rect.isNull, rect.width >= 3, rect.height >= 3 else { continue }
-                placed.append(Window(id: window.id, bundleID: window.bundleID, slot: monitor.slot, rect: rect))
+                let global = window.isFullScreen ? bounds : CGRect(
+                    x: bounds.minX + window.fraction.minX * bounds.width, y: bounds.minY + window.fraction.minY * bounds.height,
+                    width: window.fraction.width * bounds.width, height: window.fraction.height * bounds.height)
+                let rect = device.geometry.rect(global, in: bounds).intersection(device.geometry.screen)
+                guard !rect.isNull, rect.width >= StageWindows.minimumSide, rect.height >= StageWindows.minimumSide else { continue }
+                placed.append(StageWindow(
+                    id: window.id, bundleID: window.bundleID, slot: device.id, rect: rect, isFullScreen: window.isFullScreen))
             }
-        }
-        // Большие сзади, мелкие спереди (при равной площади — по порядку записей).
-        let ordered = placed.enumerated().sorted { lhs, rhs in
-            let left = lhs.element.rect.width * lhs.element.rect.height
-            let right = rhs.element.rect.width * rhs.element.rect.height
-            if left != right { return left > right }
-            return lhs.offset < rhs.offset
-        }.map(\.element)
-        let spots = IconPlacement.spots(
-            for: ordered.map(\.rect), maxSize: { min(min($0.width, $0.height) * 0.55, iconCap) }, minSize: iconMinimum)
-        picture.windows = zip(ordered, spots).map { window, spot in
-            var copy = window
-            copy.icon = spot
-            return copy
+            // Большие сзади, мелкие спереди (при равной площади — по порядку записей).
+            let ordered = placed.enumerated().sorted { lhs, rhs in
+                let left = lhs.element.rect.width * lhs.element.rect.height
+                let right = rhs.element.rect.width * rhs.element.rect.height
+                return left != right ? left > right : lhs.offset < rhs.offset
+            }.map(\.element)
+            picture.windows += StageWindows.withIcons(ordered, size: .picture)
         }
         return picture
     }
@@ -166,27 +135,29 @@ struct ProfilePicture: Equatable {
     }
 }
 
-/// Картинка профиля: плитки мониторов (как на схеме, без подписей — на такой величине они не читаются) и окна профиля мини-окнами схемы.
+/// Картинка профиля: те же мониторы, обои и окна, что на макете, только мелко и без подписей.
 struct ProfileThumbnail: View {
     let picture: ProfilePicture
     let icons: any AppIconProviding
+    let wallpapers: any WallpaperProviding
     /// Начало имён рамок для тестов: «profile.<номер>» → «profile.<номер>.window.<окно>», «….icon.<окно>».
     let frameID: String
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            ForEach(picture.tiles, id: \.monitor.slot) { tile in
-                MonitorTileFace(
-                    monitor: tile.monitor, size: tile.rect.size,
-                    cornerRadius: min(4, max(2, min(tile.rect.width, tile.rect.height) * 0.08)))
-                    .position(x: tile.rect.midX, y: tile.rect.midY)
+            ForEach(picture.layout.devices) { device in
+                DeviceBack(device: device, wallpaper: wallpapers.wallpaper(for: device.monitor, dark: scheme == .dark))
             }
             ForEach(picture.windows) { window in
                 MiniWindow(
-                    bundleID: window.bundleID, rect: window.rect, icon: window.icon, icons: icons,
-                    frameID: "\(frameID).window.\(window.id)", iconFrameID: "\(frameID).icon.\(window.id)")
+                    window: window, icons: icons, frameID: "\(frameID).window.\(window.id)", iconFrameID: "\(frameID).icon.\(window.id)")
+            }
+            ForEach(picture.layout.devices) { device in
+                DeviceFront(device: device)
             }
         }
+        .frame(width: picture.layout.size.width, height: picture.layout.size.height, alignment: .topLeading)
         .accessibilityHidden(true)
     }
 }
@@ -264,7 +235,7 @@ struct ProfileCard: View {
         GeometryReader { proxy in
             ProfileThumbnail(
                 picture: ProfilePicture.make(windows: item.windows, monitors: model.canvas.monitors, desks: model.canvas.desks, size: proxy.size),
-                icons: model.icons, frameID: "profile.\(item.id)")
+                icons: model.icons, wallpapers: model.wallpapers, frameID: "profile.\(item.id)")
         }
         .frame(height: Self.thumbnailHeight)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.035)))

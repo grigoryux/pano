@@ -14,6 +14,13 @@ public protocol AppIconProviding: AnyObject {
 
     /// Имя программы, как его показывает Finder (на языке системы, без «.app»); `nil` — приложения нет в системе.
     func name(forBundleID bundleID: String) -> String?
+
+    /// Главный цвет значка — для плашки окна на макете; `nil` — значка нет или он чёрно-белый: окно нейтральное.
+    func tint(forBundleID bundleID: String) -> IconTint?
+}
+
+public extension AppIconProviding {
+    func tint(forBundleID bundleID: String) -> IconTint? { nil }
 }
 
 /// Значков и имён нет (тесты и состояния без системы): везде запасной знак и «Программа».
@@ -31,6 +38,7 @@ public final class NoAppIcons: AppIconProviding {
 public final class SystemAppIcons: AppIconProviding {
     private var icons: [String: NSImage?] = [:]
     private var names: [String: String?] = [:]
+    private var tints: [String: IconTint?] = [:]
 
     public init() {}
 
@@ -52,6 +60,13 @@ public final class SystemAppIcons: AppIconProviding {
         }
         names[bundleID] = name
         return name
+    }
+
+    public func tint(forBundleID bundleID: String) -> IconTint? {
+        if let known = tints[bundleID] { return known }
+        let tint = icon(forBundleID: bundleID).flatMap { IconTint.of($0) }
+        tints[bundleID] = tint
+        return tint
     }
 
     /// Имя из Finder без «.app» (Finder показывает его, если у владельца включены расширения); пустое — `nil`.

@@ -308,15 +308,15 @@ struct ViewSnapshotTests {
 
     // MARK: Холст
 
-    @Test("Стол: отсутствующий экран пунктиром, опаздывающая панель оранжевая, окна стола видны, не на своих местах — в оранжевой рамке")
+    @Test("Макет: отсутствующий монитор — погасший корпус, опаздывающий — в оранжевой обводке, окна стола видны, не на своих местах — в оранжевом кольце")
     func canvasStatesDiffer() async throws {
         let now = MonitorFixtures.referenceNow
         func canvas(_ model: MonitorsCanvasModel, ghosts: Bool = false) throws -> Pixels {
-            let output = try #require(render(CanvasCard(canvas: model, now: now, showsGhosts: ghosts).frame(width: 640), width: 640, scheme: .light))
+            let output = try #require(render(CanvasCard(canvas: model, now: now, returning: ghosts).frame(width: 640), width: 640, scheme: .light))
             return try #require(Pixels(output.image))
         }
+        // Именно оранжевый обводки: края красной кнопки светофора у окон похожи на него, но светлее по синему.
         func orange(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 225 && g > 100 && g < 175 && b < 90 }
-        func orangeish(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 200 && g > 90 && g < 190 && b < 150 && r - b > 80 }
 
         let complete = try canvas(MonitorFixtures.completeSet)
         let missing = try canvas(MonitorFixtures.missingRight)
@@ -326,18 +326,18 @@ struct ViewSnapshotTests {
         tidy.desks.windows = tidy.desks.windows.map { var window = $0; window.misplacedGhostID = nil; return window }
         let inPlace = try canvas(tidy)
 
-        #expect(complete.differenceRatio(with: missing) > 0.003, "пунктир на месте правой панели меняет картинку")
+        #expect(complete.differenceRatio(with: missing) > 0.003, "погасший корпус на месте правой панели меняет картинку")
         #expect(complete.differenceRatio(with: late) > 0.003)
         #expect(missing.differenceRatio(with: late) > 0.0005, "«не подключён» и «ждём · 7 с» различимы")
         #expect(complete.differenceRatio(with: windows) > 0.03, "окна открытых столов закрашивают заметную часть экранов")
 
         #expect(complete.count(orange) < 20, "в полном наборе оранжевого нет")
-        #expect(late.count(orange) > 150, "опаздывающая панель нарисована оранжевым пунктиром")
-        #expect(inPlace.count(orangeish) < 20, "все окна на местах — оранжевого нет")
-        #expect(windows.count(orangeish) > 150, "окна не на своих местах — в оранжевой рамке")
+        #expect(late.count(orange) > 150, "опаздывающая панель — в оранжевой обводке")
+        #expect(inPlace.count(orange) < 20, "все окна на местах — оранжевого нет")
+        #expect(windows.count(orange) > 150, "окна не на своих местах — в оранжевом кольце: \(windows.count(orange))")
     }
 
-    @Test("Второй вход монитора — сплошная оранжевая рамка и «второй вход» на плитке (и в легенде); без него оранжевого нет")
+    @Test("Второй вход монитора — погасший корпус в оранжевой обводке и подпись «второй вход»; без него оранжевого нет")
     func duplicateTileIsOrange() throws {
         let now = MonitorFixtures.referenceNow
         func orange(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 225 && g > 100 && g < 175 && b < 90 }
@@ -351,49 +351,50 @@ struct ViewSnapshotTests {
         #expect(try canvas(MonitorFixtures.replacedSet).count(orange) < 20, "второй вход спрятан — оранжевого нет")
     }
 
-    @Test("Пунктир отсутствующего, легший под настоящую плитку, её не перекрашивает: настоящая сверху, её цвет на месте; торчащая часть пунктира видна")
-    func ghostsUnderLiveTiles() throws {
+    @Test("Отсутствующий монитор, легший под настоящий, его не перекрашивает: настоящий сверху, его цвет на месте; торчащая часть обводки видна")
+    func awayUnderLiveMonitors() throws {
         let now = MonitorFixtures.referenceNow
         // Собрано в обход моста (мост такое место вытолкнул бы): ожидаемый монитор лёг на правую нижнюю четверть подключённого.
         let live = CGRect(x: 0, y: 0, width: 2000, height: 1200)
-        let model = MonitorsCanvasModel(monitors: [
+        let monitors = [
             CanvasMonitor(slot: "левая", name: "TriFold-L", bounds: live, presence: .active, link: .direct),
             CanvasMonitor(slot: "средняя", name: "TriFold-M", bounds: live.offsetBy(dx: 1000, dy: 600), presence: .ghost(waitingSince: now.addingTimeInterval(-7))),
-        ])
-        let size = CGSize(width: 600, height: CanvasTransform.height(for: 600, bounds: model.bounds, padding: 0))
+        ]
+        // Малый макет: у подключённого подписи нет — над общей частью только сами мониторы.
+        let captions: [SlotID: [CGFloat]] = ["средняя": StageCaption.variants(for: monitors[1], now: now, compact: true).map(\.width)]
+        let size = CGSize(width: 600, height: StageLayout.height(for: 600, monitors: monitors, captions: captions))
         let output = try #require(render(
-            MonitorsCanvas(canvas: model, now: now, padding: 0).frame(width: size.width, height: size.height),
+            MonitorsCanvas(canvas: MonitorsCanvasModel(monitors: monitors), now: now, compact: true).frame(width: size.width, height: size.height),
             width: size.width, scheme: .light, height: size.height))
         let pixels = try #require(Pixels(output.image))
-        let transform = CanvasTransform(bounds: model.bounds, fitting: size, padding: 0)
-        func orange(_ r: Int, _ g: Int, _ b: Int) -> Bool { r > 200 && g > 90 && g < 190 && b < 150 && r - b > 80 }
+        let layout = StageLayout(monitors: monitors, size: size, captions: captions)
         func orangeCount(in rect: CGRect) -> Int {
             var total = 0
-            for y in Int(rect.minY.rounded(.up))..<min(pixels.height, Int(rect.maxY)) {
-                for x in Int(rect.minX.rounded(.up))..<min(pixels.width, Int(rect.maxX)) {
+            for y in max(0, Int(rect.minY.rounded(.up)))..<min(pixels.height, Int(rect.maxY)) {
+                for x in max(0, Int(rect.minX.rounded(.up)))..<min(pixels.width, Int(rect.maxX)) {
                     let (r, g, b) = pixels.rgb(x, y)
-                    if orange(r, g, b) { total += 1 }
+                    if r > 200 && g > 90 && g < 190 && b < 150 && r - b > 80 { total += 1 }
                 }
             }
             return total
         }
-        let tile = transform.canvasRect(live)
-        let ghost = transform.canvasRect(model.monitors[1].bounds)
-        let shared = tile.intersection(ghost).insetBy(dx: 3, dy: 3)
-        #expect(orangeCount(in: shared) == 0, "под настоящей плиткой пунктира и подписи «ждём» не видно: \(orangeCount(in: shared))")
-        // Цвет плитки в общей части — как в свободной от пунктира части той же плитки.
+        let real = try #require(layout.device("левая")).geometry
+        let away = try #require(layout.device("средняя")).geometry
+        // Подпись отсутствующего («ждём · 7 с») стоит над ним — выше его корпуса; ниже — только корпуса.
+        let shared = real.screen.intersection(away.body).insetBy(dx: 3, dy: 3)
+        #expect(orangeCount(in: shared) == 0, "под настоящим монитором обводки не видно: \(orangeCount(in: shared))")
         let inside = pixels.rgb(Int(shared.midX), Int(shared.midY))
-        let free = pixels.rgb(Int(tile.minX + tile.width * 0.25), Int(tile.minY + tile.height * 0.75))
+        let free = pixels.rgb(Int(real.screen.minX + real.screen.width * 0.25), Int(real.screen.minY + real.screen.height * 0.75))
         #expect(abs(inside.r - free.r) <= 2 && abs(inside.g - free.g) <= 2 && abs(inside.b - free.b) <= 2, "\(inside) против \(free)")
-        let outside = CGRect(x: tile.maxX, y: ghost.minY, width: ghost.maxX - tile.maxX, height: ghost.height)
-        #expect(orangeCount(in: outside) > 50, "торчащая часть пунктира нарисована: \(orangeCount(in: outside))")
+        let outside = CGRect(x: real.body.maxX, y: away.body.minY, width: away.body.maxX - real.body.maxX, height: away.body.height)
+        #expect(orangeCount(in: outside) > 50, "торчащая часть обводки нарисована: \(orangeCount(in: outside))")
     }
 
-    @Test("Места окон (пунктир, куда встанут) — только в «Что изменится»: без него стол с местами и без них одинаков")
+    @Test("Куда встанут окна, видно, только пока мышь над «Вернуть»: без неё макет с сохранёнными местами и без них одинаков, с ней окна переезжают")
     func ghostsOnlyInPreview() async throws {
         let now = MonitorFixtures.referenceNow
         func canvas(_ model: MonitorsCanvasModel, ghosts: Bool) throws -> Pixels {
-            let output = try #require(render(CanvasCard(canvas: model, now: now, showsGhosts: ghosts).frame(width: 640), width: 640, scheme: .light))
+            let output = try #require(render(CanvasCard(canvas: model, now: now, returning: ghosts).frame(width: 640), width: 640, scheme: .light))
             return try #require(Pixels(output.image))
         }
         var withoutGhosts = MonitorFixtures.withWindows
@@ -401,21 +402,28 @@ struct ViewSnapshotTests {
         let calm = try canvas(MonitorFixtures.withWindows, ghosts: false)
         let calmNoGhosts = try canvas(withoutGhosts, ghosts: false)
         let preview = try canvas(MonitorFixtures.withWindows, ghosts: true)
-        #expect(calm.differenceRatio(with: calmNoGhosts) < 0.001, "без «Что изменится» сохранённых мест на столе не видно")
-        #expect(preview.differenceRatio(with: calm) > 0.002, "в «Что изменится» видно, куда встанут окна")
+        #expect(calm.differenceRatio(with: calmNoGhosts) < 0.001, "без мыши над «Вернуть» сохранённых мест на макете не видно")
+        #expect(preview.differenceRatio(with: calm) > 0.002, "мышь над «Вернуть» — окна макета стоят на других местах")
     }
 
-    @Test("Плитки экранов ровные: в пустом углу плитки цвет одинаковый — без градиента и бликов")
-    func tilesAreFlat() async throws {
+    @Test("Экраны без обоев ровные: цвет в разных местах экрана одинаковый — без градиента и бликов", arguments: [ColorScheme.light, .dark])
+    func screensAreFlat(scheme: ColorScheme) async throws {
+        let monitors = MonitorFixtures.completeSet.monitors
+        let size = CGSize(width: 600, height: StageLayout.height(for: 600, monitors: monitors))
         let output = try #require(render(
-            MonitorsCanvas(canvas: MonitorFixtures.completeSet, now: MonitorFixtures.referenceNow, padding: 0).frame(width: 600, height: 300),
-            width: 600, scheme: .light, height: 300))
+            MonitorsCanvas(canvas: MonitorFixtures.completeSet, now: MonitorFixtures.referenceNow, compact: true)
+                .frame(width: size.width, height: size.height),
+            width: size.width, scheme: scheme, height: size.height))
         let pixels = try #require(Pixels(output.image))
-        // Средняя панель — над встроенным, внизу слева от середины: её угол без подписей и точек.
-        let samples = [(220, 70), (300, 90), (240, 110)].map { pixels.rgb($0.0, $0.1) }
-        for sample in samples.dropFirst() {
-            #expect(abs(sample.r - samples[0].r) <= 2 && abs(sample.g - samples[0].g) <= 2 && abs(sample.b - samples[0].b) <= 2,
-                    "плитка ровная: \(samples)")
+        for device in StageLayout(monitors: monitors, size: size).devices {
+            let screen = device.geometry.screen
+            let samples = [(0.2, 0.3), (0.5, 0.5), (0.8, 0.85)].map {
+                pixels.rgb(Int(screen.minX + screen.width * $0.0), Int(screen.minY + screen.height * $0.1))
+            }
+            for sample in samples.dropFirst() {
+                #expect(abs(sample.r - samples[0].r) <= 2 && abs(sample.g - samples[0].g) <= 2 && abs(sample.b - samples[0].b) <= 2,
+                        "«\(device.id)» ровный: \(samples)")
+            }
         }
     }
 

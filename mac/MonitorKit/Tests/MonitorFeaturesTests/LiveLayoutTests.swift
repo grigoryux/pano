@@ -211,12 +211,16 @@ struct LiveWindowRenders {
         window.window.appearance = NSAppearance(named: theme == "light" ? .aqua : .darkAqua)
     }
 
-    /// Снимки — для глаз: значки и имена программ — настоящие, из системы (в гейте эти снимки не идут).
+    /// Снимки — для глаз: значки и имена программ — настоящие, из системы, обои — рисованные (в гейте эти снимки не идут).
+    func dress(_ rig: ModelRig) {
+        rig.model.icons = SystemAppIcons()
+        rig.model.wallpapers = DemoWallpapers()
+    }
+
     func crowdedRig(permission: PermissionState = .granted) -> ModelRig {
         let rig = ModelRig(permission: permission)
-        rig.model.icons = SystemAppIcons()
+        dress(rig)
         rig.windows.desksSnapshot = crowdedDesks()
-        rig.model.icons = SystemAppIcons()
         return rig
     }
 
@@ -228,7 +232,7 @@ struct LiveWindowRenders {
         let rig = ModelRig(
             display: carried ? DisplayLayerState(status: .idle, hasProfile: true, setIsComplete: true) : MonitorFixtures.replacedSetDisplay,
             windows: carried ? MonitorFixtures.carriedSetWindowState : MonitorFixtures.replacedSetWindowState)
-        rig.model.icons = SystemAppIcons()
+        dress(rig)
         let canvas = step == .duplicate ? MonitorFixtures.duplicateSet : MonitorFixtures.replacedSet
         rig.displays.monitors = canvas
         rig.displays.profileList = carried ? MonitorFixtures.carriedSetProfiles() : MonitorFixtures.replacedSetProfiles()
@@ -297,7 +301,7 @@ struct LiveWindowRenders {
             let rig = ModelRig(windows: WindowLayerState(
                 status: .idle, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: canUndo,
                 confirmedSetID: MonitorFixtures.oldSetID))
-            rig.model.icons = SystemAppIcons()
+            dress(rig)
             rig.windows.infoList = MonitorFixtures.threeProfileWindowProfiles()
             var desks = MonitorFixtures.desks()
             for index in desks.windows.indices { desks.windows[index].misplacedGhostID = nil }
@@ -341,7 +345,7 @@ struct LiveWindowRenders {
         }
         for step in [AppModel.Showcase.NewMonitorsStep.duplicate, .carry] {
             let rig = newMonitorsRig(step)
-            rig.model.icons = SystemAppIcons()
+            dress(rig)
             await LiveLayoutTests.start(rig, monitors: rig.displays.monitors.monitors.count)
             await shot(rig, "new-\(step.rawValue)") { rig in
                 if step == .carry {
@@ -383,7 +387,7 @@ struct LiveWindowRenders {
             status: .restored(placed: 9, total: 9, reasons: [], at: MonitorFixtures.referenceNow), counts: WindowCounts(seen: 9, known: 29, saved: 9),
             hasProfile: true, canUndo: true)
         let rig = ModelRig(windows: undoable)
-        rig.model.icons = SystemAppIcons()
+        dress(rig)
         var desks = MonitorFixtures.desks()
         for index in desks.windows.indices { desks.windows[index].misplacedGhostID = nil }  // все на местах: «Вернула …», а не «2 окна сдвинуты»
         rig.windows.desksSnapshot = desks
@@ -407,7 +411,7 @@ struct LiveWindowRenders {
     func displayLinkSetup() async {
         for (name, installed) in [("setup-not-installed", false), ("setup-no-picture", true)] {
             let rig = ModelRig(display: DisplayLayerState(status: .noProfile, hasProfile: false, setIsComplete: true))
-            rig.model.icons = SystemAppIcons()
+            dress(rig)
             var canvas = MonitorFixtures.completeSet
             for index in canvas.monitors.indices where canvas.monitors[index].slot == MonitorFixtures.right {
                 canvas.monitors[index].presence = .ghost(waitingSince: nil)
@@ -455,7 +459,7 @@ struct LiveWindowRenders {
         do {
             let canvas = MonitorFixtures.missingThree(displayLinkOff: true)
             let rig = ModelRig(display: DisplayLayerState(status: .incomplete(have: 1, want: 4), hasProfile: true, setIsComplete: false))
-            rig.model.icons = SystemAppIcons()
+            dress(rig)
             rig.displays.monitors = canvas
             rig.windows.ghostList = canvas.ghosts
             rig.windows.desksSnapshot = canvas.desks
@@ -472,7 +476,7 @@ struct LiveWindowRenders {
         // Новый тройной монитор по шагам владельца: второй вход не решён → перенести расстановки → перенесено.
         for step in AppModel.Showcase.NewMonitorsStep.allCases {
             let rig = newMonitorsRig(step)
-            rig.model.icons = SystemAppIcons()
+            dress(rig)
             await LiveLayoutTests.start(rig, monitors: rig.displays.monitors.monitors.count)
             rig.model.windowAppeared()
             let window = stage(rig, size: NSSize(width: width, height: height))
@@ -488,7 +492,7 @@ struct LiveWindowRenders {
             let canvas = MonitorFixtures.ghostShifted
             let rig = ModelRig(display: DisplayLayerState(
                 status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false))
-            rig.model.icons = SystemAppIcons()
+            dress(rig)
             rig.displays.monitors = canvas
             rig.windows.ghostList = canvas.ghosts
             rig.windows.desksSnapshot = canvas.desks
@@ -509,7 +513,7 @@ struct LiveWindowRenders {
         do {
             let rig = ModelRig(display: DisplayLayerState(
                 status: .assembling(have: 3, want: 4, since: MonitorFixtures.ago(7)), hasProfile: true, setIsComplete: false))
-            rig.model.icons = SystemAppIcons()
+            dress(rig)
             rig.displays.monitors = MonitorFixtures.rightWithDisplayLinkOff()
             await rig.start()
             rig.model.windowAppeared()

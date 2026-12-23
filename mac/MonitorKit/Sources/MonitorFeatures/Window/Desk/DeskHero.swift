@@ -17,11 +17,10 @@ struct CanvasSection: View {
         PageSection(title: "Сейчас на мониторах", trailing: screensCount, trailingFrameID: "desk.screensCount") {
             VStack(alignment: .leading, spacing: 10) {
                 MonitorsCanvas(
-                    canvas: model.canvas, now: model.now, icons: model.icons, dimming: model.settings.dimming,
-                    limits: 220...380, padding: 8, unrecognized: model.unrecognizedSlot,
+                    canvas: model.canvas, now: model.now, icons: model.icons, wallpapers: model.wallpapers, dimming: model.settings.dimming,
+                    limits: 220...520, unrecognized: model.unrecognizedSlot,
                     viewedDesktops: model.viewedDesktops,
-                    showsGhosts: model.preview != nil,
-                    onSelectDesktop: { slot, id in model.viewDesktop(id, on: slot) },
+                    returning: model.preview != nil,
                     onDropGhost: { id, placement in model.dropGhost(id, at: placement) }
                 )
                 DeskFooter(model: model)

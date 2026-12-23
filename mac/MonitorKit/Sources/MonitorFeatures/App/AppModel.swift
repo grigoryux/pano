@@ -46,6 +46,8 @@ public final class AppModel {
     @ObservationIgnored public var versionText: String?
     /// Значки приложений из системы (ставит оболочка; в тестах значков нет — вид рисует запасной знак).
     @ObservationIgnored public var icons: any AppIconProviding = NoAppIcons.shared
+    /// Обои мониторов для макета стола (ставит оболочка; в тестах обоев нет — экраны ровного цвета).
+    @ObservationIgnored public var wallpapers: any WallpaperProviding = NoWallpapers.shared
     /// Как программа называется в списке системных настроек («Monitor», у отладочной сборки другое имя); ставит оболочка.
     /// Нужно тексту права: «включите Monitor в списке…».
     @ObservationIgnored public var appName = "PANO"
@@ -438,6 +440,7 @@ public final class AppModel {
         // Не менять значение, когда оно то же: опрос раз в 4 с иначе перерисовывал бы страницу впустую.
         let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList, displayLink: shown.displayLink)
         if fresh != canvas { canvas = fresh }
+        if isWindowVisible { wallpapers.refresh(for: canvas) }
         updateDisplayLinkPicture()
         updateNamelessMonitor()
         dropStalePreview()

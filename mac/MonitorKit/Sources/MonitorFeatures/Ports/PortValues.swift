@@ -306,6 +306,11 @@ public struct ScreenDesktops: Sendable, Equatable, Identifiable {
 
     /// Открытый сейчас стол.
     public var current: DesktopOnScreen? { desktops.first(where: \.isCurrent) }
+
+    public func desktop(_ id: String?) -> DesktopOnScreen? {
+        id.flatMap { id in desktops.first { $0.id == id } }
+    }
+
     /// Обычных столов (с номерами) у экрана.
     public var regularCount: Int { desktops.filter { if case .regular = $0.kind { true } else { false } }.count }
     /// Окон на открытом столе.

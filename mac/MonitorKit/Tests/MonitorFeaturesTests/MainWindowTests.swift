@@ -543,29 +543,30 @@ struct MainWindowTests {
 
     // MARK: Рабочие столы
 
-    @Test("Точка стола под плиткой показывает на плитке окна того стола, подпись говорит «не открыт»; повторное нажатие — обратно к открытому")
-    func desktopDotsSwitchTheTile() async {
+    @Test("Нажатие на стол в карточке монитора показывает на макете окна того стола; повторное нажатие (или нажатие на открытый) — обратно; на самом макете столов-кнопок нет")
+    func desktopRowSwitchesTheStage() async {
         let rig = ModelRig()
         await rig.start()
         let window = stage(rig)
         defer { window.close(); rig.model.stop() }
         await window.settle(500)
-        #expect(rig.model.shownDesktopID(for: MonitorFixtures.left) == MonitorFixtures.Desks.left1, "плитка показывает открытый стол")
-        #expect(await window.click("desk.левая.\(MonitorFixtures.Desks.left2)"), "у левой есть точка второго стола")
+        #expect(rig.model.shownDesktopID(for: MonitorFixtures.left) == MonitorFixtures.Desks.left1, "макет показывает открытый стол")
+        #expect(window.frames.frame("desk.левая.\(MonitorFixtures.Desks.left2)") == nil, "номеров столов на макете нет: их место — карточка монитора")
+        #expect(await window.click("desk.row.левая.\(MonitorFixtures.Desks.left2)"), "у левой есть второй стол")
         #expect(await eventually { rig.model.viewedDesktops[MonitorFixtures.left] == MonitorFixtures.Desks.left2 })
         #expect(rig.model.shownDesktopID(for: MonitorFixtures.left) == MonitorFixtures.Desks.left2)
         #expect(rig.model.isViewingOtherDesktop(on: MonitorFixtures.left))
         #expect(rig.windows.calls.isEmpty, "просмотр стола ничего не двигает и службам не шлёт")
-        #expect(await window.click("desk.левая.\(MonitorFixtures.Desks.left2)"))
+        #expect(await window.click("desk.row.левая.\(MonitorFixtures.Desks.left2)"))
         #expect(await eventually { rig.model.viewedDesktops[MonitorFixtures.left] == nil }, "повторное нажатие вернуло открытый стол")
 
-        #expect(await window.click("desk.левая.\(MonitorFixtures.Desks.left2)"))
+        #expect(await window.click("desk.row.левая.\(MonitorFixtures.Desks.left2)"))
         #expect(await eventually { rig.model.viewedDesktops[MonitorFixtures.left] != nil })
-        #expect(await window.click("desk.левая.\(MonitorFixtures.Desks.left1)"), "нажатие на открытый стол — тоже обратно")
+        #expect(await window.click("desk.row.левая.\(MonitorFixtures.Desks.left1)"), "нажатие на открытый стол — тоже обратно")
         #expect(await eventually { rig.model.viewedDesktops[MonitorFixtures.left] == nil })
     }
 
-    @Test("Строка стола на карточке экрана делает то же, что точка; выбор сбрасывается, когда этот стол открыли на экране, и когда окно закрыли")
+    @Test("Выбранный в карточке стол сбрасывается, когда его открыли на экране, и когда окно закрыли")
     func desktopRowsAndReset() async {
         let rig = ModelRig()
         await rig.start()

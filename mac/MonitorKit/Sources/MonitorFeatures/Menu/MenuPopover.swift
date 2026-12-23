@@ -30,7 +30,9 @@ public struct MenuPopover: View {
             if let status = spec.status {
                 statusLine(status, callToAction: spec.callToAction, secondary: spec.secondaryAction)
             }
-            MonitorsCanvas(canvas: model.canvas, now: model.now, limits: 64...112, padding: 3, compact: true, unrecognized: model.unrecognizedSlot)
+            MonitorsCanvas(
+                canvas: model.canvas, now: model.now, icons: model.icons, wallpapers: model.wallpapers, dimming: model.settings.dimming,
+                limits: 64...150, compact: true, unrecognized: model.unrecognizedSlot)
             PopoverArrangementChips(model: model)
             HeroButtons(model: model, expands: true)
             hairline

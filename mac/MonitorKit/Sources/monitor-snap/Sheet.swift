@@ -18,6 +18,15 @@ struct Sheet {
     }
 }
 
+/// Настоящие значки программ и рисованная панорама вместо обоев владельца — одинаково у всех листов с макетом.
+@MainActor
+func dressed(_ model: AppModel) -> AppModel {
+    model.icons = SystemAppIcons()
+    model.wallpapers = DemoWallpapers()
+    model.wallpapers.refresh(for: model.canvas)
+    return model
+}
+
 /// Лист: заголовок, пояснение и содержимое на «обоях» (в светлой и тёмной теме).
 struct SheetFrame<Content: View>: View {
     let title: String
