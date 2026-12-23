@@ -8,6 +8,28 @@ import MonitorCore
 // мигает).
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/// Где окно стоит на самом деле: монитор и рамка в общих точках системы. Меняется, только когда едет само окно, — по этому макет и ведёт его
+/// плавно. Растёт макет вместе с окном программы — место прежнее, и окна не отстают от мониторов.
+struct StagePlace: Equatable {
+    var slot: SlotID
+    var frame: CGRect
+}
+
+/// Насколько скруглены углы.
+struct CornerRadii: Equatable {
+    var topLeading: CGFloat = 0
+    var topTrailing: CGFloat = 0
+    var bottomLeading: CGFloat = 0
+    var bottomTrailing: CGFloat = 0
+
+    /// Не меньше `radius` у каждого угла.
+    func atLeast(_ radius: CGFloat) -> CornerRadii {
+        CornerRadii(
+            topLeading: max(topLeading, radius), topTrailing: max(topTrailing, radius), bottomLeading: max(bottomLeading, radius),
+            bottomTrailing: max(bottomTrailing, radius))
+    }
+}
+
 /// Окно на макете, в точках макета.
 struct StageWindow: Equatable, Identifiable {
     var id: String
@@ -15,6 +37,8 @@ struct StageWindow: Equatable, Identifiable {
     var slot: SlotID
     /// Уже обрезана экраном монитора: окно, торчащее за край, на макете не торчит.
     var rect: CGRect
+    /// Скругления, которых требует экран: окно в его углу не вылезает за скруглённый угол на рамку монитора.
+    var corners = CornerRadii()
     /// Где значок и какого размера; `nil` — окно слишком мало или закрыто окнами спереди.
     var icon: IconPlacement.Spot?
     /// Стоит не там, где записано: оранжевое кольцо.
@@ -23,6 +47,9 @@ struct StageWindow: Equatable, Identifiable {
     var isFront = false
     /// Во весь экран: без строки заголовка и скруглений.
     var isFullScreen = false
+    var place: StagePlace?
+    /// Каким по счёту оно трогается с места, когда окна едут вместе («Вернуть», другой профиль): слева направо, сзади наперёд.
+    var moveOrder = 0
 }
 
 enum StageWindows {
@@ -81,14 +108,25 @@ enum StageWindows {
                 targets[target.id, default: []].append((window.order, item))
             }
         }
-        return devices.flatMap { device -> [StageWindow] in
-            // Порядок наложения общий для всех экранов: переехавшее окно встаёт среди чужих на своё место.
-            var windows = (targets[device.id] ?? []).enumerated()
+        var shown: [(order: Int, window: StageWindow)] = []
+        for device in devices {
+            let own = (targets[device.id] ?? []).enumerated()
                 .sorted { ($0.element.order, $1.offset) > ($1.element.order, $0.offset) }
-                .map(\.element.window)
+                .map(\.element)
+            var windows = own.map(\.window)
             if !windows.isEmpty { windows[windows.count - 1].isFront = true }
-            return withIcons(windows, size: icons, under: device.caption.flatMap { $0.side == .inside ? $0.rect : nil })
+            let placed = withIcons(windows, size: icons, under: device.caption.flatMap { $0.side == .inside ? $0.rect : nil })
+            for (item, window) in zip(own, placed) {
+                var window = window
+                if window.isMisplaced { window.moveOrder = shown.count { $0.window.isMisplaced } }
+                shown.append((item.order, window))
+            }
         }
+        // Порядок наложения общий для всех экранов: окно, которое едет с монитора на монитор, не выскакивает вперёд и не проваливается назад,
+        // ещё не тронувшись.
+        return shown.enumerated()
+            .sorted { ($0.element.order, $1.offset) > ($1.element.order, $0.offset) }
+            .map(\.element.window)
     }
 
     private static func window(_ window: DeskWindow, on device: StageLayout.Device) -> StageWindow? {
@@ -96,8 +134,9 @@ enum StageWindows {
         let rect = device.geometry.rect(window.frame, in: bounds).intersection(device.geometry.screen)
         guard !rect.isNull, rect.width >= minimumSide, rect.height >= minimumSide else { return nil }
         return StageWindow(
-            id: window.id, bundleID: window.bundleID, slot: device.id, rect: rect, isMisplaced: window.isMisplaced,
-            isFullScreen: covers(window.frame, bounds))
+            id: window.id, bundleID: window.bundleID, slot: device.id, rect: rect, corners: device.geometry.corners(of: rect),
+            isMisplaced: window.isMisplaced, isFullScreen: covers(window.frame, bounds),
+            place: StagePlace(slot: device.id, frame: window.frame))
     }
 
     /// Окно закрывает экран целиком, вместе со строкой меню.

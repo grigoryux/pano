@@ -92,6 +92,18 @@ struct DeviceGeometry: Equatable {
             width: global.width * x, height: global.height * y)
     }
 
+    /// Скругления углов окна `rect`, при которых оно не вылезает за скруглённые углы экрана: в самом углу — как у экрана, поодаль — меньше,
+    /// вдали от угла — никаких.
+    func corners(of rect: CGRect) -> CornerRadii {
+        let left = rect.minX - screen.minX
+        let right = screen.maxX - rect.maxX
+        let top = rect.minY - screen.minY
+        let bottom = screen.maxY - rect.maxY
+        return CornerRadii(
+            topLeading: max(0, screenRadius - max(left, top)), topTrailing: max(0, screenRadius - max(right, top)),
+            bottomLeading: max(0, screenBottomRadius - max(left, bottom)), bottomTrailing: max(0, screenBottomRadius - max(right, bottom)))
+    }
+
     static func clamp(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
         min(max(value, low), high)
     }

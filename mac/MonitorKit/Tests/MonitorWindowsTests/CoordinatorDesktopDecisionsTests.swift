@@ -207,6 +207,50 @@ struct CoordinatorDesktopDecisionsTests {
         #expect(await h.coordinator.desks().windows.allSatisfy { $0.misplacedGhostID == nil }, "окно на месте — рамки нет, сразу")
     }
 
+    @Test("«Вернуть» поставило окно: на холсте оно сразу там, где встало, — без новой описи и такта; «Отменить» — сразу там, где стояло")
+    func movedWindowIsShownWhereItLandedAtOnce() async throws {
+        let desktops = FakeDesktops()
+        let h = try Harness(
+            mode: .shadow, document: pinned([record(desktop: D.right1)]), windows: [chatWindow(1, elsewhere)], settings: slowStart(), desktops: desktops)
+        desktops.setAnswers([1: [D.right1]])
+        await h.verify()
+        await h.coordinator.setDesksWatched(true)
+        #expect(await h.coordinator.desks().windows.map(\.frame) == [elsewhere])
+        let inventories = h.desktop.inventoryCount
+        let revision = await h.coordinator.status().desksRevision
+
+        #expect(await h.coordinator.restoreNow(dryRun: false).moved == 1)
+        #expect(await h.coordinator.desks().windows.map(\.frame) == [target])
+        #expect(await h.coordinator.status().desksRevision > revision, "окно программы перечитает столы по ревизии")
+
+        #expect(await h.coordinator.undoLastRestore().restored == 1)
+        #expect(await h.coordinator.desks().windows.map(\.frame) == [elsewhere])
+        #expect(h.desktop.inventoryCount == inventories, "новой описи для этого не понадобилось")
+    }
+
+    @Test("Пересчёт столов, начатый до перемещения и закончивший после, прежних мест на холст не возвращает; следующий такт — как обычно")
+    func aRefreshStartedBeforeTheMoveDoesNotPutTheWindowBack() async throws {
+        let desktops = FakeDesktops()
+        let h = try Harness(
+            mode: .shadow, document: pinned([record(desktop: D.right1)]), windows: [chatWindow(1, elsewhere)], settings: slowStart(), desktops: desktops)
+        desktops.setAnswers([1: [D.right1]])
+        await h.verify()
+        await h.coordinator.setDesksWatched(true)
+        // Опись с окном на прежнем месте: пересчёт взял её до перемещения, а записать собрался после.
+        h.desktop.setInventory([CGWindowEntry(number: 1, pid: 300, bounds: elsewhere, bundleID: chat, isOnScreen: true)])
+        await h.desktop.inventoryLatch.holdNextPass()
+        let late = Task { await h.coordinator.refreshDesks() }
+        #expect(await h.desktop.inventoryLatch.held(within: .seconds(10)))
+        #expect(await h.coordinator.restoreNow(dryRun: false).moved == 1)
+        await h.desktop.inventoryLatch.open()
+        await late.value
+        #expect(await h.coordinator.desks().windows.map(\.frame) == [target], "опоздавший пересчёт описал прежние места — выброшен")
+
+        h.desktop.setInventory(nil)
+        await h.coordinator.refreshDesks()
+        #expect(await h.coordinator.desks().windows.map(\.frame) == [target])
+    }
+
     @Test("Рамки нет: окно на месте в пределах допуска; двойник с открытого стола, чья запись — на другом столе; без точного источника")
     func noFalseFrames() async throws {
         // На месте (на 1 пт в пределах допуска).

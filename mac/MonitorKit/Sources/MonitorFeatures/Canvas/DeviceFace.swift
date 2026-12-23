@@ -4,9 +4,10 @@ import SwiftUI
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Монитор на макете — как настоящий: тонкая чёрная рамка, экран с обоями владельца, ровная полоска строки меню, у ноутбука — вырез
-// камеры и основание. Рисуется двумя слоями: задний (корпус и обои) под окнами, передний (затемнение, рамка, вырез) поверх них, поэтому
-// углы окон не вылезают за скругление экрана. Монитора нет или он выключен — тот же корпус погасшим; ждём его или он подключён не так —
-// в оранжевой обводке. Никаких переходов цвета: корпус, поля и блики — ровные.
+// камеры и основание. Рисуется двумя слоями: задний (корпус с рамкой и обои) под окнами, передний (затемнение и вырез) поверх них. Углы окон
+// не вылезают за скругление экрана сами (`DeviceGeometry.corners`), поэтому рамка лежит под окнами: окно, которое едет с монитора на
+// монитор, проплывает над корпусами, а не ныряет под них. Монитора нет или он выключен — тот же корпус погасшим; ждём его или он подключён
+// не так — в оранжевой обводке. Никаких переходов цвета: корпус, поля и блики — ровные.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 enum DeviceTones {
@@ -120,6 +121,7 @@ struct DeviceBack: View {
             .frame(width: screen.width, height: screen.height)
             .clipShape(geometry.screenShape)
             .offset(x: screen.minX, y: screen.minY)
+            geometry.bodyShape.strokeBorder(DeviceTones.edge, lineWidth: geometry.bezel > 2 ? 1 : 0.5)
         }
         .frame(width: geometry.body.width, height: geometry.body.height, alignment: .topLeading)
         .modifier(OptionalFrame(id: frameID))
@@ -128,7 +130,7 @@ struct DeviceBack: View {
     }
 }
 
-/// Передний слой: затемнение (экран такой же тёмный, как настоящий при выбранной яркости), рамка поверх углов окон, вырез, край.
+/// Передний слой: затемнение (экран такой же тёмный, как настоящий при выбранной яркости) и вырез.
 struct DeviceFront: View {
     let device: StageLayout.Device
     /// Затемнение, проценты.
@@ -144,7 +146,6 @@ struct DeviceFront: View {
                     .frame(width: screen.width, height: screen.height)
                     .offset(x: screen.minX, y: screen.minY)
             }
-            BezelRing(geometry: geometry).fill(DeviceTones.bezel, style: FillStyle(eoFill: true))
             if let notch = geometry.notch {
                 UnevenRoundedRectangle(
                     bottomLeadingRadius: notch.height * 0.45, bottomTrailingRadius: notch.height * 0.45, style: .continuous)
@@ -152,7 +153,6 @@ struct DeviceFront: View {
                     .frame(width: notch.width, height: notch.height)
                     .offset(x: notch.minX - geometry.body.minX, y: notch.minY - geometry.body.minY - 0.5)
             }
-            geometry.bodyShape.strokeBorder(DeviceTones.edge, lineWidth: geometry.bezel > 2 ? 1 : 0.5)
         }
         .frame(width: geometry.body.width, height: geometry.body.height, alignment: .topLeading)
         .position(x: geometry.body.midX, y: geometry.body.midY)
@@ -160,7 +160,7 @@ struct DeviceFront: View {
     }
 }
 
-/// Рамка монитора: корпус без экрана.
+/// Рамка погасшего монитора: корпус без экрана (сквозь экран видно окно программы).
 private struct BezelRing: Shape {
     let geometry: DeviceGeometry
 

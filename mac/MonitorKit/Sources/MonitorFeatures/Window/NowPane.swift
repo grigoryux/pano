@@ -37,7 +37,7 @@ public struct CanvasCard: View {
     public var body: some View {
         MonitorsCanvas(
             canvas: canvas, now: now, icons: icons, wallpapers: wallpapers, dimming: dimming, viewedDesktops: viewedDesktops,
-            returning: returning, onDropGhost: onDropGhost)
+            returning: returning, showsPlaces: returning, onDropGhost: onDropGhost)
             .padding(16)
             .plate()
     }

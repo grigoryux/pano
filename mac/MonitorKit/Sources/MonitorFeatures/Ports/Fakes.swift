@@ -379,6 +379,9 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         var dryRunReport = WindowRestoreReport(dryRun: true, planned: 9, moved: 0)
         var restoreReport = WindowRestoreReport(dryRun: false, planned: 9, moved: 9)
         var dryRunGate: Gate?
+        var restoreGate: Gate?
+        var windowsToPin: [ArrangementWindow]?
+        var desksGate: Gate?
         var calls: [Call] = []
         var watchChanges: [Bool] = []
     }
@@ -451,6 +454,25 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         set { config.withLock { $0.dryRunGate = newValue } }
     }
 
+    /// Один следующий вопрос о столах застрянет, пока ворота не откроют, и ответит тем, что было, когда спросили: тест видит, что опоздавший
+    /// ответ не перетирает свежий.
+    public var desksGate: Gate? {
+        get { config.withLock { $0.desksGate } }
+        set { config.withLock { $0.desksGate = newValue } }
+    }
+
+    /// Какие окна «Запомнить» запишет в выбранную расстановку (`nil` — остаются прежние): тест видит, что карточка узнала новые.
+    public var windowsToPin: [ArrangementWindow]? {
+        get { config.withLock { $0.windowsToPin } }
+        set { config.withLock { $0.windowsToPin = newValue } }
+    }
+
+    /// Настоящий возврат окон ждёт, пока ворота не откроют: тест видит страницу, пока окна едут.
+    public var restoreGate: Gate? {
+        get { config.withLock { $0.restoreGate } }
+        set { config.withLock { $0.restoreGate = newValue } }
+    }
+
     public var calls: [Call] { config.withLock { $0.calls } }
 
     private func record(_ call: Call) { config.withLock { $0.calls.append(call) } }
@@ -458,7 +480,14 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
     // WindowControlling
     public func stateUpdates() -> AsyncStream<WindowLayerState> { broadcast.stream() }
     public func ghosts() async -> [WindowGhost] { ghostList }
-    public func desks() async -> DesksSnapshot { desksSnapshot }
+    public func desks() async -> DesksSnapshot {
+        let (answer, gate) = config.withLock { config in
+            defer { config.desksGate = nil }
+            return (config.desks, config.desksGate)
+        }
+        await gate?.wait()
+        return answer
+    }
     /// Окно программы сказало «открыто/закрыто» (отдельно от `calls`: это не действие владельца).
     public var desksWatchChanges: [Bool] { config.withLock { $0.watchChanges } }
     public func setDesksWatched(_ watched: Bool) async { config.withLock { $0.watchChanges.append(watched) } }
@@ -482,7 +511,13 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
         guard pinned, result.isSuccess else { return result }
         let confirmed = state.confirmedSetID
         config.withLock { config in
-            guard let index = Self.workingSet(&config, confirmed: confirmed), config.info[index].arrangements.isEmpty else { return }
+            guard let index = Self.workingSet(&config, confirmed: confirmed) else { return }
+            guard config.info[index].arrangements.isEmpty else {
+                if let stood = config.windowsToPin, let chosen = config.info[index].arrangements.firstIndex(where: \.isActive) {
+                    config.info[index].arrangements[chosen].windows = stood
+                }
+                return
+            }
             let id = "pinned-\(config.nextArrangement)"
             config.nextArrangement += 1
             let first = ArrangementInfo(
@@ -497,7 +532,7 @@ public final class FakeWindowControl: WindowControlling, @unchecked Sendable {
 
     public func restoreNow(dryRun: Bool) async -> WindowRestoreReport {
         record(.restoreNow(dryRun: dryRun))
-        if dryRun, let gate = dryRunGate { await gate.wait() }
+        if let gate = dryRun ? dryRunGate : restoreGate { await gate.wait() }
         return dryRun ? dryRunReport : restoreReport
     }
 

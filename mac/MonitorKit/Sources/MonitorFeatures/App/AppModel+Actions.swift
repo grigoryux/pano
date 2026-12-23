@@ -141,10 +141,16 @@ extension AppModel {
     /// Выполняет действие, если оно доступно и ничего другого сейчас не идёт; пока идёт — `activity` не `nil`,
     /// и второе нажатие ничего не запускает. Сухой прогон «куда встанут окна» (мышь над «Вернуть») сначала дожидается: слой окон держит
     /// его до конца, и «Вернуть» сразу за наведением получило бы «возврат уже идёт».
+    /// «Вернуть»: окна макета едут на места сразу по нажатию и держатся там до конца действия (`StageReturn.working`) — в конце оно
+    /// перечитывает столы, и те, что на самом деле не встали, возвращаются туда, где стоят.
     func exclusive(_ activity: Activity, if allowed: Bool, _ body: @MainActor () async -> Void) async {
         guard allowed, self.activity == nil else { return }
         self.activity = activity
-        defer { self.activity = nil }
+        if activity == .restoringAll || activity == .applyingWindows { stageReturn = .working }
+        defer {
+            self.activity = nil
+            if stageReturn == .working { stageReturn = nil }
+        }
         await settleReturnPreview()
         await body()
     }
@@ -195,6 +201,8 @@ extension AppModel {
             await reloadProfiles()
             hadProfiles = !arrangements.isEmpty
             windowsResult = await windows.saveWindows(pinned: true)
+            // Снимок трогается до того, как карточка узнает новые окна: её картинку сменит он, когда долетит.
+            if windowsResult?.kind == .done, let profile = activeArrangement { flySnapshot(into: profile.id, before: profile.windows) }
         }
         if layout.isSuccess { preview = nil }
         await reloadProfiles()
@@ -203,6 +211,8 @@ extension AppModel {
         show(ActionMessages.remembered(
             layout: layout, windows: windowsResult, permission: permission, profile: activeArrangement?.name, created: created))
         await reloadCanvas()
+        // Профилей не было: карточка «Первый» появилась только сейчас.
+        if created { flySnapshot(into: activeArrangement?.id) }
     }
 
     /// Шаги «Вернуть» без итога словами (их зовут «Вернуть» и карточка профиля): раскладка экранов (если стоят не так), затем окна.
@@ -244,8 +254,14 @@ extension AppModel {
         show(ActionMessages.restored(
             layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, autoRestore: settings.autoRestore),
              toast: missing.isEmpty)
-        preview = nil
+        await settleStage()
+    }
+
+    /// Конец возврата по нажатию: сначала перечитать столы, потом отпустить окна макета. Наоборот они на мгновение уехали бы на прежние места.
+    func settleStage() async {
         await reloadCanvas()
+        previewFromHover = false
+        preview = nil
     }
 
     /// Окна, которые возврат не вернул (только у настоящего прогона, который состоялся).
@@ -316,8 +332,7 @@ extension AppModel {
         let missing = Self.missing(in: report)
         lastMissing = missing
         show(ActionMessages.applyWindows(report, autoRestore: settings.autoRestore), toast: missing.isEmpty)
-        preview = nil
-        await reloadCanvas()
+        await settleStage()
     }
 
     func undo() async {

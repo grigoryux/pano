@@ -268,7 +268,7 @@ struct LiveWindowRenders {
         let rig = ModelRig(windows: WindowLayerState(
             status: status, counts: WindowCounts(seen: 9, known: 29, saved: 9), hasProfile: true, canUndo: canUndo, confirmedSetID: F.oldSetID))
         dress(rig)
-        rig.windows.infoList = F.threeProfileWindowProfiles()
+        rig.windows.infoList = F.stageWindowProfiles()
         var desks = F.desks()
         if !misplaced {
             for index in desks.windows.indices { desks.windows[index].misplacedGhostID = nil }

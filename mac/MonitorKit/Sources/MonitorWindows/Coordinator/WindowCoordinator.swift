@@ -1045,6 +1045,19 @@ public actor WindowCoordinator {
         reapplyFrames()
     }
 
+    /// Окно встало на место записи (или «Отменить» вернуло его обратно): рамки больше нет, и на холсте оно сразу там, где встало, — опись
+    /// оконного сервера обновится только со следующим тактом, и до него рамка ушла бы с окна, которое на холсте ещё стоит по-старому.
+    /// Пересчёт столов, начатый до перемещения, описал прежние места: его итог уже не записывается.
+    private func noteMoved(_ recordID: UUID, number: Int?, to frame: CGRect) {
+        misplaced = misplaced.filter { $0.value.recordID != recordID }
+        if let number, let base = desksBase, let epoch {
+            desksRefreshCommitted = desksRefreshStarted
+            desksBase = DesksComposer.moved(
+                base, number: number, to: frame, layout: desktopLayout, slotBounds: epoch.slots.mapValues(\.bounds))
+        }
+        reapplyFrames()
+    }
+
     /// Рамки на окнах холста: окно открытого стола, которое план сдвинул бы и которое стоит там же, где его видел план.
     private func framed(_ report: DesksReport, layout: DesktopLayout?) -> DesksReport {
         guard !misplaced.isEmpty else { return report }
@@ -1556,6 +1569,8 @@ public actor WindowCoordinator {
             restoreProgress = RestoreProgress(done: 0, total: plan.moves.count)
             publishStatus()
         }
+        let numberByHandle = Dictionary(
+            scan.windows.compactMap { window in window.windowNumber.map { (window.handle, $0) } }, uniquingKeysWith: { first, _ in first })
         for move in plan.moves {
             if gen != generation {
                 aborted = true
@@ -1594,7 +1609,7 @@ public actor WindowCoordinator {
                     epochState.landed[move.recordID] = Landed(handle: move.handle, original: move.from, frame: landedFrame, at: time.now())
                     placedHandles[move.recordID] = move.handle  // поставили сами: пара по столам не рвётся
                 }
-                forgetMisplaced(recordIDs: [move.recordID])  // окно на месте — рамки нет
+                noteMoved(move.recordID, number: numberByHandle[move.handle], to: landedFrame)
                 learnMinimumSize(bundleID: move.bundleID, requested: move.to.size, final: landedFrame.size, before: move.from.size, clamped: result.outcome == .clamped)
             }
             // Окно встало, куда просили, — призрак «на месте». «Ограничено» и отказ оставляют прежний вывод плана: окно не
@@ -1788,6 +1803,7 @@ public actor WindowCoordinator {
             let result = await moveWithDeadline(MoveRequest(handle: entry.handle, target: entry.original))
             if result.outcome == .moved || result.outcome == .clamped {
                 report.restored += 1
+                noteMoved(entry.recordID, number: window.windowNumber, to: result.finalFrame ?? entry.original)
             } else {
                 report.failed += 1
             }

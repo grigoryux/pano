@@ -103,7 +103,8 @@ struct ProfilePicture: Equatable {
                 let rect = device.geometry.rect(global, in: bounds).intersection(device.geometry.screen)
                 guard !rect.isNull, rect.width >= StageWindows.minimumSide, rect.height >= StageWindows.minimumSide else { continue }
                 placed.append(StageWindow(
-                    id: window.id, bundleID: window.bundleID, slot: device.id, rect: rect, isFullScreen: window.isFullScreen))
+                    id: window.id, bundleID: window.bundleID, slot: device.id, rect: rect, isFullScreen: window.isFullScreen,
+                    place: StagePlace(slot: device.id, frame: global)))
             }
             // Большие сзади, мелкие спереди (при равной площади — по порядку записей).
             let ordered = placed.enumerated().sorted { lhs, rhs in
@@ -143,8 +144,8 @@ struct ProfileThumbnail: View {
     let picture: ProfilePicture
     let icons: any AppIconProviding
     let wallpapers: any WallpaperProviding
-    /// Начало имён рамок для тестов: «profile.<номер>» → «profile.<номер>.window.<окно>», «….icon.<окно>».
-    let frameID: String
+    /// Начало имён рамок для тестов: «profile.<номер>» → «profile.<номер>.window.<окно>», «….icon.<окно>»; `nil` — не записывать.
+    var frameID: String?
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -154,13 +155,16 @@ struct ProfileThumbnail: View {
             }
             ForEach(picture.windows) { window in
                 MiniWindow(
-                    window: window, icons: icons, frameID: "\(frameID).window.\(window.id)", iconFrameID: "\(frameID).icon.\(window.id)")
+                    window: window, icons: icons, frameID: frameID.map { "\($0).window.\(window.id)" },
+                    iconFrameID: frameID.map { "\($0).icon.\(window.id)" })
+                    .transition(.opacity)
             }
             ForEach(picture.layout.devices) { device in
                 DeviceFront(device: device)
             }
         }
         .frame(width: picture.layout.size.width, height: picture.layout.size.height, alignment: .topLeading)
+        .motion(Motion.swap, value: Set(picture.windows.map(\.id)))
         .accessibilityHidden(true)
     }
 }
@@ -226,9 +230,10 @@ struct ProfileCard: View {
     /// Стол профиля; пока с ним что-то делают — поверх «Включаю…».
     private func thumbnail(_ look: ProfileLook) -> some View {
         GeometryReader { proxy in
-            ProfileThumbnail(
-                picture: ProfilePicture.make(windows: item.windows, monitors: model.canvas.monitors, desks: model.canvas.desks, size: proxy.size),
-                icons: model.icons, wallpapers: model.wallpapers, frameID: "profile.\(item.id)")
+            let picture = ProfilePicture.make(
+                windows: model.pictureWindows(item), monitors: model.canvas.monitors, desks: model.canvas.desks, size: proxy.size)
+            ProfileThumbnail(picture: picture, icons: model.icons, wallpapers: model.wallpapers, frameID: "profile.\(item.id)")
+                .flightEnd(item.id, picture)
         }
         .padding(Self.picturePadding)
         .overlay {
@@ -320,31 +325,59 @@ private struct ProfileCaption: View {
     }
 }
 
-/// Картинка карточки: мягкая ровная подложка; у выбранного профиля — кольцо цветом акцента вокруг неё, с зазором, как у выбранных обоев в
-/// «Системных настройках».
+/// Картинка карточки: мягкая ровная подложка. Кольцо выбранного профиля рисует ряд карточек (`profileRing`) — оно одно и переезжает.
 private struct ProfilePlate<Content: View>: View {
     var selected = false
     var hovering = false
     @ViewBuilder let content: Content
-
-    private static var ringGap: CGFloat { 2 }
-    private static var ringWidth: CGFloat { 2.5 }
 
     var body: some View {
         Color.clear
             .aspectRatio(ProfileCard.pictureAspect, contentMode: .fit)
             .overlay { content }
             .plate(cornerRadius: Metrics.pictureRadius, highlighted: hovering)
-            .overlay {
-                if selected {
-                    let outset = Self.ringGap + Self.ringWidth
-                    RoundedRectangle(cornerRadius: Metrics.pictureRadius + outset, style: .continuous)
-                        .strokeBorder(Color.accentColor, lineWidth: Self.ringWidth)
-                        .padding(-outset)
-                        .allowsHitTesting(false)
+            .motion(Motion.hover, value: hovering)
+            .anchorPreference(key: SelectedPlateKey.self, value: .bounds) { selected ? $0 : nil }
+    }
+}
+
+/// Где подложка выбранного профиля.
+private struct SelectedPlateKey: PreferenceKey {
+    static var defaultValue: Anchor<CGRect>? { nil }
+
+    static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+        value = nextValue() ?? value
+    }
+}
+
+extension View {
+    /// Кольцо цветом акцента вокруг картинки выбранного профиля, с зазором, как у выбранных обоев в «Системных настройках». Кольцо одно на
+    /// весь ряд: сменился профиль — переезжает к его карточке.
+    func profileRing(selected: String?) -> some View {
+        overlayPreferenceValue(SelectedPlateKey.self) { anchor in
+            GeometryReader { proxy in
+                if let anchor {
+                    ProfileRing(plate: proxy[anchor])
                 }
             }
-            .motion(Motion.hover, value: hovering)
+            .motion(Motion.glide, value: selected)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct ProfileRing: View {
+    let plate: CGRect
+
+    var body: some View {
+        let width: CGFloat = 2.5
+        let outset = 2 + width
+        RoundedRectangle(cornerRadius: Metrics.pictureRadius + outset, style: .continuous)
+            .strokeBorder(Color.accentColor, lineWidth: width)
+            .frame(width: plate.width + outset * 2, height: plate.height + outset * 2)
+            .registerFrame("profiles.ring")
+            .position(x: plate.midX, y: plate.midY)
     }
 }
 

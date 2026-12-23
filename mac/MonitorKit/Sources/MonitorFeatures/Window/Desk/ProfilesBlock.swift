@@ -19,9 +19,12 @@ struct ProfilesBlock: View {
             ProfileGrid {
                 ForEach(model.arrangements) { item in
                     ProfileCard(model: model, item: item)
+                        .transition(.opacity)
                 }
                 NewProfileCard(model: model)
             }
+            .motion(Motion.glide, value: model.arrangements.map(\.id))
+            .profileRing(selected: model.activeArrangement?.id)
             .registerFrame("profiles.cards")
             if !model.lastMissing.isEmpty {
                 MissingWindowsList(model: model)

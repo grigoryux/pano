@@ -88,8 +88,11 @@ extension AppModel {
                 return
             }
             await reloadProfiles()
+            // Места нового профиля — до отлёта: иначе окна макета сначала поехали бы на места прежнего.
+            await reloadCanvas()
             preview = nil  // «Что изменится» считалось по прежнему профилю
         }
+        stageReturn = .working
         let steps = await restoreSteps()
         let missing = Self.missing(in: steps.windows)
         lastMissing = missing
@@ -102,8 +105,7 @@ extension AppModel {
                 layout: steps.layout, windows: steps.windows, windowsSkipped: steps.skipped, name: item.name, autoRestore: settings.autoRestore),
                  toast: missing.isEmpty)
         }
-        preview = nil
-        await reloadCanvas()
+        await settleStage()
     }
 
     // MARK: Профили прежних мониторов
@@ -207,6 +209,7 @@ extension AppModel {
         if result.kind == .done, let offer { markCarryOverHandled(offer.setID) }
         show(ActionMessages.profileCreated(result, name: name))
         await reloadCanvas()
+        if result.kind == .done { flySnapshot(into: activeArrangement?.id) }
     }
 
     /// «Запомнить сюда, как всё стоит сейчас» (меню карточки): выбрать профиль, НЕ двигая окна (выбор окон не двигает), затем обычное

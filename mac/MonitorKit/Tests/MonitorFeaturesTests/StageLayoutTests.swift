@@ -245,6 +245,50 @@ struct StageWindowsTests {
         }
     }
 
+    @Test("Наведение на «Вернуть» не меняет, что поверх чего: порядок наложения общий для всех мониторов; трогаются окна по одному, слева направо")
+    func stackingAndTurns() throws {
+        let canvas = MonitorsCanvasModel(monitors: F.monitors(), ghosts: F.windowGhosts(), desks: DeskScenes.heaped())
+        let layout = layout(canvas)
+        let before = windows(canvas, layout)
+        let after = windows(canvas, layout, returning: true)
+        #expect(before.map(\.id) == after.map(\.id), "иначе окно выскакивало бы вперёд ещё до отлёта")
+        let moving = after.filter(\.isMisplaced).sorted { $0.moveOrder < $1.moveOrder }
+        #expect(moving.map(\.moveOrder) == Array(0..<8), "у каждого своя очередь")
+        let columns = try moving.map { try #require(layout.device($0.slot)).geometry.body.minX }
+        #expect(columns == columns.sorted(), "сначала левая панель, потом средняя и правая")
+        #expect(after.filter { !$0.isMisplaced }.allSatisfy { $0.moveOrder == 0 })
+        #expect(Set(before.map(\.slot)) == [F.laptop] && Set(after.map(\.slot)).count == 4)
+    }
+
+    @Test("Едет само окно, а не макет: место окна меняется от «Вернуть» и не меняется, когда растёт окно программы")
+    func placeFollowsTheWindowOnly() throws {
+        let canvas = F.withWindows
+        let narrow = windows(canvas, layout(canvas, width: 612))
+        let wide = windows(canvas, layout(canvas, width: 1552))
+        #expect(narrow.map(\.place) == wide.map(\.place) && narrow.map(\.rect) != wide.map(\.rect))
+        let returned = windows(canvas, layout(canvas, width: 612), returning: true)
+        for window in narrow {
+            let moved = try #require(returned.first { $0.id == window.id })
+            #expect((moved.place != window.place) == window.isMisplaced, "\(window.id)")
+        }
+    }
+
+    @Test("Угол окна в углу экрана скруглён, как экран, — на рамку монитора он не вылезает; в стороне от угла экран ничего не требует")
+    func cornersFollowTheScreen() throws {
+        let device = try #require(layout(F.withWindows).device(F.middle))
+        let screen = device.geometry.screen
+        let radius = device.geometry.screenRadius
+        #expect(radius > 2)
+        #expect(device.geometry.corners(of: screen) == CornerRadii().atLeast(radius), "развёрнутое окно повторяет экран")
+        let half = CGRect(x: screen.minX, y: screen.minY, width: screen.width / 2, height: screen.height)
+        #expect(device.geometry.corners(of: half) == CornerRadii(topLeading: radius, topTrailing: 0, bottomLeading: radius, bottomTrailing: 0))
+        #expect(device.geometry.corners(of: screen.insetBy(dx: radius + 0.1, dy: radius + 0.1)) == CornerRadii())
+        let near = device.geometry.corners(of: screen.insetBy(dx: 1, dy: 1))
+        #expect(abs(near.topLeading - (radius - 1)) < 0.001 && abs(near.bottomTrailing - (radius - 1)) < 0.001, "в точке от края — вокруг того же центра")
+        let laptop = try #require(layout(F.withWindows).device(F.laptop)).geometry
+        #expect(laptop.corners(of: laptop.screen).bottomLeading == laptop.screenBottomRadius, "низ крышки почти прямой")
+    }
+
     @Test("Окно возвращается на другой монитор: на макете оно встаёт на тот монитор, а не вылезает из прежнего")
     func returningToAnotherMonitor() throws {
         var canvas = F.withWindows

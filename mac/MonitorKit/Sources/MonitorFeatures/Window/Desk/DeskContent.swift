@@ -51,15 +51,38 @@ struct DeskContent: View {
             ScreenCards(model: model)
                 .deskGap(14)
         }
+        .motion(Motion.appear, value: Shape(model))
         .padding(.top, Self.top)
         .padding(.horizontal, Metrics.pageMargin)
         .padding(.bottom, Self.bottom)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .profileMenuHost(model: model)
+        .snapshotFlightHost(model: model)
     }
 
     private static let top: CGFloat = 10
     private static let bottom: CGFloat = 20
+
+    /// От чего зависит высота частей страницы: сменилось — соседи съезжаются и расступаются плавно, а не перескакивают.
+    private struct Shape: Equatable {
+        var headline: DeskHeadline.Kind
+        var hasAnswers: Bool
+        var hasDetail: Bool
+        var missing: Int
+        var profiles: Int
+        var monitors: Int
+
+        @MainActor
+        init(_ model: AppModel) {
+            let headline = model.headline
+            self.headline = headline.kind
+            hasAnswers = headline.primary != nil || headline.secondary != nil
+            hasDetail = headline.detail != nil
+            missing = model.lastMissing.count
+            profiles = model.arrangements.count
+            monitors = model.canvas.monitors.count
+        }
+    }
 }
 
 /// Колонка страницы: у всех — своя высота, а один (макет) берёт, что осталось от видимой высоты окна, но не меньше своей наименьшей.

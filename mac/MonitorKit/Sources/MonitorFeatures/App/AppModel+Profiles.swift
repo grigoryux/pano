@@ -131,12 +131,17 @@ extension AppModel {
 
     // MARK: Куда встанут окна — пока мышь над «Вернуть»
 
-    /// Сколько мышь должна пробыть над «Вернуть», прежде чем считать, куда встанут окна: пролёт мимо кнопки окна не опрашивает.
+    /// Сколько мышь должна пробыть над «Вернуть», прежде чем окна макета поедут: пролёт мимо кнопки макет не дёргает.
+    static let returnGlideDelay: Duration = .milliseconds(120)
+    /// …и прежде чем считать заново, куда они встанут: пролёт мимо кнопки окна не опрашивает.
     static let returnPreviewDelay: Duration = .milliseconds(300)
 
-    /// Мышь над «Вернуть»: через короткую паузу — разница положения мониторов и сухой прогон окон (то же, что было «Что изменится»), схема
-    /// показывает, куда встанут окна. Ничего не делает, пока идёт действие, мониторы или окна в движении, сравнивать не с чем, и когда
-    /// «куда встанут окна» уже показано.
+    /// Окна макета стоят там, куда их вернут, а не там, где они сейчас.
+    public var stageShowsReturned: Bool { stageReturn != nil || preview != nil }
+
+    /// Мышь над «Вернуть»: почти сразу окна макета едут на свои места — их знает последний план слоя окон (по нему и рамки), а через короткую
+    /// паузу разница положения мониторов и сухой прогон окон (то же, что было «Что изменится») поправляют показанное. Ничего не делает, пока
+    /// идёт действие, мониторы или окна в движении, сравнивать не с чем, и когда «куда встанут окна» уже показано.
     public func beginReturnPreview() {
         guard started, returnPreviewTask == nil, preview == nil, activity == nil, availability.previewChanges,
               !windowState.status.isBusy
@@ -144,8 +149,9 @@ extension AppModel {
         // Прежний прогон (мышь ушла и вернулась) ещё идёт у слоя окон — новый ждёт его: иначе слой ответил бы «возврат уже идёт».
         let previous = returnPreviewInFlight
         let task = Task { [weak self] in
+            guard let began = await self?.glideOnHover() else { return }
             await previous?.value
-            await self?.runReturnPreview()
+            await self?.runReturnPreview(since: began)
         }
         returnPreviewTask = task
         returnPreviewInFlight = task
@@ -158,18 +164,31 @@ extension AppModel {
     }
 
     /// Мышь ушла с «Вернуть»: ещё не посчитанное не показывается, показанное наведением — убирается (открытое кнопкой «Что изменится» —
-    /// нет).
+    /// нет). «Вернуть» уже нажали — окна макета остаются на местах: их держит само действие.
     public func endReturnPreview() {
         returnPreviewTask?.cancel()
         returnPreviewTask = nil
+        if stageReturn == .hovering { stageReturn = nil }
         guard previewFromHover else { return }
         previewFromHover = false
         preview = nil
     }
 
-    /// Пауза, потом прогон; ушла мышь или нажали что-то другое, пока считалось, — результат не показываем.
-    private func runReturnPreview() async {
-        do { try await time.sleep(Self.returnPreviewDelay) } catch { return }
+    /// Короткая пауза — и окна макета едут; `nil` — мышь ушла раньше или нажали что-то другое. Иначе — когда мышь навели.
+    private func glideOnHover() async -> Date? {
+        let began = time.now()
+        do { try await time.sleep(Self.returnGlideDelay) } catch { return nil }
+        guard !Task.isCancelled, activity == nil else { return nil }
+        stageReturn = .hovering
+        return began
+    }
+
+    /// Остаток паузы, потом прогон; ушла мышь или нажали что-то другое, пока считалось, — результат не показываем.
+    private func runReturnPreview(since began: Date) async {
+        let left = Self.returnPreviewDelay - .seconds(time.now().timeIntervalSince(began))
+        if left > .milliseconds(1) {
+            do { try await time.sleep(left) } catch { return }
+        }
         guard !Task.isCancelled, activity == nil, availability.previewChanges else { return }
         let fresh = await computePreview()
         guard !Task.isCancelled, activity == nil else { return }
@@ -185,5 +204,32 @@ extension AppModel {
         returnPreviewTask?.cancel()
         returnPreviewTask = nil
         await returnPreviewInFlight?.value
+    }
+
+    // MARK: Снимок стола летит в карточку
+
+    /// «Запомнить» сработало: снимок стола летит с макета в карточку этого профиля — видно, что и куда запомнено. Окно закрыто (нажали в
+    /// панели из строки меню) — лететь негде.
+    /// - Parameter before: окна на картинке карточки до «Запомнить» (новая карточка — пустой стол).
+    func flySnapshot(into profileID: String?, before: [ArrangementWindow] = []) {
+        guard isWindowVisible, let profileID else { return }
+        snapshotCounter += 1
+        snapshotFlight = SnapshotFlight(id: snapshotCounter, profileID: profileID, before: before)
+    }
+
+    /// Окна на картинке карточки: пока снимок в пути — ещё прежние.
+    public func pictureWindows(_ item: ArrangementInfo) -> [ArrangementWindow] {
+        guard let flight = snapshotFlight, flight.profileID == item.id, !flight.landed else { return item.windows }
+        return flight.before
+    }
+
+    /// Снимок лёг на карточку: под ним её картинка становится новой.
+    func snapshotLanded(_ id: Int) {
+        if snapshotFlight?.id == id { snapshotFlight?.landed = true }
+    }
+
+    /// Снимок растворился — или летать не надо («Уменьшить движение»), или негде.
+    func snapshotGone(_ id: Int) {
+        if snapshotFlight?.id == id { snapshotFlight = nil }
     }
 }

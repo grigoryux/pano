@@ -16,8 +16,8 @@ struct MiniWindow: View {
     var body: some View {
         let rect = window.rect
         let short = min(rect.width, rect.height)
-        let radius = window.isFullScreen ? 0 : min(max(short * 0.055, 1.5), 7)
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let corners = window.corners.atLeast(window.isFullScreen ? 0 : min(max(short * 0.055, 1.5), 7))
+        let shape = Self.shape(corners)
         let tint = window.bundleID.flatMap { icons.tint(forBundleID: $0) }
         // Кольцо «не на месте» ложится по краю окна, а строка заголовка начинается под ним: светофор и цвет программы остаются видны.
         let ring: CGFloat = window.isMisplaced ? (short > 40 ? 2 : 1.5) : 0
@@ -25,31 +25,49 @@ struct MiniWindow: View {
             shape.fill(WindowTones.body(tint))
                 .shadow(color: WindowTones.shadow, radius: min(short * 0.03, 3), y: min(short * 0.014, 1.5))
             if !window.isFullScreen {
-                titleBar(tint, radius: max(radius - ring, 0))
+                titleBar(tint, left: max(corners.topLeading - ring, 0), right: max(corners.topTrailing - ring, 0))
                     .padding(ring)
             }
-            if window.isMisplaced {
-                shape.strokeBorder(Palette.orange, lineWidth: ring)
-            } else {
-                shape.strokeBorder(WindowTones.edge, lineWidth: short > 24 ? 1 : 0.5)
-            }
-            if let icon = window.icon {
-                AppIconView(bundleID: window.bundleID, size: icon.size, icons: icons)
-                    .modifier(OptionalFrame(id: iconFrameID))
-                    .position(x: icon.center.x - rect.minX, y: icon.center.y - rect.minY)
-            }
+            // Край, кольцо и значок есть у окна всегда, а видны, когда надо: появись они посреди пути, они встали бы сразу по новому размеру
+            // и месту, пока само окно ещё едет.
+            shape.strokeBorder(WindowTones.edge, lineWidth: short > 24 ? 1 : 0.5)
+                .opacity(window.isMisplaced ? 0 : 1)
+            shape.strokeBorder(Palette.orange, lineWidth: short > 40 ? 2 : 1.5)
+                .opacity(window.isMisplaced ? 1 : 0)
+            icon
         }
         .frame(width: rect.width, height: rect.height, alignment: .topLeading)
         // Рамка — до `.position` (позиционирующая обёртка занимает всё предложенное место).
         .modifier(OptionalFrame(id: frameID))
+        // Окно едет одним предметом, а не кусками.
+        .geometryGroup()
         .position(x: rect.midX, y: rect.midY)
+        .motion(Motion.glide(after: window.moveOrder), value: window.place)
+        .motion(Motion.appear, value: window.isMisplaced)
         .accessibilityHidden(true)
     }
 
-    private func titleBar(_ tint: IconTint?, radius: CGFloat) -> some View {
+    /// Значок в видимой части окна; окно закрыто другими или слишком мало — значок прозрачный, посередине.
+    private var icon: some View {
+        let rect = window.rect
+        let spot = window.icon ?? IconPlacement.Spot(
+            center: CGPoint(x: rect.midX, y: rect.midY), size: max(1, min(rect.width, rect.height) * 0.3))
+        return AppIconView(bundleID: window.bundleID, size: spot.size, icons: icons)
+            .modifier(OptionalFrame(id: window.icon == nil ? nil : iconFrameID))
+            .position(x: spot.center.x - rect.minX, y: spot.center.y - rect.minY)
+            .opacity(window.icon == nil ? 0 : 1)
+    }
+
+    private static func shape(_ corners: CornerRadii) -> UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: corners.topLeading, bottomLeadingRadius: corners.bottomLeading, bottomTrailingRadius: corners.bottomTrailing,
+            topTrailingRadius: corners.topTrailing, style: .continuous)
+    }
+
+    private func titleBar(_ tint: IconTint?, left: CGFloat, right: CGFloat) -> some View {
         let height = min(max(window.rect.height * 0.08, 2), 13)
         return ZStack(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: radius, topTrailingRadius: radius, style: .continuous)
+            UnevenRoundedRectangle(topLeadingRadius: left, topTrailingRadius: right, style: .continuous)
                 .fill(WindowTones.title(tint))
             // Светофор рисуется, только если три точки читаются: на крошечном окне они слиплись бы в черту.
             if height >= 5.5, window.rect.width >= height * 5 {

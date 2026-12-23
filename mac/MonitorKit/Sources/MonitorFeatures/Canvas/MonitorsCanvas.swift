@@ -6,10 +6,10 @@ import SwiftUI
 // Макет стола: те же мониторы на тех же местах (общие координаты системы: главный экран в нулевой точке, экраны выше — с отрицательным
 // Y), с обоями владельца, а на них — настоящие окна открытых столов в своих местах и размерах, сзади наперёд. Имя стоит снаружи корпуса.
 // Окно не на своём месте — в оранжевом кольце. Мышь над «Вернуть» — окна макета сами уезжают туда, куда встанут настоящие; убрали
-// мышь — вернулись.
+// мышь — вернулись. Настоящее окно переставили — на макете оно едет, а не перескакивает (`StageWindow.place`).
 //
-// Слои снизу вверх: мониторы, которых нет (погасшие корпуса) → корпуса и обои подключённых → окна ВСЕХ мониторов одним слоем (окно едет
-// с монитора на монитор, а не пропадает на одном и появляется на другом) → затемнение, рамки и вырез → петли → места окон, которые можно
+// Слои снизу вверх: мониторы, которых нет (погасшие корпуса) → корпуса и обои подключённых → петли → окна ВСЕХ мониторов одним слоем (окно
+// едет с монитора на монитор, а не пропадает на одном и появляется на другом) → затемнение и вырез → места окон, которые можно
 // перетащить → подписи. Отсутствующего мост ставит рядом с настоящими (`AbsentMonitorLayout`), а если место всё же легло под настоящий
 // (листы, заготовки), настоящий закрывает его, а не наоборот.
 //
@@ -51,8 +51,10 @@ struct MonitorsCanvas: View {
     var unrecognized: SlotID?
     /// Какой не открытый стол показывает монитор (владелец выбрал его в карточке монитора); нет записи — открытый.
     var viewedDesktops: [SlotID: String] = [:]
-    /// Видно, куда встанут окна (мышь над «Вернуть»): окна макета стоят там, куда их вернут.
+    /// Окна макета стоят там, куда их вернут (мышь над «Вернуть» или возврат идёт).
     var returning = false
+    /// Куда встанут окна, можно поправить: места перетаскиваются.
+    var showsPlaces = false
     /// Владелец перетащил место окна на макете.
     var onDropGhost: (String, GhostPlacement) -> Void = { _, _ in }
 
@@ -135,30 +137,51 @@ struct MonitorsCanvas: View {
         return ZStack(alignment: .topLeading) {
             ForEach(away) { device in
                 awayDevice(device)
+                    .transition(.opacity)
             }
             ForEach(live) { device in
                 DeviceBack(
                     device: device, wallpaper: wallpapers.wallpaper(for: device.monitor, dark: scheme == .dark), desk: desk(device),
                     frameID: "monitor.\(device.id.rawValue)")
-            }
-            ForEach(windows) { window in
-                MiniWindow(window: window, icons: icons)
-            }
-            ForEach(live) { device in
-                DeviceFront(device: device, dimming: dimming[device.id.rawValue] ?? 0)
+                    .transition(.opacity)
             }
             ForEach(Array(layout.hinges.enumerated()), id: \.offset) { _, rect in
                 HingeView(rect: rect)
             }
-            if returning, !compact {
+            ForEach(windows) { window in
+                MiniWindow(window: window, icons: icons)
+                    .transition(.opacity)
+            }
+            ForEach(live) { device in
+                DeviceFront(device: device, dimming: dimming[device.id.rawValue] ?? 0)
+                    .transition(.opacity)
+            }
+            if showsPlaces, !compact {
                 ghosts(layout, shown: Set(windows.map(\.id)))
+                    .transition(.opacity)
             }
             ForEach(layout.devices) { device in
                 caption(device, captions: captions[device.id] ?? [])
             }
         }
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .motion(Motion.swap, value: Contents(windows: Set(windows.map(\.id)), desktops: layout.devices.map { shownDesktop($0.id) }))
+        .motion(Motion.glide, value: layout.devices.map { MonitorPlace(slot: $0.id, bounds: $0.monitor.bounds, presence: $0.monitor.presence) })
         .coordinateSpace(name: Self.space)
+        .flightStart(ProfilePicture(layout: layout, windows: windows), isOn: !compact)
+    }
+
+    /// Что показано: окна и столы сменились — картинки сменяют друг друга плавно.
+    private struct Contents: Equatable {
+        var windows: Set<String>
+        var desktops: [String?]
+    }
+
+    /// Мониторы подключили, выключили или переставили — макет перестраивается плавно, вместе с окнами.
+    private struct MonitorPlace: Equatable {
+        var slot: SlotID
+        var bounds: CGRect
+        var presence: CanvasMonitor.Presence
     }
 
     private func awayDevice(_ device: StageLayout.Device) -> some View {

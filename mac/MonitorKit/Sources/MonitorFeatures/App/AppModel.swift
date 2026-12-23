@@ -74,6 +74,11 @@ public final class AppModel {
     /// Результат «Показать, что изменится» — и того же сухого прогона, пока мышь над «Вернуть» (`beginReturnPreview`): схема показывает,
     /// куда встанут окна.
     public internal(set) var preview: ChangePreview?
+    /// Почему окна макета стоят там, куда их вернут, а не там, где они сейчас (`stageShowsReturned`).
+    public internal(set) var stageReturn: StageReturn?
+    /// Снимок стола летит с макета в карточку профиля: «Запомнить» сработало (`flySnapshot`). Долетел и растворился, или окно закрыли, — `nil`.
+    public internal(set) var snapshotFlight: SnapshotFlight?
+    @ObservationIgnored var snapshotCounter = 0
     /// Какие окна не вернул последний возврат по нажатию («Вернуть», карточка профиля, «Только окна») и почему — список «Не вернула N окон»
     /// под профилями. Пусто — всё вернулось или показывать нечего. Снимается следующим возвратом, «Отменить», «Запомнить», сменой
     /// выбранного профиля и когда мониторы сменились (сон, переподключение): про другие мониторы итог уже неправда.
@@ -183,6 +188,10 @@ public final class AppModel {
     @ObservationIgnored var bannerTask: Task<Void, Never>?
     @ObservationIgnored var lastActionTask: Task<Void, Never>?
     @ObservationIgnored var reloadTask: Task<Void, Never>?
+    /// Номер последнего начатого перечитывания стола и номер того, чей ответ показан: начатое раньше, но закончившее позже, показанного
+    /// не перетирает (окна макета уехали бы на прежние места и вернулись).
+    @ObservationIgnored var canvasReloadStarted = 0
+    @ObservationIgnored var canvasReloadShown = 0
     @ObservationIgnored var bootstrapTask: Task<Void, Never>?
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
     /// Фоновое перечитывание при появлении окна и смене панели: `stop()` отменяет их вместе с остальными.
@@ -432,11 +441,14 @@ public final class AppModel {
     }
 
     func reloadCanvas() async {
+        canvasReloadStarted += 1
+        let pass = canvasReloadStarted
         async let monitors = displays.currentMonitors()
         async let ghosts = windows.ghosts()
         async let desks = windows.desks()
         let (shown, ghostList, deskList) = await (monitors, ghosts, desks)
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, pass > canvasReloadShown else { return }
+        canvasReloadShown = pass
         // Не менять значение, когда оно то же: опрос раз в 4 с иначе перерисовывал бы страницу впустую.
         let fresh = MonitorsCanvasModel(monitors: shown.monitors, ghosts: ghostList, desks: deskList, displayLink: shown.displayLink)
         if fresh != canvas { canvas = fresh }
@@ -511,6 +523,9 @@ public final class AppModel {
 
     public func windowDisappeared() {
         isWindowVisible = false
+        // Окно закрыли с клавиатуры, пока мышь была над «Вернуть»: ухода мыши уже не будет, а открытое снова окно показывает, как всё стоит.
+        endReturnPreview()
+        snapshotFlight = nil
         // Окно закрыто — вопросы «Начать?» и «Удалить?» остаются без хозяина: при следующем открытии их не должно быть.
         dropQuestions()
         // Выбранный на плитке неоткрытый стол — тоже: открыв окно снова, владелец видит то, что на экранах сейчас.
@@ -688,6 +703,30 @@ public final class AppModel {
     public func dismissPreview() {
         previewFromHover = false
         preview = nil
+    }
+}
+
+/// Почему окна макета стоят там, куда их вернут.
+public enum StageReturn: Sendable, Equatable {
+    /// Мышь над «Вернуть».
+    case hovering
+    /// Возврат по нажатию идёт: места держатся, пока столы не перечитаны, — иначе окна макета дёрнулись бы назад и снова вперёд.
+    case working
+}
+
+/// Снимок стола, который летит с макета в карточку профиля. Номер растёт с каждым снимком.
+public struct SnapshotFlight: Sendable, Equatable, Identifiable {
+    public var id: Int
+    public var profileID: String
+    /// Окна на картинке карточки до «Запомнить»: пока снимок в пути, на ней ещё прежний стол, новый привозит он.
+    public var before: [ArrangementWindow]
+    /// Снимок лёг на карточку и закрывает её картинку: под ним она уже новая.
+    public var landed = false
+
+    public init(id: Int, profileID: String, before: [ArrangementWindow] = []) {
+        self.id = id
+        self.profileID = profileID
+        self.before = before
     }
 }
 

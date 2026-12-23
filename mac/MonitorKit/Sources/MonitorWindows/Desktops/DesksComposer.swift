@@ -154,6 +154,27 @@ public enum DesksComposer {
         return DesksReport(source: layout.source, screens: screens, windows: drawn)
     }
 
+    /// Окно только что переставили: до следующей описи оконного сервера на холсте оно там, где встало. Уехало на другой экран — стол
+    /// открытый на нём (на другой окно попасть не могло); окно «на всех столах» остаётся на всех. Порядок наложения общий для всех экранов
+    /// и прежний: окно переставили, а не подняли.
+    public static func moved(
+        _ report: DesksReport, number: Int, to frame: CGRect, layout: DesktopLayout?, slotBounds: [SlotID: CGRect]
+    ) -> DesksReport {
+        guard let index = report.windows.firstIndex(where: { $0.number == number }) else { return report }
+        var report = report
+        report.windows[index].frame = frame
+        guard let slot = SlotLookup.slot(containingCenterOf: frame, in: slotBounds), slot != report.windows[index].slot else { return report }
+        report.windows[index].slot = slot
+        if report.windows[index].desktopID != nil { report.windows[index].desktopID = layout?.screen(slot)?.current?.id }
+        var nextOrder: [SlotID: Int] = [:]
+        for index in report.windows.indices {
+            let order = nextOrder[report.windows[index].slot, default: 0]
+            report.windows[index].order = order
+            nextOrder[report.windows[index].slot] = order + 1
+        }
+        return report
+    }
+
     private static func entry(_ desktop: DesktopLayout.Desktop, apps: [AppCount]) -> DeskEntry {
         DeskEntry(id: desktop.id, number: desktop.number, isFullScreen: desktop.isFullScreen, isCurrent: desktop.isCurrent, apps: apps)
     }

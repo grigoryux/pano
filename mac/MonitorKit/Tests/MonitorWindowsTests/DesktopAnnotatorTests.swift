@@ -175,6 +175,36 @@ struct DesksComposerTests {
         #expect(report.windows.first?.desktopID == nil)
     }
 
+    @Test("Окно переставили: на том же экране меняется только место; на другом — его экран, открытый там стол и порядок среди его окон; «на всех столах» остаётся на всех")
+    func movedWindow() {
+        let windows = [
+            D.entry(1, mail, on: Fixture.left), D.entry(2, chat, on: Fixture.middle), D.entry(3, notes, on: Fixture.left), D.entry(4, mail, on: Fixture.middle),
+        ]
+        let report = compose(windows, [1: .on(D.left1), 2: .on(D.middle1), 3: .on(D.left1), 4: .all])
+        func moved(_ number: Int, to frame: CGRect) -> DesksReport {
+            DesksComposer.moved(report, number: number, to: frame, layout: D.layout(currents: [Fixture.right: D.right2]), slotBounds: slotBounds)
+        }
+        func window(_ number: Int, in report: DesksReport) -> DeskWindowEntry? { report.windows.first { $0.number == number } }
+
+        let near = Fixture.frame(on: Fixture.left, x: 300, y: 200, width: 700, height: 500)
+        var expected = report
+        expected.windows[expected.windows.firstIndex { $0.number == 3 }!].frame = near
+        #expect(moved(3, to: near) == expected, "тот же экран — меняется только рамка")
+
+        let onMiddle = Fixture.frame(on: Fixture.middle, x: 60, y: 60, width: 700, height: 500)
+        let across = moved(1, to: onMiddle)
+        #expect(window(1, in: across) == DeskWindowEntry(number: 1, slot: Fixture.middle, frame: onMiddle, desktopID: D.middle1, bundleID: mail, order: 0),
+                "было впереди всех — впереди и на новом экране")
+        #expect(window(2, in: across)?.order == 1 && window(4, in: across)?.order == 2, "остальные подвинулись")
+        #expect(window(3, in: across)?.order == 0, "на прежнем экране оставшееся — впереди")
+
+        let onRight = Fixture.frame(on: Fixture.right, x: 60, y: 60, width: 700, height: 500)
+        #expect(window(1, in: moved(1, to: onRight))?.desktopID == D.right2, "стол — открытый на новом экране")
+        #expect(window(4, in: moved(4, to: onRight))?.slot == Fixture.right)
+        #expect(window(4, in: moved(4, to: onRight))?.desktopID == nil, "окно «на всех столах» остаётся на всех")
+        #expect(moved(99, to: onRight) == report, "окна с таким номером на холсте нет — ничего не меняется")
+    }
+
     @Test("Окно не на экране, хотя его стол открыт, — свёрнуто или приложение скрыто: на столе его не видно, не считается; «на всех» не на экране — тоже")
     func minimizedOnTheOpenDesktopIsSkipped() {
         let windows = [D.entry(1, mail, on: Fixture.left, onScreen: false), D.entry(2, chat, on: Fixture.left, onScreen: false)]

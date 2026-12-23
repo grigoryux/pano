@@ -20,7 +20,7 @@ struct DeskStage: View {
             MonitorsCanvas(
                 canvas: model.canvas, now: model.now, icons: model.icons, wallpapers: model.wallpapers, dimming: model.settings.dimming,
                 limits: Self.minHeight...(.infinity), unrecognized: model.unrecognizedSlot, viewedDesktops: model.viewedDesktops,
-                returning: model.preview != nil,
+                returning: model.stageShowsReturned, showsPlaces: model.preview != nil && model.stageReturn != .working,
                 onDropGhost: { id, placement in model.dropGhost(id, at: placement) }
             )
             DeskFooter(model: model)
@@ -37,8 +37,9 @@ struct DeskFooter: View {
     let model: AppModel
 
     var body: some View {
-        let misplaced = model.canvas.desks.misplacedOnOpenDesktops
-        let previewing = model.preview != nil
+        // Пока возврат идёт, рамки гаснут одна за другой, и о них говорит крупная строка: подпись мельтешила бы.
+        let misplaced = model.stageReturn == .working ? 0 : model.canvas.desks.misplacedOnOpenDesktops
+        let previewing = model.stageShowsReturned
         let layout = model.preview?.layout.flatMap { $0.isEmpty ? nil : PreviewPresenter.layoutLines($0) } ?? []
         FlowLayout(spacing: 18, lineSpacing: 3) {
             if let count = screensCount {

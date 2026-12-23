@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import MonitorCore
+import Observation
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Обои для листов состояний, тестов и картинок страницы проекта: одна панорама на все внешние мониторы, у ноутбука — своя. Рисуется
@@ -9,20 +10,23 @@ import MonitorCore
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @MainActor
+@Observable
 public final class DemoWallpapers: WallpaperProviding {
     private struct Key: Hashable {
         var part: CGRect
         var dark: Bool
     }
 
-    /// Общая рамка внешних мониторов: по ней панорама режется на части.
+    /// Общая рамка внешних мониторов: по ней панорама режется на части. Стала другой — макет перерисовывается: иначе вид обоев зависел бы от
+    /// того, что нарисовалось раньше, и картинки страницы проекта выходили бы разными от раза к разу.
     private var panorama: CGRect = .null
-    private var drawn: [Key: Wallpaper] = [:]
+    @ObservationIgnored private var drawn: [Key: Wallpaper] = [:]
 
     public init() {}
 
     public func refresh(for canvas: MonitorsCanvasModel) {
-        panorama = Self.panorama(canvas.monitors)
+        let fresh = Self.panorama(canvas.monitors)
+        if fresh != panorama { panorama = fresh }
     }
 
     /// Рамка внешних подключённых мониторов; их нет — пустая.

@@ -414,6 +414,21 @@ public enum MonitorFixtures {
         ]
     }
 
+    /// «Работа» ровно из тех окон, что на макете заготовок (`desks()`): карточка — уменьшенный макет, и снимок стола, улетевший в неё после
+    /// «Запомнить», ложится на такую же картинку. Для картинок страницы проекта и раскадровки движения.
+    public static func stageWindows() -> [ArrangementWindow] {
+        windowGhosts().map {
+            ArrangementWindow(id: "stage-\($0.id)", slot: $0.slot, fraction: $0.fraction, bundleID: $0.bundleID, desktopID: $0.desktopID)
+        }
+    }
+
+    /// Три профиля полного набора; «Работа» — из окон макета (`stageWindows`).
+    public static func stageWindowProfiles() -> [WindowProfileInfo] {
+        var infos = threeProfileWindowProfiles()
+        infos[0].arrangements[0].windows = stageWindows()
+        return infos
+    }
+
     /// Три профиля полного набора, как в макете владельца (09.11.2026): «Работа» (выбран), «Вечер», «Монтаж».
     public static func threeArrangements() -> [ArrangementInfo] {
         [
